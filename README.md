@@ -40,7 +40,7 @@ To build it, you need a C++20 compiler and CMake 3.20 or newer:
 
 Run it after your build and before you publish:
 
-    - uses: Revengesuzuki/rsStepBack@v0.2.0
+    - uses: Revengesuzuki/rsStepBack@v0.3.0
       with:
         old: downloads/tool-1.4.zip
         new: dist/tool-1.5.zip
@@ -52,9 +52,9 @@ builds rsStepBack from source, which takes a few seconds. A job can use it
 several times, once for each package.
 
 If the last release is on GitHub, the action can fetch it. Give the name of one
-zip or tar.gz file in it, with `*` for the parts that change:
+file in it, with `*` for the parts that change:
 
-    - uses: Revengesuzuki/rsStepBack@v0.2.0
+    - uses: Revengesuzuki/rsStepBack@v0.3.0
       with:
         old-asset: tool-*-linux.zip
         new: dist/tool-1.5-linux.zip
@@ -85,7 +85,7 @@ These end with exit code 1:
 | `empty` | a file had content and has none now |
 | `permission` | a program or script for Linux or macOS can no longer be started without `chmod` |
 | `macos` | an application names a newer macOS in its `Info.plist`, or any other program in its header |
-| `damaged` | a file that could be read no longer can |
+| `damaged` | a file that could be read no longer can, or a program or library is now something else, such as one for another system |
 | `version` | the version number of the main program did not rise |
 
 A program is judged together with the shipped libraries it loads at start. A
@@ -105,6 +105,8 @@ dropping it on purpose looks like. If something still loads it, the finding
 says which file. The system may have its own copy, and rsStepBack cannot know that.
 For .NET files the list of assemblies and native libraries they refer to counts
 in the same way.
+
+More than five programs or libraries missing from the same folder are one finding.
 
 An Intel program for macOS that loses a signature without a certificate is also
 a note, because only Apple's own processors insist on one.
@@ -129,6 +131,22 @@ We tried this on 193 steps between real releases. It confirmed 161 and said
 `NOT CHECKED` for 32, with no false loss. When the same old build was
 compared under the new number, it reported 158 of 193 and said `NOT CHECKED`
 for the other 35. Numbers with a single dot, such as 4.8, are too short to search for.
+
+An AppImage often has its version in its menu entry as `X-AppImage-Version`. That
+number is compared when the last release had the right one there.
+
+## Programs with files inside
+
+The files inside an AppImage are compared like those of a folder. An AppImage
+brings most of its libraries but uses the glibc of the system, so a newer build
+image shows here first.
+
+PyInstaller packs Python and its modules behind a program. rsStepBack reads the
+programs and libraries in there and adds what they need from the system to the
+needs of the program: glibc on Linux, functions on Windows, and on macOS the
+version that the Python library and the libraries it loads were built for. It
+does not notice a module that is no longer in there, so such a program is still
+listed as `NOT CHECKED`.
 
 ## Who signed it
 
@@ -155,8 +173,9 @@ Write them in a file and pass it with `--accept`:
     library vcruntime140.dll
 
 `windows 10.0` accepts a rise up to 10.0 and no further. A line that matches
-nothing is reported, so the file does not fill up with old entries. `gone ucrt`
-stands for all files of the Windows C runtime.
+nothing is reported, so the file does not fill up with old entries. `gone tools/`
+stands for everything in that folder and `gone ucrt` for all files of the Windows
+C runtime.
 
 ## Was it on purpose?
 
@@ -196,7 +215,7 @@ No table is included at the moment.
 
     {
       "format": 1,
-      "rsstepback": "0.2.0",
+      "rsstepback": "0.3.0",
       "result": "lost",
       "old": "tool-1.4.zip",
       "new": "tool-1.5.zip",
@@ -219,15 +238,18 @@ tools. One was wrong: a tar.gz file stored its programs with holes, which
 rsStepBack could not read then and can now. We do not know which of the other
 losses the projects wanted.
 
-The rules described here are newer than 0.2.0. That version reports more missing
-libraries, does not guess the main program, does not look into PyInstaller
-programs, and does not know `system`, `empty`, `permission`, `macos`, `library`
-and `--changes`.
-
 `library` and the `macos` check of programs came after those 752 steps. We ran
 them on 844 steps of 58 projects, mostly packages for Windows and macOS.
 `library` failed two of them and `macos` nine, and pefile and llvm-objdump
 agreed with all eleven.
+
+Looking inside programs came last. We ran the finished rules on 156 steps between
+AppImages of 46 projects and on 366 steps between PyInstaller programs of 14
+projects. Some of these releases had also helped to write the rules. 54 steps failed with 172
+results, and `unsquashfs`, `readelf`, `llvm-objdump` and the archive reader of
+PyInstaller agreed with all of them. In 16 of the 156 AppImage steps the new one
+needs a newer glibc or libstdc++. In 26 a program or library inside is gone,
+which is often a clean-up.
 
 ## What it misses
 
@@ -289,13 +311,12 @@ listed new Windows functions.
 
 - It reads files and never runs them, so it cannot promise that a program starts.
 - Functions looked up while running and files downloaded later are invisible.
-- Some programs carry other files inside. Of a PyInstaller program for Linux the
-  system libraries those files need are compared. The rest of it, PyInstaller
-  programs for Windows and macOS and AppImages are listed as `NOT CHECKED`.
+- AppImages of the first kind, with an ISO image inside, and those with LZ4, LZO
+  or LZMA1 compression are listed as `NOT CHECKED`.
 - A signature is reported as present or absent. It is not verified.
-- Input is a folder, a zip file or a tar.gz file. Unpack `.tar.xz`, `.7z` and
-  installers first.
-- A tar.gz file is unpacked in memory and may hold up to 2 GB.
+- Input is a folder, a zip, tar.gz or tar.xz file, an AppImage or a single
+  program. Unpack `.7z`, `.tar.zst` and installers first.
+- A tar.gz or tar.xz file is unpacked in memory and may hold up to 2 GB.
 - Zip files with encryption or a method other than deflate cannot be read.
 
 ## Licence
