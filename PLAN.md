@@ -112,3 +112,21 @@ run by hand before a release.
 
 Stop rule: if more than 1 in 20 failing results in the field test turn out to
 be wrong about the files, the check responsible moves to "shown without failing".
+
+## Decisions
+
+25 December 2026, while building the readers:
+
+- Zip files are read in memory and never unpacked to disk, so names inside an
+  archive cannot write anywhere.
+- Deflate and the PE, ELF and Mach-O readers are our own code. There is no
+  third-party code in the repository.
+- The Windows table stays out until its licence is confirmed. The program reads
+  one from outside and calls new functions "not checked" without it.
+- A signature that turns ad hoc on macOS counts as lost.
+- A program or library that was readable and now is not counts as lost. If the
+  old copy was already unreadable it is "not checked".
+- When a release ships its own libstdc++, a newer version of it is not a loss.
+- A single top folder such as tool-1.4/ is ignored when the two releases name it
+  differently or only one of them has it.
+- The version check fails on "unchanged" only for the main program.
