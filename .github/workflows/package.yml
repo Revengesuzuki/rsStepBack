@@ -79,6 +79,8 @@ jobs:
     if: inputs.tag != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 3
+    permissions:
+      contents: write  # a draft release is hidden from tokens that only read
     steps:
       - name: Download the release and use it
         env:
