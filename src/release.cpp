@@ -28,11 +28,12 @@ class Folder : public Release {
 public:
     explicit Folder(const fs::path& root) {
         for (const auto& item : fs::recursive_directory_iterator(root)) {
-            Entry e{utf8(item.path().lexically_relative(root)), 0, {}};
+            Entry e{utf8(item.path().lexically_relative(root)), 0, {}, false};
             if (item.is_symlink()) {
                 e.link = utf8(fs::read_symlink(item.path()));
             } else if (item.is_regular_file()) {
                 e.size = item.file_size();
+                e.executable = (item.status().permissions() & fs::perms::owner_exec) != fs::perms::none;
             } else {
                 continue;
             }
@@ -43,6 +44,10 @@ public:
     std::vector<uint8_t> read(size_t index, uint64_t limit) const override {
         return read_file(files_.at(index), limit);
     }
+
+#ifdef _WIN32
+    bool knows_executable() const override { return false; }
+#endif
 
 private:
     std::vector<fs::path> files_;

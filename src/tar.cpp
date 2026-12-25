@@ -273,7 +273,7 @@ private:
         if (folder || path.empty() || kind == '3' || kind == '4' || kind == '6' || kind == 'V' || kind == 'D')
             return next;
         if (kind == 'M') throw Damaged("is one part of a larger tar archive");
-        Entry e{path, it.size, {}};
+        Entry e{path, it.size, {}, (number(at + 100, 8) & 0111) != 0};
         if (kind == '2') {
             if (link.empty()) throw Damaged("tar link without a target");
             e.link = link;
@@ -284,7 +284,8 @@ private:
                 it.problem = "a hard link to " + link + ", which is not in the archive";
             } else {
                 it = items_[first->second];
-                e.size = entries_[first->second].size, e.link = entries_[first->second].link;
+                const Entry& same = entries_[first->second];
+                e.size = same.size, e.link = same.link, e.executable = same.executable;
             }
         }
         // The last of two equal names wins, as when unpacking.

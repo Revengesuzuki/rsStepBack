@@ -90,6 +90,20 @@ static void others() {
     CHECK(read({}).format == Format::none);
     CHECK(read({'M', 'Z', 0}).format == Format::none);
     CHECK(read({'#', '!', '/', 'b', 'i', 'n', '/', 's', 'h'}).format == Format::none);
+    // Half a program, with headers that are still fine.
+    Data half = make_pe();
+    half.resize(half.size() - 1);
+    DAMAGED("cut short", read(half));
+    half = make_elf();
+    half.resize(half.size() - 1);
+    DAMAGED("cut short", read(half));
+    MachOptions segment;
+    segment.content = 4096, segment.signature = 0;
+    CHECK(read(make_macho(segment)).format == Format::macho);
+    half = make_macho(segment);
+    half.resize(half.size() - 1);
+    DAMAGED("cut short", read(half));
+
     // A DOS program, and a Windows program that was cut off.
     Data dos(64, 0xff);
     dos[0] = 'M', dos[1] = 'Z', dos[0x18] = 0x1e, dos[0x19] = 0;

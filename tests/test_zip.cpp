@@ -52,6 +52,14 @@ static void archives() {
     CHECK(r->read(1, 2) == bytes("he"));
     CHECK(r->entries()[2].link == "bin/tool");
 
+    r = release({{"a", {}, 0100755}, {"b", {}}});
+    CHECK(r->entries()[0].executable && !r->entries()[1].executable);
+    // Made on Windows, so the same bits mean something else.
+    Maker windows;
+    windows.data = make_zip({{"a", {}, 0100755}});
+    windows.put(31 + 5, 0, 1);
+    CHECK(!open_zip(windows.data)->entries()[0].executable);
+
     r = release({{"a", bytes("old")}, {"b", {}}, {"a", bytes("new")}});
     CHECK(r->entries().size() == 2);
     CHECK(r->read(0) == bytes("new"));

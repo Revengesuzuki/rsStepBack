@@ -14,6 +14,7 @@ struct Entry {
     std::string path;  // forward slashes
     uint64_t size = 0;
     std::string link;  // where a symbolic link points, empty for a file
+    bool executable = false;  // may be started on Linux and macOS
 };
 
 // One release: a folder, a zip file or a tar.gz file. Nothing is written to disk.
@@ -21,6 +22,8 @@ class Release {
 public:
     virtual ~Release() = default;
     const std::vector<Entry>& entries() const { return entries_; }
+    // False for a folder on Windows, which has no such permission.
+    virtual bool knows_executable() const { return true; }
     // Up to `limit` bytes from the start of an entry.
     virtual std::vector<uint8_t> read(size_t index, uint64_t limit = UINT64_MAX) const = 0;
 

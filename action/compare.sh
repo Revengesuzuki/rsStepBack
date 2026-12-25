@@ -43,6 +43,7 @@ options=()
 [ -z "$NEW_VERSION" ] || options+=(--new-version "$NEW_VERSION")
 [ -z "$MAIN" ] || options+=(--main "$MAIN")
 [ -z "$ACCEPT" ] || options+=(--accept "$ACCEPT")
+[ -z "$CHANGES" ] || options+=(--changes "$CHANGES")
 [ -z "$WINDOWS_TABLE" ] || options+=(--windows-table "$WINDOWS_TABLE")
 
 echo "json=$work/result.json" >> "$GITHUB_OUTPUT"

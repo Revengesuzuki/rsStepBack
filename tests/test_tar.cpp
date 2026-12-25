@@ -115,6 +115,12 @@ static void contents() {
     tar.resize(1000);
     DAMAGED("ends too early", open_tar_gz(make_gz(tar)));
 
+    tar = make_tar({{"a", {}}, {"b", {}}, {"c", {}, '1', "a"}});
+    std::ranges::copy(bytes("0000755"), tar.begin() + 100);
+    seal_tar(tar, 0);
+    const auto modes = open_tar_gz(make_gz(tar));
+    CHECK(modes->entries()[0].executable && !modes->entries()[1].executable && modes->entries()[2].executable);
+
     // What cannot be read is named instead of guessed.
     const auto r = open({{"b", {}, '1', "a"}, {"e", bytes("x")}});
     CHECK(r->entries().size() == 2);

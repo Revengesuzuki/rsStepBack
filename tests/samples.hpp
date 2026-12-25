@@ -273,6 +273,7 @@ struct MachOptions {
     int signature = 2;  // 0 none, 1 ad hoc, 2 certificate
     Data certificate;   // CMS message
     std::vector<std::string> libraries{"@rpath/libdemo.dylib"};
+    size_t content = 0;  // size of a segment at the end, for a file without signature
 };
 
 inline Data make_macho(const MachOptions& o = {}) {
@@ -299,6 +300,13 @@ inline Data make_macho(const MachOptions& o = {}) {
         std::copy(o.certificate.begin(), o.certificate.end(), s.data.begin() + 56);
         m.data.resize(blob);
         m.data.insert(m.data.end(), s.data.begin(), s.data.end());
+        ++commands;
+    }
+    if (o.content) {
+        const size_t start = at + 200;
+        m.put(at + 71, 0, 1);
+        m.put(at, 0x19, 4), m.put(at + 4, 72, 4), m.put(at + 40, start, 8), m.put(at + 48, o.content, 8);
+        m.data.resize(start + o.content);
         ++commands;
     }
     m.put(16, commands, 4);

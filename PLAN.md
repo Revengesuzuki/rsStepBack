@@ -202,3 +202,45 @@ round was the sparse file.
 Not measured: losses that rsStepBack did not see, and whether a loss was
 intended. In the second round 154 steps had no version check, mostly because the
 release had several programs, and 102 listed Windows functions as not checked.
+
+## What it misses, 25 December 2026
+
+README.md has the table. The first run of the same damages, before the changes
+below, missed 42 of 237 programs cut in half, all 196 emptied data files, 9 of 183
+missing programs and 15 of 97 missing libraries. The reasons and what changed:
+
+- Program headers were read, but not whether the file is long enough for them.
+- A file that became empty was never looked at. None of 1306 real steps had one.
+- A missing program was only a note when any other file had its name, such as a
+  settings file or the copy for another processor. Now only a program or library
+  for the same processor counts, and only if it is new at its place.
+- Windows loads a library from the folder of the program. A copy in another
+  folder no longer counts as shipped.
+- Nothing looked at the permission to start a program. The new check found one
+  real case in the 1306 steps. The project repaired it in its next release.
+- `LSMinimumSystemVersion` is what the Finder enforces, so a rise fails the run.
+  It did in 3 steps. The number inside a program file stays a note.
+- A library signed by someone else, a missing data file and a raised need in a
+  library that nothing loads at start stay notes.
+
+Not done: a larger list of losses known from public bug reports. Only one is
+confirmed that way so far.
+
+## Meant or not, 25 December 2026
+
+A random sample of 30 of the 54 failing steps, judged from commits and change logs:
+1 announced, 7 deliberate by commit, 2 repaired later, 10 side effects of a new toolchain or build image, 10
+without evidence. Release pages were not read for all of them.
+
+`--changes` came out of this. The tool shows a matching line and does not judge
+it. File names only match in lines about removing, renaming, embedding or the
+like. Without that rule 8 of 19 lines had nothing to do with the loss, with it
+all 11 did. The rule was made on the same 102 losses, so expect less elsewhere.
+
+## Next
+
+1. Try the action in a private sample repository with a real earlier release. The
+   repository setting "Access" keeps other repositories from using this one, so
+   copy the action into the sample.
+2. More losses known from public bug reports, to measure misses with them.
+3. 0.3.0 together with the fixes until 20 January.

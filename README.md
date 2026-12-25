@@ -75,12 +75,16 @@ These end with exit code 1:
 | `signer` | a program is signed by someone else |
 | `system` | no program or library for Windows, Linux or macOS is left |
 | `gone` | a program or library is missing |
+| `empty` | a file had content and has none now |
+| `permission` | a program or script for Linux or macOS can no longer be started without `chmod` |
+| `macos` | an application names a newer macOS in its `Info.plist` |
 | `damaged` | a file that could be read no longer can |
 | `version` | the version number of the main program did not rise |
 
 A program is judged together with the shipped libraries it loads at start. A
 higher need in any other library is a note, and so are other missing files,
-large size changes, a newly needed library and a higher declared macOS version.
+large size changes, a newly needed library and a higher macOS version declared
+only inside a program file.
 
 A missing library is only a note when a file of the old release loaded it at
 start and no file of the new one does. That is what linking it statically or
@@ -134,10 +138,31 @@ Write them in a file and pass it with `--accept`:
     gone old-plugin.dll
     signer New Company Ltd
     system Linux
+    macos 13.0
 
 `windows 10.0` accepts a rise up to 10.0 and no further. A line that matches
 nothing is reported, so the file does not fill up with old entries. `gone ucrt`
 stands for all files of the Windows C runtime.
+
+## Was it on purpose?
+
+rsStepBack cannot know that, but the project often wrote it down. Give it the
+release notes, or the subjects of the commits, and a loss they mention is shown
+with that line. The result stays the same.
+
+    git log --format=%s v1.4..v1.5 > changes.txt
+    rsstepback tool-1.4.zip tool-1.5.zip --changes changes.txt
+
+    LOST  gone  bin/decompiler
+        old  program
+        new  not in the new release
+        said Remove decompiler (#2769)
+
+In the action the file is the input `changes`. For 102 losses in real releases
+the commits and change logs had a line for 11. We read 30 of the steps
+ourselves. In one the change log announced the loss, in 7 a commit showed that it was meant,
+and in 2 a later release repaired it. In 10 the loss came with a new compiler,
+runtime or build image, without a word about it. For the last 10 we found nothing.
 
 ## Windows versions
 
@@ -180,7 +205,43 @@ rsStepBack could not read then and can now. We do not know which of the other
 losses the projects wanted.
 
 The rules described here are newer than 0.2.0. That version reports more missing
-libraries and does not guess the main program.
+libraries, does not guess the main program, and does not know `system`, `empty`,
+`permission`, `macos` and `--changes`.
+
+## What it misses
+
+We damaged 264 real releases in known ways with other tools and asked rsStepBack.
+
+| Damage | Tried | Failed the run | Shown only | Nothing said |
+| --- | ---: | ---: | ---: | ---: |
+| newer Windows in the header | 106 | 106 | | |
+| newer glibc in a program | 39 | 37 | | 2 |
+| other processor | 113 | 113 | | |
+| signature removed or cut off, Windows | 82 | 82 | | |
+| signature removed, macOS | 49 | 45 | 1 | 3 |
+| program signed by someone else | 29 | 29 | | |
+| program missing, empty or cut in half | 657 | 654 | 3 | |
+| library missing | 97 | 92 | 1 | |
+| data file emptied | 197 | 196 | 1 | |
+| data file missing | 197 | | 197 | |
+| old build under a new number | 184 | 145 | 39 | |
+| newly used Windows function | 105 | | 105 | |
+
+In 4 more cases the library was the only file, and the comparison stopped with
+code 2. The two silent glibc cases changed a weak need, which does not stop a program.
+The three silent macOS cases removed a signature from the Intel part only.
+
+A second program, written with other libraries, looked at 1306 steps between
+real releases. Everything it found lost inside the files was also in the output
+of rsStepBack, or did not matter because the program already needed as much.
+
+Neither test covers what rsStepBack does not look for: processor instructions
+such as AVX2, functions looked up while running, features left out of a build, and
+newly used Windows functions, which are listed as `NOT CHECKED` without a table.
+
+`NOT CHECKED` is common. In the 752 steps mentioned above the version was
+not checked in 154, mostly because the release had several programs, and 102
+listed new Windows functions.
 
 ## Limits
 

@@ -54,6 +54,7 @@ struct Finding {
     std::string before, now;
     std::vector<std::string> also;  // other files with the same change
     std::string same;               // findings with equal text here are one change
+    std::string mentioned;          // line of the project's own notes about it
 };
 
 struct Options {
@@ -66,6 +67,10 @@ struct Options {
     Accepted accepted;
 };
 
+// Looks up every loss in the project's own words: release notes, or the subjects
+// of the commits. The result stays the same, the line only helps to judge it.
+void mention(std::vector<Finding>& findings, std::istream& notes);
+
 std::vector<Finding> compare(const Release& before, const Release& now, Options& options);
 
 // "tool-1.2.3/lib.so.4.5" -> "tool-#/lib.so.#"
@@ -77,6 +82,9 @@ std::string version_in(const std::string& name);
 
 // Places where `version` stands alone, not as a piece of 11.2.3 or 1.2.34.
 std::vector<size_t> find_version(const std::string& text, const std::string& version);
+
+// A number under this key of an Info.plist in XML form.
+std::optional<Version> plist_number(const std::string& text, const std::string& key);
 
 // CFBundleShortVersionString and CFBundleVersion from an Info.plist in XML form.
 // Letters after the number, as in 11.3b, are left out.
