@@ -1,0 +1,89 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "binary.hpp"
+
+namespace rsb {
+namespace {
+
+std::string arch_name(uint32_t cpu) {
+    switch (cpu) {
+        case 7: return "x86";
+        case 0x01000007: return "x86_64";
+        case 12: return "arm";
+        case 0x0100000c: return "arm64";
+        case 18: return "ppc";
+        case 0x01000012: return "ppc64";
+        default: return "cpu " + std::to_string(cpu);
+    }
+}
+
+Signature signature_kind(Bytes blob) {
+    // Signatures are big endian on every processor.
+    if (blob.u32(0, true) != 0xfade0cc0) throw Damaged("unknown Mach-O signature");
+    const uint32_t count = blob.u32(8, true);
+    for (uint32_t i = 0; i < count; ++i) {
+        if (blob.u32(12 + 8ull * i, true) != 0) continue;
+        const uint64_t directory = blob.u32(16 + 8ull * i, true);
+        return blob.u32(directory + 12, true) & 2 ? Signature::ad_hoc : Signature::present;
+    }
+    throw Damaged("Mach-O signature without a code directory");
+}
+
+// False when the slice is something else, such as a static library.
+bool read_slice(Bytes f, Binary& out, Signature& signature) {
+    const uint32_t magic = f.u32(0);
+    const bool big = magic == 0xcefaedfe || magic == 0xcffaedfe;
+    const bool wide = magic == 0xfeedfacf || magic == 0xcffaedfe;
+    if (!big && !wide && magic != 0xfeedface) return false;
+    const uint32_t type = f.u32(12, big);
+    if (type != 2 && type != 6 && type != 8) return false;  // program, library, plugin
+    const std::string arch = arch_name(f.u32(4, big));
+    out.arch.insert(arch);
+    out.program |= type == 2;
+
+    uint64_t at = wide ? 32 : 28;
+    const uint32_t commands = f.u32(16, big);
+    signature = Signature::absent;
+    for (uint32_t i = 0; i < commands; ++i) {
+        const uint32_t command = f.u32(at, big), size = f.u32(at + 4, big);
+        if (size < 8) throw Damaged("Mach-O load command too short");
+        const Bytes c = f.part(at, size);
+        std::optional<uint32_t> minimum;
+        if (command == 0x32 && c.u32(8, big) == 1) minimum = c.u32(12, big);  // built for macOS
+        if (command == 0x24) minimum = c.u32(8, big);
+        if (minimum)
+            out.needs["macOS " + arch] = {{*minimum >> 16, (*minimum >> 8) & 255}, "declared in the " + arch + " part", {}};
+        if (command == 0x0c || command == 0x8000001f || command == 0x80000023)
+            out.libraries.insert(c.text(c.u32(8, big)));
+        if (command == 0x1d) signature = signature_kind(f.part(c.u32(8, big), c.u32(12, big)));
+        at += size;
+    }
+    return true;
+}
+
+}  // namespace
+
+void read_macho(Bytes file, Binary& out) {
+    const uint32_t magic = file.u32(0, true);
+    if (magic != 0xcafebabe && magic != 0xcafebabf) {
+        if (read_slice(file, out, out.signature)) out.format = Format::macho;
+        return;
+    }
+    // Java classes share this number and have their version here, 45 or more.
+    const uint32_t count = file.u32(4, true);
+    if (count == 0 || count > 30) return;
+    const bool wide = magic == 0xcafebabf;
+    bool first = true;
+    for (uint32_t i = 0; i < count; ++i) {
+        const uint64_t at = 8 + (wide ? 32ull : 20ull) * i;
+        const uint64_t offset = wide ? file.u64(at + 8, true) : file.u32(at + 8, true);
+        const uint64_t size = wide ? file.u64(at + 16, true) : file.u32(at + 12, true);
+        Signature signature{};
+        if (!read_slice(file.part(offset, size), out, signature)) continue;
+        out.format = Format::macho;
+        // One unsigned part is enough to count as unsigned.
+        out.signature = first ? signature : std::min(out.signature, signature);
+        first = false;
+    }
+}
+
+}  // namespace rsb

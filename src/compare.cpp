@@ -1,0 +1,478 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "compare.hpp"
+
+#include <algorithm>
+#include <cstdio>
+#include <sstream>
+
+namespace rsb {
+namespace {
+
+std::string lower(std::string s) {
+    for (char& c : s)
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    return s;
+}
+
+std::string base_name(const std::string& path) { return path.substr(path.rfind('/') + 1); }
+
+struct File {
+    const Entry* entry;
+    std::string path;
+    Binary binary;
+    std::string error;
+    bool is_binary() const { return binary.format != Format::none; }
+};
+
+struct Side {
+    std::vector<File> files;
+    std::multimap<std::string, size_t> by_name;  // lower case file name
+    uint64_t total = 0;
+
+    explicit Side(const Release& release) {
+        for (size_t i = 0; i < release.entries().size(); ++i) {
+            const Entry& e = release.entries()[i];
+            File f{&e, e.path, {}, {}};
+            total += e.size;
+            if (e.link.empty()) try {
+                    if (looks_like_binary(Bytes(release.read(i, 4)))) {
+                        const auto data = release.read(i);
+                        f.binary = read_binary(Bytes(data));
+                    }
+                } catch (const Damaged& problem) {
+                    f.error = problem.what();
+                    f.binary = {};
+                }
+            by_name.emplace(lower(base_name(e.path)), i);
+            files.push_back(std::move(f));
+        }
+    }
+
+    // The folder that holds everything, empty when there is none.
+    std::string top() const {
+        std::string out;
+        for (const File& f : files) {
+            const std::string first = f.path.substr(0, f.path.find('/') + 1);
+            if (first.empty() || (!out.empty() && first != out)) return {};
+            out = first;
+        }
+        return out;
+    }
+    bool has_folder(const std::string& name) const {
+        return std::any_of(files.begin(), files.end(), [&](const File& f) { return f.path.starts_with(name); });
+    }
+    void drop(size_t letters) {
+        for (File& f : files) f.path.erase(0, letters);
+    }
+
+    bool ships(const std::string& library) const { return by_name.contains(lower(base_name(library))); }
+
+    // The shipped copy the loader would most likely take.
+    std::optional<size_t> library(const File& user, const std::string& name) const {
+        std::optional<size_t> best;
+        size_t best_shared = 0;
+        const auto [from, to] = by_name.equal_range(lower(base_name(name)));
+        for (auto it = from; it != to; ++it) {
+            size_t i = it->second;
+            for (int hops = 0; hops < 8 && !files[i].entry->link.empty(); ++hops) {
+                const auto next = by_name.find(lower(base_name(files[i].entry->link)));
+                if (next == by_name.end()) break;
+                i = next->second;
+            }
+            const File& f = files[i];
+            if (f.binary.format != user.binary.format) continue;
+            if (std::none_of(f.binary.arch.begin(), f.binary.arch.end(),
+                             [&](const std::string& a) { return user.binary.arch.contains(a); }))
+                continue;
+            const std::string &a = f.path, &b = user.path;
+            const size_t most = std::min(a.size(), b.size());
+            size_t shared = 1;
+            while (shared <= most && a[shared - 1] == b[shared - 1]) ++shared;
+            if (shared > best_shared) best = i, best_shared = shared;
+        }
+        return best;
+    }
+
+    // A program and every shipped library loaded with it.
+    std::vector<size_t> loaded_with(size_t start) const {
+        std::vector<size_t> list{start};
+        std::set<size_t> seen{start};
+        for (size_t i = 0; i < list.size(); ++i)
+            for (const std::string& name : files[list[i]].binary.libraries)
+                if (const auto next = library(files[list[i]], name); next && seen.insert(*next).second)
+                    list.push_back(*next);
+        return list;
+    }
+};
+
+// Releases are often packed as name-1.2.3/..., which differs every time.
+void align(Side& a, Side& b) {
+    for (;;) {
+        const std::string x = a.top(), y = b.top();
+        if (x == y) return;
+        const bool cut_a = !x.empty() && !b.has_folder(x), cut_b = !y.empty() && !a.has_folder(y);
+        if (cut_a) a.drop(x.size());
+        if (cut_b) b.drop(y.size());
+        if (!cut_a && !cut_b) return;
+    }
+}
+
+const Version vista{6, 0};
+const char* const groups[] = {"GLIBC", "GLIBCXX", "CXXABI"};
+
+bool c_runtime(const std::string& library) {
+    return library.starts_with("api-ms-win-crt-") || library.starts_with("vcruntime") ||
+           library.starts_with("msvcp") || library == "ucrtbase.dll" || library == "msvcrt.dll";
+}
+
+bool part_of_glibc(const std::string& library) {
+    for (const char* name : {"libc.so", "libm.so", "libdl.so", "librt.so", "libpthread.so", "libutil.so",
+                             "libresolv.so", "libnsl.so", "ld-linux", "ld64.so", "ld.so"})
+        if (library.starts_with(name)) return true;
+    return false;
+}
+
+class Comparison {
+public:
+    Comparison(const Release& before, const Release& now, Options& options)
+        : old_(before), new_(now), options_(options) {}
+
+    std::vector<Finding> run() {
+        align(old_, new_);
+        pair_files();
+        for (const auto& [a, b] : pairs_) same_file(old_.files[a], new_.files[b]);
+        requirements();
+        version();
+        gone();
+        size();
+        for (const std::string& line : options_.accepted.unused())
+            add(Level::note, "accept", line, "", "this line matched nothing and can go");
+        std::stable_sort(out_.begin(), out_.end(), [](const Finding& a, const Finding& b) { return a.level < b.level; });
+        return std::move(out_);
+    }
+
+private:
+    void add(Level level, std::string check, std::string path, std::string before, std::string now,
+             std::string same = {}) {
+        if (same.empty()) same = before + '\n' + now;
+        for (Finding& f : out_)
+            if (f.level == level && f.check == check && f.same == same && check != "gone") {
+                f.also.push_back(std::move(path));
+                return;
+            }
+        out_.push_back({level, std::move(check), std::move(path), std::move(before), std::move(now), {}, std::move(same)});
+    }
+
+    void lost(const std::string& check, const std::string& path, const std::string& accept_value,
+              const std::string& before, const std::string& now) {
+        add(options_.accepted.name(check, accept_value) ? Level::accepted : Level::lost, check, path, before, now);
+    }
+
+    // Same path first, then the same path with other version numbers in it,
+    // then programs and libraries that moved to another folder.
+    void pair_files() {
+        std::map<size_t, size_t> to_new;
+        std::set<size_t> taken;
+        const auto match = [&](auto key, bool binaries_only) {
+            std::map<std::string, std::vector<size_t>> a, b;
+            for (size_t i = 0; i < old_.files.size(); ++i)
+                if (!to_new.contains(i) && (!binaries_only || old_.files[i].is_binary()))
+                    a[key(old_.files[i].path)].push_back(i);
+            for (size_t i = 0; i < new_.files.size(); ++i)
+                if (!taken.contains(i) && (!binaries_only || new_.files[i].is_binary()))
+                    b[key(new_.files[i].path)].push_back(i);
+            for (const auto& [name, list] : a)
+                if (const auto it = b.find(name); list.size() == 1 && it != b.end() && it->second.size() == 1)
+                    to_new[list[0]] = it->second[0], taken.insert(it->second[0]);
+        };
+        match([](const std::string& p) { return p; }, false);
+        match(without_versions, false);
+        match([](const std::string& p) { return without_versions(base_name(p)); }, true);
+        pairs_ = std::move(to_new);
+    }
+
+    void same_file(const File& a, const File& b) {
+        const std::string& path = b.path;
+        if (!a.error.empty()) {
+            add(Level::unknown, "file", path, "the old copy could not be read: " + a.error, "");
+            return;
+        }
+        if (!a.is_binary()) {
+            if (!b.error.empty()) add(Level::unknown, "file", path, "", "could not be read: " + b.error);
+            return;
+        }
+        if (!b.entry->link.empty()) return;
+        if (!b.error.empty()) return lost("damaged", path, path, "readable", b.error);
+        if (a.binary.format != b.binary.format)
+            return lost("damaged", path, path, "program or library", "not one of the same kind");
+        for (const std::string& arch : a.binary.arch)
+            if (!b.binary.arch.contains(arch)) {
+                std::string now;
+                for (const std::string& n : b.binary.arch) now += (now.empty() ? "" : ", ") + n;
+                lost("arch", path, arch, arch, now);
+            }
+        if (b.binary.signature < a.binary.signature) {
+            const auto name = [](Signature s) {
+                return s == Signature::absent ? "none" : s == Signature::ad_hoc ? "ad hoc, no certificate" : "signed";
+            };
+            lost("signature", path, path, name(a.binary.signature), name(b.binary.signature));
+        }
+    }
+
+    std::map<std::string, Need> needs(const Side& side, const std::vector<size_t>& files) const {
+        std::map<std::string, Need> out;
+        const auto raise = [&](const std::string& key, Need need, size_t i) {
+            Need& top = out[key];
+            if (need.version <= top.version) return;
+            if (i != files[0]) need.why += " in " + side.files[i].path;
+            top = std::move(need);
+        };
+        for (const size_t i : files) {
+            const Binary& b = side.files[i].binary;
+            if (b.format == Format::pe) {
+                raise("Windows", {vista, "nothing newer than Windows Vista", {}}, files[0]);
+                if (b.program && *b.subsystem > vista)
+                    raise("Windows", {*b.subsystem, "subsystem version in the PE header", {}}, i);
+                for (const Import& f : b.imports)
+                    if (const auto v = options_.windows.find(f); v && *v > vista && !side.ships(f.library))
+                        raise("Windows", {*v, f.name + " from " + f.library, {}}, i);
+            }
+            for (const auto& [group, need] : b.needs) {
+                const bool known = std::find(std::begin(groups), std::end(groups), group) != std::end(groups);
+                if (!known && !group.starts_with("macOS")) continue;
+                if (!need.library.empty() && side.ships(need.library)) continue;  // brings its own
+                raise(group, need, i);
+            }
+        }
+        return out;
+    }
+
+    void compare_needs(const std::string& path, const std::map<std::string, Need>& a,
+                       const std::map<std::string, Need>& b, bool at_start) {
+        for (const auto& [group, now] : b) {
+            const auto it = a.find(group);
+            if (it != a.end() && now.version <= it->second.version) continue;
+            const bool macos = group.starts_with("macOS");
+            if (it == a.end() && macos) continue;  // a new architecture
+            const std::string before =
+                it == a.end() ? "not needed" : to_string(it->second.version) + "  " + it->second.why;
+            const std::string after = to_string(now.version) + "  " + now.why;
+            std::string check = lower(group);
+            // Many programs with one rise are one finding, whichever function shows it first.
+            const std::string same = (it == a.end() ? "" : to_string(it->second.version)) + " to " + to_string(now.version);
+            if (macos) {
+                add(Level::note, "macos", path, before, after);
+            } else if (!at_start) {
+                add(Level::note, "plugin", path, group + " " + before, group + " " + after);
+            } else {
+                add(options_.accepted.version(check, now.version) ? Level::accepted : Level::lost, check, path, before,
+                    after, same);
+            }
+        }
+    }
+
+    void requirements() {
+        const bool programs = std::any_of(old_.files.begin(), old_.files.end(),
+                                          [](const File& f) { return f.binary.program; });
+        std::set<size_t> started;
+        std::set<std::string> new_functions, new_libraries;
+        for (const auto& [a, b] : pairs_) {
+            const File &x = old_.files[a], &y = new_.files[b];
+            if (!x.is_binary() || x.binary.format != y.binary.format) continue;
+            if (programs && !x.binary.program) continue;
+            const auto before = old_.loaded_with(a), now = new_.loaded_with(b);
+            started.insert(now.begin(), now.end());
+            compare_needs(y.path, needs(old_, before), needs(new_, now), true);
+            new_names(before, now, new_functions, new_libraries);
+        }
+        for (const auto& [a, b] : pairs_) {
+            const File &x = old_.files[a], &y = new_.files[b];
+            if (started.contains(b) || !x.is_binary() || x.binary.format != y.binary.format) continue;
+            compare_needs(y.path, needs(old_, {a}), needs(new_, {b}), false);
+        }
+        for (const std::string& name : new_libraries) add(Level::note, "library", name, "", "newly needed, not in the release");
+        if (!new_functions.empty()) {
+            auto it = new_functions.begin();
+            Finding f{Level::unknown, "windows", *it, "",
+                      options_.windows.empty() ? "newly used, first Windows version unknown without --windows-table"
+                                               : "newly used, not in the Windows table",
+                      {}, {}};
+            f.also.assign(++it, new_functions.end());
+            out_.push_back(std::move(f));
+        }
+    }
+
+    // Functions and libraries from outside the release that the old one did not use.
+    void new_names(const std::vector<size_t>& before, const std::vector<size_t>& now, std::set<std::string>& functions,
+                   std::set<std::string>& libraries) const {
+        std::set<std::string> known_functions, known_libraries;
+        for (const size_t i : before) {
+            const Binary& b = old_.files[i].binary;
+            for (const Import& f : b.imports) known_functions.insert(f.name);
+            for (const std::string& l : b.libraries) known_libraries.insert(lower(base_name(l)));
+        }
+        for (const size_t i : now) {
+            const Binary& b = new_.files[i].binary;
+            for (const Import& f : b.imports)
+                if (!known_functions.contains(f.name) && !new_.ships(f.library) && !c_runtime(f.library) &&
+                    !options_.windows.find(f))
+                    functions.insert(f.name + " (" + f.library + ")");
+            if (b.format == Format::macho) continue;
+            for (const std::string& l : b.libraries) {
+                const std::string name = lower(base_name(l));
+                if (known_libraries.contains(name) || new_.ships(name) || part_of_glibc(name)) continue;
+                if (name.starts_with("api-ms-win-") || options_.windows.has_library(name)) continue;
+                libraries.insert(l);
+            }
+        }
+    }
+
+    void version() {
+        std::vector<std::pair<size_t, size_t>> found;
+        for (const auto& pair : pairs_) {
+            const File& f = new_.files[pair.second];
+            if (!old_.files[pair.first].binary.program) continue;
+            const std::string& path = f.path;
+            if (options_.main.empty() || without_versions(path) == without_versions(options_.main) ||
+                without_versions(base_name(path)) == without_versions(options_.main))
+                found.push_back(pair);
+        }
+        if (found.empty() && options_.main.empty()) return;
+        if (found.size() != 1) {
+            add(Level::unknown, "version", options_.main.empty() ? "(release)" : options_.main, "",
+                found.empty() ? "not a program in both releases" : "several programs, name one with --main");
+            return;
+        }
+        const Binary &a = old_.files[found[0].first].binary, &b = new_.files[found[0].second].binary;
+        const std::string& path = new_.files[found[0].second].path;
+        const Version none{0, 0, 0, 0};
+        if (a.format != Format::pe) {
+            add(Level::unknown, "version", path, "", "only read from Windows programs");
+        } else if (!a.file_version || *a.file_version == none) {
+            add(Level::unknown, "version", path, "", "the old program has no version inside");
+        } else if (!b.file_version || *b.file_version <= *a.file_version) {
+            lost("version", path, path, to_string(*a.file_version), b.file_version ? to_string(*b.file_version) : "none");
+        }
+    }
+
+    void gone() {
+        std::vector<std::string> files;
+        for (size_t i = 0; i < old_.files.size(); ++i) {
+            const File& f = old_.files[i];
+            if (pairs_.contains(i)) continue;
+            const std::string& path = f.path;
+            if (!f.is_binary() || new_.ships(path))
+                files.push_back(path);
+            else
+                lost("gone", path, path, f.binary.program ? "program" : "library", "not in the new release");
+        }
+        if (files.empty()) return;
+        Finding f{Level::note, "files", files[0], "", "not at the same place in the new release", {}, {}};
+        f.also.assign(files.begin() + 1, files.end());
+        out_.push_back(std::move(f));
+    }
+
+    void size() {
+        if (!old_.total) return;
+        const double ratio = static_cast<double>(new_.total) / static_cast<double>(old_.total);
+        if (ratio <= 1.25 && ratio >= 0.8) return;
+        char text[64];
+        std::snprintf(text, sizeof text, "%.1f MB, %.2f times the old size", static_cast<double>(new_.total) / 1e6, ratio);
+        char was[32];
+        std::snprintf(was, sizeof was, "%.1f MB", static_cast<double>(old_.total) / 1e6);
+        add(Level::note, "size", "(release)", was, text);
+    }
+
+    Side old_, new_;
+    Options& options_;
+    std::map<size_t, size_t> pairs_;
+    std::vector<Finding> out_;
+};
+
+}  // namespace
+
+std::string without_versions(const std::string& path) {
+    const auto digit = [&](size_t i) { return i < path.size() && path[i] >= '0' && path[i] <= '9'; };
+    std::string out;
+    for (size_t i = 0; i < path.size();) {
+        if (!digit(i)) {
+            out += path[i++];
+            continue;
+        }
+        size_t end = i;
+        int parts = 0;
+        for (;;) {
+            while (digit(end)) ++end;
+            ++parts;
+            if (end >= path.size() || path[end] != '.' || !digit(end + 1)) break;
+            ++end;
+        }
+        out += parts > 1 ? "#" : path.substr(i, end - i);
+        i = end;
+    }
+    return out;
+}
+
+WindowsTable::WindowsTable(std::istream& in) {
+    int number = 0;
+    for (std::string line; std::getline(in, line);) {
+        ++number;
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.empty() || line[0] == '#') continue;
+        const size_t a = line.find('\t'), b = a == std::string::npos ? a : line.find('\t', a + 1);
+        const auto version = b == std::string::npos ? std::nullopt : parse_version(line.substr(b + 1));
+        if (!version) throw Damaged("line " + std::to_string(number) + " is not function, library, version");
+        const std::string library = lower(line.substr(a + 1, b - a - 1));
+        libraries_.insert(library);
+        versions_[line.substr(0, a) + '\t' + library] = *version;
+    }
+}
+
+std::optional<Version> WindowsTable::find(const Import& f) const {
+    const auto it = versions_.find(f.name + '\t' + f.library);
+    return it == versions_.end() ? std::nullopt : std::optional(it->second);
+}
+
+Accepted::Accepted(std::istream& in) {
+    static const std::set<std::string> versions{"windows", "glibc", "glibcxx", "cxxabi"};
+    static const std::set<std::string> names{"arch", "signature", "gone", "version", "damaged"};
+    int number = 0;
+    for (std::string text; std::getline(in, text);) {
+        ++number;
+        while (!text.empty() && (text.back() == '\r' || text.back() == ' ' || text.back() == '\t')) text.pop_back();
+        if (text.empty() || text[0] == '#') continue;
+        const size_t space = text.find(' ');
+        Line line{lower(text.substr(0, space)), space == std::string::npos ? "" : text.substr(space + 1)};
+        const bool good = versions.contains(line.check) ? parse_version(line.value).has_value()
+                                                        : names.contains(line.check) && !line.value.empty();
+        if (!good) throw Damaged("line " + std::to_string(number) + ": \"" + text + "\" is not understood");
+        lines_.push_back(std::move(line));
+    }
+}
+
+bool Accepted::version(const std::string& check, const Version& now) {
+    bool found = false;
+    for (Line& l : lines_)
+        if (l.check == check && now <= *parse_version(l.value)) l.used = found = true;
+    return found;
+}
+
+bool Accepted::name(const std::string& check, const std::string& value) {
+    bool found = false;
+    for (Line& l : lines_)
+        if (l.check == check && without_versions(l.value) == without_versions(value)) l.used = found = true;
+    return found;
+}
+
+std::vector<std::string> Accepted::unused() const {
+    std::vector<std::string> out;
+    for (const Line& l : lines_)
+        if (!l.used) out.push_back(l.check + " " + l.value);
+    return out;
+}
+
+std::vector<Finding> compare(const Release& before, const Release& now, Options& options) {
+    return Comparison(before, now, options).run();
+}
+
+}  // namespace rsb

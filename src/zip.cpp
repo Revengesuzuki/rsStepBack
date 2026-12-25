@@ -1,0 +1,140 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include <algorithm>
+#include <map>
+#include <optional>
+
+#include "inflate.hpp"
+#include "release.hpp"
+
+namespace rsb {
+namespace {
+
+struct Item {
+    uint64_t header = 0, packed = 0, size = 0;
+    uint32_t crc = 0;
+    uint16_t method = 0, flags = 0;
+};
+
+class Zip : public Release {
+public:
+    explicit Zip(std::vector<uint8_t> data) : data_(std::move(data)), file_(data_) {
+        const uint64_t end = find_end();
+        uint64_t count = file_.u16(end + 10), size = file_.u32(end + 12), start = file_.u32(end + 16);
+        uint64_t stop = end;
+        if (end >= 20 && file_.u32(end - 20) == 0x07064b50) {  // zip64
+            uint64_t at = file_.u64(end - 12);
+            if (!file_.has(at, 56) || file_.u32(at) != 0x06064b50) throw Damaged("zip64 end record missing");
+            count = file_.u64(at + 32), size = file_.u64(at + 40), start = file_.u64(at + 48);
+            stop = at;
+        }
+        if (size > stop || start > stop - size) throw Damaged("zip directory outside the file");
+        base_ = stop - size - start;  // data put in front of the archive
+        directory(stop - size, stop, count);
+    }
+
+    std::vector<uint8_t> read(size_t index, uint64_t limit) const override {
+        const Item& it = items_.at(index);
+        if (it.flags & 1) throw Damaged("encrypted");
+        const Bytes packed = file_.part(data_start(it), it.packed);
+        const uint64_t want = std::min(limit, it.size);
+        std::vector<uint8_t> out;
+        if (it.method == 0) {
+            if (it.packed != it.size) throw Damaged("stored size does not match");
+            const auto raw = packed.part(0, want).raw();
+            out.assign(raw.begin(), raw.end());
+        } else if (it.method == 8) {
+            // Deflate cannot shrink by more than 1032 to 1.
+            if (it.size / 1032 > it.packed) throw Damaged("claims an impossible size");
+            // One byte more than promised shows a wrong size.
+            out = inflate(packed, want == it.size ? want + 1 : want);
+            if (out.size() != want) throw Damaged("unpacked size does not match");
+        } else {
+            throw Damaged("zip method " + std::to_string(it.method) + " is not supported");
+        }
+        if (want == it.size && crc32(out) != it.crc) throw Damaged("checksum does not match");
+        return out;
+    }
+
+private:
+    uint64_t find_end() const {
+        if (file_.size() < 22) throw Damaged("not a folder or a zip file");
+        const uint64_t last = file_.size() - 22, first = last > 65535 ? last - 65535 : 0;
+        for (uint64_t at = last;; --at) {
+            if (file_.u32(at) == 0x06054b50 && at + 22 + file_.u16(at + 20) == file_.size()) return at;
+            if (at == first) throw Damaged("not a folder or a complete zip file");
+        }
+    }
+
+    uint64_t data_start(const Item& it) const {
+        if (file_.u32(it.header) != 0x04034b50) throw Damaged("zip entry header missing");
+        return it.header + 30 + file_.u16(it.header + 26) + file_.u16(it.header + 28);
+    }
+
+    void directory(uint64_t at, uint64_t stop, uint64_t count) {
+        std::map<std::string, size_t> known;
+        for (uint64_t i = 0; i < count; ++i) {
+            if (at >= stop || file_.u32(at) != 0x02014b50) throw Damaged("zip directory is incomplete");
+            Item it;
+            it.flags = file_.u16(at + 8), it.method = file_.u16(at + 10), it.crc = file_.u32(at + 16);
+            it.packed = file_.u32(at + 20), it.size = file_.u32(at + 24), it.header = file_.u32(at + 42);
+            const unsigned name = file_.u16(at + 28), extra = file_.u16(at + 30), comment = file_.u16(at + 32);
+            const bool unix_made = file_.u8(at + 5) == 3;
+            const uint32_t mode = file_.u32(at + 38) >> 16;
+            const auto letters = file_.part(at + 46, name).raw();
+            Entry e{{letters.begin(), letters.end()}, 0, {}};
+            zip64(file_.part(at + 46 + name, extra), it);
+            at += 46ull + name + extra + comment;
+            it.header += base_;
+            std::replace(e.path.begin(), e.path.end(), '\\', '/');
+            if (e.path.empty() || e.path.back() == '/') continue;
+            e.size = it.size;
+            items_.push_back(it);
+            const size_t index = items_.size() - 1;
+            if (unix_made && (mode & 0170000) == 0120000) {
+                const auto target = read(index, 4096);
+                e.link.assign(target.begin(), target.end());
+            }
+            // The last of two equal names wins, as in unzip.
+            if (const auto [old, added] = known.emplace(e.path, index); !added) {
+                entries_[old->second] = std::move(e);
+                items_[old->second] = it;
+                items_.pop_back();
+            } else {
+                entries_.push_back(std::move(e));
+            }
+        }
+        overlaps();
+    }
+
+    static void zip64(Bytes extra, Item& it) {
+        for (uint64_t at = 0; at + 4 <= extra.size();) {
+            const unsigned id = extra.u16(at), size = extra.u16(at + 2);
+            if (id == 1) {
+                uint64_t from = at + 4;
+                for (uint64_t* field : {&it.size, &it.packed, &it.header})
+                    if (*field == 0xffffffff) *field = extra.u64(from), from += 8;
+                return;
+            }
+            at += 4ull + size;
+        }
+    }
+
+    // Entries that share their data are how small files unpack to terabytes.
+    void overlaps() const {
+        std::vector<Item> sorted = items_;
+        std::sort(sorted.begin(), sorted.end(), [](const Item& a, const Item& b) { return a.header < b.header; });
+        for (size_t i = 1; i < sorted.size(); ++i)
+            if (sorted[i - 1].packed > sorted[i].header - sorted[i - 1].header) throw Damaged("zip entries overlap");
+    }
+
+    std::vector<uint8_t> data_;
+    Bytes file_;
+    uint64_t base_ = 0;
+    std::vector<Item> items_;
+};
+
+}  // namespace
+
+std::unique_ptr<Release> open_zip(std::vector<uint8_t> data) { return std::make_unique<Zip>(std::move(data)); }
+
+}  // namespace rsb

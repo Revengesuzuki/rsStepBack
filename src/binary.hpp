@@ -1,0 +1,57 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include <map>
+#include <optional>
+#include <set>
+#include <string>
+#include <vector>
+
+#include "bytes.hpp"
+
+namespace rsb {
+
+using Version = std::vector<uint32_t>;
+
+std::string to_string(const Version& v);
+std::optional<Version> parse_version(const std::string& text);
+
+// The highest version asked for, and what asks for it.
+struct Need {
+    Version version;
+    std::string why;
+    std::string library;  // the one that must provide it
+};
+
+struct Import {
+    std::string library;  // lower case
+    std::string name;
+};
+
+enum class Format { none, pe, elf, macho };
+enum class Signature { absent, ad_hoc, present };
+
+struct Binary {
+    Format format = Format::none;
+    bool program = false;  // can be started, as opposed to a library
+    std::set<std::string> arch;
+    std::set<std::string> libraries;  // loaded at start
+    std::vector<Import> imports;      // PE only, resolved at start
+    std::map<std::string, Need> needs;  // "GLIBC", "GLIBCXX", "CXXABI", "macOS x86_64"...
+    std::optional<Version> subsystem;
+    std::optional<Version> file_version;
+    Signature signature = Signature::absent;
+};
+
+// True when the first four bytes could start a program or library.
+bool looks_like_binary(Bytes start);
+
+// Format::none for anything that is not a program or library, Damaged when it
+// is one but cannot be read to the end.
+Binary read_binary(Bytes file);
+
+void read_pe(Bytes file, uint32_t header, Binary& out);
+void read_elf(Bytes file, Binary& out);
+void read_macho(Bytes file, Binary& out);
+
+}  // namespace rsb
