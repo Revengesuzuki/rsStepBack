@@ -359,9 +359,70 @@ Limits: at most 1 in 20 results wrong and at most 1 in 10 failing steps a false
 alarm. The numbers of the first run go into README.md. Repairs come after it,
 each one with a test that fails first, and do not change those numbers.
 
+### Result of 0.3.0
+
+126 of the 1516 steps failed, in 95 projects, with 214 results. 8 steps did not
+finish. pefile, pyelftools, llvm-objdump, a Mach-O reader of our own in Python
+and the file lists were the other tools.
+
+| | Found | Limit |
+| --- | ---: | ---: |
+| Wrong results | 15 of 214 (7%) | 5% |
+| Failing steps that are a false alarm | 25 of 126 (20%) | 10% |
+
+Both limits are broken. One more step stayed undecided: a .NET library is gone
+that another one still names. We found five losses that 0.3.0 did not report as
+one, two of them in steps that passed.
+
+Wrong were:
+
+- 9 Swift libraries of macOS, "gone, but the program loads it". The program had
+  changed to the copy of the system.
+- 2 results that gave a program the library of another program in the release.
+- 2 runtime libraries that had moved up to the program, where Windows finds them.
+- 2 version numbers. A Go function is called `func1.2.6`, and an Electron program
+  contains many numbers of other projects.
+
+What changed after it. `tests/test_unused.cpp` has every case, 31 checks failed
+before the repair, and each block also holds a real loss that must still fail:
+
+- A Swift library is part of macOS from 10.14.4 on.
+- A library next to another program belongs to that program, unless the folder
+  is called lib. Windows also finds one next to the program that was started.
+- Compiler runtimes that nothing loads, helpers inside a framework that is still
+  there, and one of two equal copies of a library are notes.
+- On Windows a program for x86 replaces one for x64 or for every processor. A file
+  that is named for a processor and was built for another one was a mistake.
+- An application inside another one needs no older macOS than the outer one. An
+  application that names no macOS in its Info.plist is judged by its main program,
+  which was only a note before.
+- Apple renamed its certificates for developers in 2019. The step from one of
+  them to the certificate for everyone is a note.
+- When the only program has a new name, it is compared with the old one.
+- Python modules are paired without the whole Python part of their name, and in
+  any folder. A PyInstaller program that is not one file loads the Python library next to it.
+- Three files could not be read: programs packed with UPX, Windows programs of
+  Godot with the game inside, and zip files with the block list of electron-builder.
+- A library that macOS looks for by a search path and that is not in the release is a note.
+  Before nothing was said.
+
+With these changes 111 steps of the same set fail with 164 results. 16 false alarms
+of the 25 are gone, one step fails that only had a note, and the 8 steps finish. That says nothing about other releases, because
+the repairs were made on this set.
+
+The other results of the 1516 steps are the same as before, apart from the reasons above.
+The second program sees nothing more that is a loss. libFuzzer with the
+sanitizers found nothing in the readers in 100 seconds each.
+
+False alarms that stay: a program or library that was replaced by one with another
+name (5 steps), test programs, updater parts that moved into a framework, and
+libraries that only their own project can judge.
+
 ## Next
 
-1. Until 20 January only bugs, unless one of the open questions is answered: the
+1. A second set of unused releases for the repaired rules, if there is time before 20 January. The list
+   of names used so far is not in this repository.
+2. Until 20 January otherwise only bugs, unless one of the open questions is answered: the
    licence of the Windows function table, and a trial of the closest other tool.
-2. From 21 January audit and bug fixes only. Last release on 23 January, and only
-   if something changed since 0.3.0. Deadline 25 January.
+3. From 21 January audit and bug fixes only. Last release on 23 January, and only
+   if something changed since the last one. Deadline 25 January.
