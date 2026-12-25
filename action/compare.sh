@@ -32,7 +32,15 @@ if [ -z "$OLD" ]; then
     echo "Last release: $OLD_TAG, $(basename "$OLD")"
 fi
 
+number='^v?[0-9]+(\.[0-9]+)+$'
+if [ -z "$OLD_VERSION" ] && [[ $OLD_TAG =~ $number ]]; then OLD_VERSION=$OLD_TAG; fi
+if [ -z "$NEW_VERSION" ] && [ "${GITHUB_REF_TYPE:-}" = tag ] && [[ $GITHUB_REF_NAME =~ $number ]]; then
+    NEW_VERSION=$GITHUB_REF_NAME
+fi
+
 options=()
+[ -z "$OLD_VERSION" ] || options+=(--old-version "$OLD_VERSION")
+[ -z "$NEW_VERSION" ] || options+=(--new-version "$NEW_VERSION")
 [ -z "$MAIN" ] || options+=(--main "$MAIN")
 [ -z "$ACCEPT" ] || options+=(--accept "$ACCEPT")
 [ -z "$WINDOWS_TABLE" ] || options+=(--windows-table "$WINDOWS_TABLE")
