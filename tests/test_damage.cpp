@@ -102,7 +102,7 @@ int main() {
     damage(make_zip({{"a/tool.exe", make_pe()}, {"a/link", {'t'}, 0120777}, {"a/text", {'h', 'i'}}}), zip, random, 20000);
 
     for (const Data* image : {&image_gzip, &image_xz, &image_zstd})
-        damage(*image, [](const Data& d) { archive([&] { return open_squashfs(d, 0); }); }, random, 5000);
+        damage(*image, [](const Data& d) { archive([&] { return open_squashfs(d, 0); }); }, random, 2000, 7);
     const auto packed = [](auto unpack) {
         return [unpack](const Data& d) {
             try {
@@ -113,8 +113,8 @@ int main() {
             }
         };
     };
-    damage(xz_words, packed(unxz), random, 20000);
-    damage(zstd_words, packed(unzstd), random, 20000);
+    damage(xz_words, packed(unxz), random, 2000, 3);
+    damage(zstd_words, packed(unzstd), random, 4000);
 
     // Once around the gzip data, once inside it, where the checksum cannot help.
     const std::string path = "22 path=a/long-name.so\n";

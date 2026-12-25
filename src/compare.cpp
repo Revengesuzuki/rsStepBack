@@ -306,7 +306,7 @@ private:
         // clang-14 became clang-15. A library with another number is another library.
         match([](const std::string& p) { return without_numbers(p); }, true, true);
         // Two programs given on their own belong together under any name.
-        if (old_.files.size() == 1 && new_.files.size() == 1) to_new[0] = 0;
+        if (old_.files.size() == 1 && new_.files.size() == 1 && old_.files[0].is_binary() && new_.files[0].is_binary()) to_new[0] = 0;
         pairs_ = std::move(to_new);
     }
 
