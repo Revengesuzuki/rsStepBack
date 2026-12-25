@@ -6,6 +6,7 @@
 
 #include "check.hpp"
 #include "compare.hpp"
+#include "image_samples.hpp"
 #include "samples.hpp"
 
 using namespace rsb;
@@ -91,15 +92,35 @@ int main() {
     programs.push_back(make_pe(net));
     programs.push_back(make_pyinstaller(make_elf(), {{"a.so", make_elf()}, {"b.so", make_elf(old)}}));
 
+    PeOptions library;
+    library.library = true;
+    programs.push_back(make_pyinstaller(make_pe(), {{"python3.dll", make_pe(library)}}));
+    programs.push_back(make_pyinstaller(make_macho(), {{"Python", make_macho()}}));
+
     for (const Data& d : programs) damage(d, program, random, 20000);
     const auto zip = [](const Data& d) { archive([&] { return open_zip(d); }); };
     damage(make_zip({{"a/tool.exe", make_pe()}, {"a/link", {'t'}, 0120777}, {"a/text", {'h', 'i'}}}), zip, random, 20000);
+
+    for (const Data* image : {&image_gzip, &image_xz, &image_zstd})
+        damage(*image, [](const Data& d) { archive([&] { return open_squashfs(d, 0); }); }, random, 5000);
+    const auto packed = [](auto unpack) {
+        return [unpack](const Data& d) {
+            try {
+                (void)unpack(Bytes(d), uint64_t{1} << 20);
+                ++read_anyway;
+            } catch (const Damaged&) {
+                ++refused;
+            }
+        };
+    };
+    damage(xz_words, packed(unxz), random, 20000);
+    damage(zstd_words, packed(unzstd), random, 20000);
 
     // Once around the gzip data, once inside it, where the checksum cannot help.
     const std::string path = "22 path=a/long-name.so\n";
     const Data tar = make_tar({{"a/tool", make_elf()}, {"pax", {path.begin(), path.end()}, 'x'}, {"short", {'x'}},
                                {"a/hard", {}, '1', "a/tool"}, {"a/soft", {}, '2', "tool"}, {"a/text", {'h', 'i'}, 'S'}});
-    const auto gz = [](const Data& d) { archive([&] { return open_tar_gz(d); }); };
+    const auto gz = [](const Data& d) { archive([&] { return open_tar(d); }); };
     damage(make_gz(tar), gz, random, 2000, 11);
     damage(tar, [&](const Data& d) { gz(make_gz(d)); }, random, 2000, 11);
     // Any header field with a checksum that fits again.

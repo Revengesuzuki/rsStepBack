@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Made with zlib from the text built by words() in test_zip.cpp.
+// Made with zlib from the text built by words() in samples.hpp.
 #pragma once
 
 #include <cstdint>

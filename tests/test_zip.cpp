@@ -10,13 +10,6 @@ using namespace rsb;
 
 static Data bytes(const std::string& s) { return {s.begin(), s.end()}; }
 
-static std::string words() {
-    std::string out;
-    for (int i = 0; i < 300; ++i)
-        out += std::to_string(i * 7919 % 1000) + (i % 3 == 0 ? " alpha\n" : i % 3 == 1 ? " beta\n" : " gamma\n");
-    return out;
-}
-
 // A stored entry turned into a deflated one.
 static Data deflated(const Data& packed, uint32_t size, uint32_t crc) {
     Maker m;

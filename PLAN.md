@@ -279,11 +279,38 @@ did not find the one known case.
 Five of the six known Windows losses are new functions. A table would name them,
 so its licence stays the largest open question.
 
+## Inside AppImages and PyInstaller, 26 December 2026
+
+We looked at 178 AppImages of 40 projects first: 143 are packed with gzip, 24 with zstd and
+11 with xz. So xz and zstd needed readers of their own. The xz reader also opens
+tar.xz files.
+
+- The files of an AppImage become entries of the release. All checks then work on
+  them without rules of their own. We listed ten real images with unsquashfs too, and every
+  name, link, permission and checksum was the same.
+- An AppImage or a program can be given without an archive around it, because many
+  projects publish it that way.
+- For PyInstaller only the needs of the files inside are compared. The bootloader
+  for macOS declares 10.13 for every project. The Python library says which system
+  the build image had, so its number counts, and the other modules are notes.
+- PyInstaller programs with a signature for macOS passed without a word before,
+  because the signature is longer than the 64 KB we searched.
+- A library that can also be started, such as the one of Qt, is no program.
+- A program or library that now belongs to another system is `damaged`. One
+  project shipped modules for Windows inside its Linux AppImage. The way back
+  is a note.
+- An AppImage whose `X-AppImage-Version` never was the number of the release is
+  searched for the number like other programs. One project had 23.11.4 there in every release.
+- Python modules have the Python version in their name, and some have a name that
+  changes with every build. They are paired without it.
+- One AppImage dropped 90 programs at once. More than five from one folder are one
+  finding now, and `gone tools/` accepts a folder.
+
+The field test is in README.md. Not verified: nobody started any of the programs
+on an older system.
+
 ## Next
 
-1. Publish 0.3.0 once, with everything that is fixed until 20 January: run the
-   action workflow, create the private release v0.3.0, start the packages
-   workflow with `all` and that tag.
+1. Publish 0.3.0 once, until 20 January: run the action workflow, create the
+   private release v0.3.0, start the packages workflow with `all` and that tag.
 2. From 21 January audit and bug fixes only, last release on 23 January.
-3. If time is left before 20 January: read the squashfs image of an AppImage, and
-   the Windows and macOS programs inside PyInstaller.

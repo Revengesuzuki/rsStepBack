@@ -6,7 +6,7 @@
 using namespace rsb;
 
 static Data bytes(const std::string& s) { return {s.begin(), s.end()}; }
-static std::unique_ptr<Release> open(const std::vector<TarItem>& items) { return open_tar_gz(make_gz(make_tar(items))); }
+static std::unique_ptr<Release> open(const std::vector<TarItem>& items) { return open_tar(make_gz(make_tar(items))); }
 static TarItem pax(const std::string& key, const std::string& value, char kind = 'x') {
     const std::string line = " " + key + "=" + value + "\n";
     size_t length = line.size() + 1;
@@ -16,39 +16,39 @@ static TarItem pax(const std::string& key, const std::string& value, char kind =
 
 static void gzip() {
     const Data tar = make_tar({{"a", bytes("hello")}}), gz = make_gz(tar);
-    CHECK(open_tar_gz(gz)->read(0) == bytes("hello"));
+    CHECK(open_tar(gz)->read(0) == bytes("hello"));
 
     // Every optional header field at once.
     Data full(gz.begin(), gz.begin() + 10);
     full[3] = 2 | 4 | 8 | 16;
     for (const int b : {3, 0, 120, 121, 122, 110, 0, 99, 0, 1, 2}) full.push_back(static_cast<uint8_t>(b));
     full.insert(full.end(), gz.begin() + 10, gz.end());
-    CHECK(open_tar_gz(full)->read(0) == bytes("hello"));
+    CHECK(open_tar(full)->read(0) == bytes("hello"));
 
     // Cut in two parts, with an empty one between them and padding at the end.
     Data parts;
     for (const Data& part : {make_gz({tar.begin(), tar.begin() + 700}), make_gz({}), make_gz({tar.begin() + 700, tar.end()}), Data(100)})
         parts.insert(parts.end(), part.begin(), part.end());
-    CHECK(open_tar_gz(parts)->read(0) == bytes("hello"));
+    CHECK(open_tar(parts)->read(0) == bytes("hello"));
 
     Data bad = gz;
     bad.push_back('x');
-    DAMAGED("", open_tar_gz(bad));
+    DAMAGED("", open_tar(bad));
     bad.push_back('y');
-    DAMAGED("after the gzip end", open_tar_gz(bad));
+    DAMAGED("after the gzip end", open_tar(bad));
     bad = gz, bad[600] ^= 1;
-    DAMAGED("checksum", open_tar_gz(bad));
+    DAMAGED("checksum", open_tar(bad));
     bad = gz, bad[bad.size() - 1] = 1;
-    DAMAGED("gzip size", open_tar_gz(bad));
+    DAMAGED("gzip size", open_tar(bad));
     bad = gz, bad[2] = 7;
-    DAMAGED("unknown kind of gzip", open_tar_gz(bad));
-    for (size_t n = 0; n < gz.size(); n += 7) DAMAGED("", open_tar_gz({gz.begin(), gz.begin() + static_cast<long>(n)}));
+    DAMAGED("unknown kind of gzip", open_tar(bad));
+    for (size_t n = 0; n < gz.size(); n += 7) DAMAGED("", open_tar({gz.begin(), gz.begin() + static_cast<long>(n)}));
 
-    DAMAGED("more than 0 MB", open_tar_gz(gz, tar.size() - 1));
-    CHECK(open_tar_gz(gz, tar.size())->entries().size() == 1);
-    DAMAGED("does not contain a tar", open_tar_gz(make_gz(bytes("just one packed file"))));
-    DAMAGED("does not contain a tar", open_tar_gz(make_gz(Data(2000, 'x'))));
-    DAMAGED("does not contain a tar", open_tar_gz(make_gz({})));
+    DAMAGED("more than 0 MB", open_tar(gz, tar.size() - 1));
+    CHECK(open_tar(gz, tar.size())->entries().size() == 1);
+    DAMAGED("does not contain a tar", open_tar(make_gz(bytes("just one packed file"))));
+    DAMAGED("does not contain a tar", open_tar(make_gz(Data(2000, 'x'))));
+    DAMAGED("does not contain a tar", open_tar(make_gz({})));
 }
 
 static void names() {
@@ -72,11 +72,11 @@ static void names() {
     Data tar = make_tar({{"file", bytes("1")}});
     std::fill_n(tar.begin() + 345, 155, uint8_t{'p'});
     seal_tar(tar, 0);
-    CHECK(open_tar_gz(make_gz(tar))->entries()[0].path == std::string(155, 'p') + "/file");
+    CHECK(open_tar(make_gz(tar))->entries()[0].path == std::string(155, 'p') + "/file");
     // GNU tar keeps times in the same place.
     std::copy_n("ustar  ", 8, tar.begin() + 257);
     seal_tar(tar, 0);
-    CHECK(open_tar_gz(make_gz(tar))->entries()[0].path == "file");
+    CHECK(open_tar(make_gz(tar))->entries()[0].path == "file");
 
     r = open({pax("path", "all", 'g'), {"a", bytes("1")}, pax("path", ""), {"b", bytes("2")}});
     CHECK(r->entries()[0].path == "all");
@@ -90,35 +90,35 @@ static void names() {
 }
 
 static void contents() {
-    CHECK(open_tar_gz(make_gz(make_tar({{"a", bytes("hello")}}, false)))->read(0) == bytes("hello"));
+    CHECK(open_tar(make_gz(make_tar({{"a", bytes("hello")}}, false)))->read(0) == bytes("hello"));
     // The size as a pax record and as a binary number.
     Data tar = make_tar({pax("size", "5"), {"a", bytes("hello")}});
     std::fill_n(tar.begin() + 1024 + 124, 11, uint8_t{'0'});
     seal_tar(tar, 1024);
-    CHECK(open_tar_gz(make_gz(tar))->read(0) == bytes("hello"));
+    CHECK(open_tar(make_gz(tar))->read(0) == bytes("hello"));
     tar = make_tar({{"a", bytes("hello")}});
     std::fill_n(tar.begin() + 124, 12, uint8_t{0});
     tar[124] = 0x80, tar[135] = 5;
     seal_tar(tar, 0);
-    CHECK(open_tar_gz(make_gz(tar))->read(0) == bytes("hello"));
+    CHECK(open_tar(make_gz(tar))->read(0) == bytes("hello"));
     tar[124] = 0xff;
     seal_tar(tar, 0);
-    DAMAGED("impossible number", open_tar_gz(make_gz(tar)));
+    DAMAGED("impossible number", open_tar(make_gz(tar)));
     tar[124] = 0x80, tar[126] = 1;
     seal_tar(tar, 0);
-    DAMAGED("impossible number", open_tar_gz(make_gz(tar)));
+    DAMAGED("impossible number", open_tar(make_gz(tar)));
 
     tar = make_tar({{"a", bytes("hello")}, {"b", {}}});
     tar[1024 + 3] ^= 1;
-    DAMAGED("header checksum", open_tar_gz(make_gz(tar)));
+    DAMAGED("header checksum", open_tar(make_gz(tar)));
     tar = make_tar({{"a", Data(600)}});
     tar.resize(1000);
-    DAMAGED("ends too early", open_tar_gz(make_gz(tar)));
+    DAMAGED("ends too early", open_tar(make_gz(tar)));
 
     tar = make_tar({{"a", {}}, {"b", {}}, {"c", {}, '1', "a"}});
     std::ranges::copy(bytes("0000755"), tar.begin() + 100);
     seal_tar(tar, 0);
-    const auto modes = open_tar_gz(make_gz(tar));
+    const auto modes = open_tar(make_gz(tar));
     CHECK(modes->entries()[0].executable && !modes->entries()[1].executable && modes->entries()[2].executable);
 
     // What cannot be read is named instead of guessed.
@@ -172,10 +172,10 @@ static void holes() {
     octal(386, 10), octal(398, 5), octal(483, 30), octal(512, 20), octal(524, 2);
     tar[482] = 1;
     seal_tar(tar, 0);
-    check(open_tar_gz(make_gz(tar)), "a");
+    check(open_tar(make_gz(tar)), "a");
     octal(398, 6);
     seal_tar(tar, 0);
-    DAMAGED("list of holes", open_tar_gz(make_gz(tar)));
+    DAMAGED("list of holes", open_tar(make_gz(tar)));
 
     CHECK(open(together({pax("GNU.sparse.size", "30")}, {"a", {}}))->read(0) == Data(30));
     const auto huge = open(together({pax("GNU.sparse.size", "9999999999999")}, {"a", {}}));

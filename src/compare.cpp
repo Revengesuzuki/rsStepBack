@@ -24,7 +24,7 @@ struct File {
     Binary binary;
     std::string error;
     bool unsupported;  // what the error is about
-    bool script = false;
+    std::string script;  // the first line when it names an interpreter
     bool is_binary() const { return binary.format != Format::none; }
 };
 
@@ -37,14 +37,18 @@ struct Side {
     explicit Side(const Release& release) : source(release) {
         for (size_t i = 0; i < release.entries().size(); ++i) {
             const Entry& e = release.entries()[i];
-            File f{&e, e.path, {}, {}, false, false};
+            File f{&e, e.path, {}, {}, false, {}};
             total += e.size;
             if (e.link.empty()) try {
                     const auto start = release.read(i, 4);
-                    f.script = start.size() > 2 && start[0] == '#' && start[1] == '!';
+                    if (start.size() > 2 && start[0] == '#' && start[1] == '!') {
+                        const auto line = release.read(i, 128);
+                        f.script.assign(line.begin(), std::find(line.begin(), line.end(), '\n'));
+                    }
                     if (looks_like_binary(Bytes(start))) {
                         const auto data = release.read(i);
                         f.binary = read_binary(Bytes(data));
+                        if (e.opened) f.binary.packed.clear();
                     }
                 } catch (const Unsupported& problem) {
                     f.error = problem.what(), f.unsupported = true;
@@ -74,6 +78,31 @@ struct Side {
         for (size_t i = 0; i < files.size(); ++i)
             if (files[i].path == path) return text(i);
         return {};
+    }
+
+    bool has_program(Format format) const {
+        return std::any_of(files.begin(), files.end(), [&](const File& f) { return f.binary.program && f.binary.format == format; });
+    }
+
+    // The version in the menu entry of the only AppImage. A git hash is no version.
+    std::optional<Version> image_version() const {
+        const auto image = std::find_if(files.begin(), files.end(), [](const File& f) { return f.entry->opened; });
+        if (image == files.end() || std::any_of(image + 1, files.end(), [](const File& f) { return f.entry->opened; })) return std::nullopt;
+        const std::string inside = has_folder(image->path + '/') ? image->path + '/' : "";
+        for (size_t i = 0; i < files.size(); ++i) {
+            if (!files[i].path.ends_with(".desktop") || folder(files[i].path) != inside) continue;
+            const std::string& link = files[i].entry->link;
+            size_t from = i;
+            for (size_t k = 0; !link.empty() && k < files.size(); ++k)
+                if (files[k].path == inside + link) from = k;
+            const std::string all = text(from), key = "\nX-AppImage-Version=";
+            const size_t at = all.find(key);
+            if (at == std::string::npos) continue;
+            const size_t start = at + key.size();
+            const auto found = parse_version(all.substr(start, all.find_first_not_of("0123456789.", start) - start));
+            if (found && found->size() > 1) return found;
+        }
+        return std::nullopt;
     }
 
     // The folder that holds everything, empty when there is none.
@@ -188,11 +217,30 @@ bool never_in_system(Format format, const std::string& path) {
     return false;
 }
 
+const char* system_name(Format f) { return f == Format::pe ? "Windows" : f == Format::elf ? "Linux" : "macOS"; }
+
 std::string without_numbers(const std::string& path) {
     std::string out;
     for (const char c : path)
         if (!std::isdigit(static_cast<unsigned char>(c))) out += c;
         else if (!out.ends_with('#')) out += '#';
+    return out;
+}
+
+// Python modules carry the Python version, as in _yaml.cp310-win_amd64.pyd, or a
+// name that differs with every build, as in 30fcd23745efe32ce681__mypyc.so.
+std::string without_python(const std::string& path) {
+    std::string out = path;
+    for (const std::string tag : {".cpython-", ".cp"}) {
+        const size_t at = out.find(tag, out.rfind('/') + 1);
+        if (at == std::string::npos) continue;
+        size_t end = at + tag.size();
+        while (end < out.size() && std::isdigit(static_cast<unsigned char>(out[end]))) ++end;
+        out.erase(at + tag.size(), end - at - tag.size());
+    }
+    if (const size_t at = out.find("__mypyc."); at != std::string::npos)
+        if (const size_t start = out.rfind('/') + 1; at == start + 20 && out.find_first_not_of("0123456789abcdef", start) == at)
+            out.erase(start, 20);
     return out;
 }
 
@@ -254,14 +302,17 @@ private:
         match([](const std::string& p) { return p; }, false);
         match(without_versions, false);
         match([](const std::string& p) { return without_versions(base_name(p)); }, true);
+        match(without_python, true);
         // clang-14 became clang-15. A library with another number is another library.
         match([](const std::string& p) { return without_numbers(p); }, true, true);
+        // Two programs given on their own belong together under any name.
+        if (old_.files.size() == 1 && new_.files.size() == 1) to_new[0] = 0;
         pairs_ = std::move(to_new);
     }
 
     void same_file(const File& a, const File& b) {
         const std::string& path = b.path;
-        const bool started = (a.binary.program && a.binary.format != Format::pe) || a.script;
+        const bool started = (a.binary.program && a.binary.format != Format::pe) || !a.script.empty();
         if (started && a.entry->executable && !b.entry->executable && b.entry->link.empty() &&
             old_.source.knows_executable() && new_.source.knows_executable())
             lost("permission", path, path, "can be started", "not marked as executable");
@@ -278,11 +329,24 @@ private:
         if (!b.entry->link.empty()) return;
         if (b.unsupported) return add(Level::unknown, "file", path, "", "could not be read: " + b.error);
         if (!b.error.empty()) return lost("damaged", path, path, "readable", b.error);
-        if (a.binary.format != b.binary.format)
-            return lost("damaged", path, path, "program or library", "not one of the same kind");
+        if (a.binary.format != b.binary.format) {
+            const std::string kind = a.binary.program ? "program for " : "library for ", was = kind + system_name(a.binary.format);
+            if (!b.script.empty()) {
+                // Every system has a shell. Any other interpreter is something new to install.
+                const bool shell = b.script.ends_with("sh") || b.script.find("sh ") != std::string::npos;
+                const std::string script = "script, " + b.script;
+                return shell && a.binary.format != Format::pe ? add(Level::note, "damaged", path, was, script) : lost("damaged", path, path, was, script);
+            }
+            if (!b.is_binary()) return lost("damaged", path, path, was, "neither a program nor a library");
+            const std::string now = (b.binary.program ? "program for " : "library for ") + std::string(system_name(b.binary.format));
+            // The last release had one for the wrong system between its programs.
+            const bool repaired = !old_.has_program(a.binary.format) && new_.has_program(b.binary.format);
+            if (repaired) return add(Level::note, "damaged", path, was, now);
+            return lost("damaged", path, path, was, now);
+        }
         if (!b.binary.packed.empty())
             add(Level::unknown, "packed", path, "",
-                b.binary.packed + (b.binary.packed_read ? " put other files inside, only their system libraries were compared"
+                b.binary.packed + (b.binary.packed_read ? " put other files inside, only what they need from the system was compared"
                                                         : " put other files inside, which were not read"));
         for (const std::string& arch : a.binary.arch)
             if (!b.binary.arch.contains(arch) && !b.binary.arch.contains("any") && (arch != "any" || b.binary.program)) {
@@ -371,7 +435,7 @@ private:
             // Many programs with one rise are one finding, whichever function shows it first.
             const std::string same = (it == a.end() ? "" : to_string(it->second.version)) + " to " + to_string(now.version);
             // For an application the Finder goes by its Info.plist, see applications().
-            if (macos && (!at_start || path.find(".app/Contents/") != std::string::npos)) {
+            if (macos && (!at_start || group.ends_with(packed_later) || path.find(".app/Contents/") != std::string::npos)) {
                 add(Level::note, "macos", path, before, after);
             } else if (!at_start) {
                 add(Level::note, "plugin", path, group + " " + before, group + " " + after);
@@ -471,10 +535,18 @@ private:
     }
 
     void version() {
+        if (options_.main.empty())
+            if (const auto was = old_.image_version(), now = new_.image_version();
+                // One project had 23.11.4 there in every release.
+                was && now && (options_.old_version.empty() || build_of(*was, *parse_version(options_.old_version)))) {
+                if (*now <= *was)
+                    lost("version", "(AppImage)", "AppImage", "X-AppImage-Version " + to_string(*was), "X-AppImage-Version " + to_string(*now));
+                return;
+            }
         std::vector<std::pair<size_t, size_t>> found;
         for (const auto& pair : pairs_) {
             const File& f = new_.files[pair.second];
-            if (!old_.files[pair.first].binary.program) continue;
+            if (!old_.files[pair.first].binary.program || f.entry->opened) continue;
             const std::string& path = f.path;
             if (options_.main.empty() || without_versions(path) == without_versions(options_.main) ||
                 without_versions(base_name(path)) == without_versions(options_.main))
@@ -607,7 +679,8 @@ private:
             const auto user_at_start = still_loaded.find(i);
             if (!f.is_binary() || (user_at_start == still_loaded.end() && moved(f, taken)))
                 files.push_back(path);
-            else if (!kinds.empty() && !kinds.contains(f.binary.format))
+            else if (!kinds.empty() && !kinds.contains(f.binary.format) &&
+                     (old_.has_program(f.binary.format) || std::none_of(old_.files.begin(), old_.files.end(), [](const File& x) { return x.binary.program; })))
                 systems[f.binary.format].push_back(path);
             else if (part_of_windows_10(lower(base_name(path))))
                 runtime.push_back(path), runtime_loaded |= still_loaded.contains(i);
@@ -625,10 +698,11 @@ private:
                 lost("gone", path, path, f.binary.program ? "program" : "library", "not in the new release");
         }
         for (const auto& [format, list] : systems) {
-            const std::string system = format == Format::pe ? "Windows" : format == Format::elf ? "Linux" : "macOS";
+            const std::string system = system_name(format);
             lost("system", list[0], system, std::to_string(list.size()) + " for " + system, "none for " + system);
             out_.back().also.assign(list.begin() + 1, list.end());
         }
+        shorten_gone();
         if (!runtime_loaded) {
             unused.insert(unused.end(), runtime.begin(), runtime.end());
         } else {
@@ -638,6 +712,21 @@ private:
         }
         list("files", files, "not at the same place in the new release");
         list("unused", unused, "no longer in the release, and nothing there loads or mentions it");
+    }
+
+    // When a whole folder of programs goes away, one finding says it better than fifty.
+    void shorten_gone() {
+        const auto group = [](const Finding& f) { return folder(f.path) + '\n' + std::to_string(static_cast<int>(f.level)) + f.before + f.now; };
+        std::map<std::string, std::vector<size_t>> by_folder;
+        for (size_t i = 0; i < out_.size(); ++i)
+            if (out_[i].check == "gone") by_folder[group(out_[i])].push_back(i);
+        std::set<size_t> merged;
+        for (const auto& [key, list] : by_folder) {
+            if (list.size() <= 5) continue;
+            for (size_t i = 1; i < list.size(); ++i) out_[list[0]].also.push_back(out_[list[i]].path), merged.insert(list[i]);
+        }
+        size_t at = 0;
+        std::erase_if(out_, [&](const Finding&) { return merged.contains(at++); });
     }
 
     // The same name in another folder or with another number, as libdemo.so.2 for
@@ -799,7 +888,10 @@ bool Accepted::version(const std::string& check, const Version& now) {
 bool Accepted::name(const std::string& check, const std::string& value) {
     bool found = false;
     for (Line& l : lines_)
-        if (l.check == check && without_versions(l.value) == without_versions(value)) l.used = found = true;
+        // "gone bin/" stands for everything in that folder.
+        if (l.check == check && (without_versions(l.value) == without_versions(value) ||
+                                 (l.value.ends_with('/') && without_versions(value).starts_with(without_versions(l.value)))))
+            l.used = found = true;
     return found;
 }
 

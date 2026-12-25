@@ -14,6 +14,14 @@
 
 using Data = std::vector<uint8_t>;
 
+// Text with some repetition, for the packed samples.
+inline std::string words() {
+    std::string out;
+    for (int i = 0; i < 300; ++i)
+        out += std::to_string(i * 7919 % 1000) + (i % 3 == 0 ? " alpha\n" : i % 3 == 1 ? " beta\n" : " gamma\n");
+    return out;
+}
+
 class Maker {
 public:
     explicit Maker(size_t size = 0, bool big = false) : data(size), big_(big) {}
@@ -201,6 +209,7 @@ struct ElfOptions {
     bool wide = true, big = false, program = true, dynamic = true;
     uint16_t machine = 62;
     std::string library = "libc.so.6";
+    std::string name;  // of a library
     std::vector<std::string> more_libraries;
     std::vector<ElfVersion> versions{{"GLIBC_2.17", false, "puts"}};
 };
@@ -230,6 +239,7 @@ inline Data make_elf(const ElfOptions& o = {}) {
     std::vector<std::pair<uint64_t, uint64_t>> tags;
     if (o.dynamic) {
         if (!o.library.empty()) tags.push_back({1, string(o.library)});
+        if (!o.name.empty()) tags.push_back({14, string(o.name)});
         for (const auto& l : o.more_libraries) tags.push_back({1, string(l)});
         if (!o.versions.empty()) {
             const size_t needs = at, n = o.versions.size(), symbols = (needs + 16 + 16 * n + 7) / 8 * 8;
@@ -266,7 +276,8 @@ inline Data make_elf(const ElfOptions& o = {}) {
     return m.data;
 }
 
-// `program` with files packed behind it the way PyInstaller does it. The first one is compressed.
+// `program` with files packed behind it the way PyInstaller does it. The first one is compressed
+// and named as the Python library.
 inline Data make_pyinstaller(Data program, const std::vector<std::pair<std::string, Data>>& files) {
     Maker content(0, true), list(0, true);
     for (const auto& [name, data] : files) {
@@ -285,6 +296,7 @@ inline Data make_pyinstaller(Data program, const std::vector<std::pair<std::stri
     const size_t end = content.data.size();
     content.put(end, 0x4d45490c0b0a0b0e, 8), content.put(end + 8, end + 88, 4), content.put(end + 12, where, 4);
     content.put(end + 16, list.data.size(), 4), content.put(end + 20, 311, 4), content.put(end + 87, 0, 1);
+    content.text(end + 24, files[0].first.substr(files[0].first.rfind('/') + 1));
     program.insert(program.end(), content.data.begin(), content.data.end());
     return program;
 }

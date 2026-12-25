@@ -12,10 +12,11 @@ namespace {
 constexpr std::array<uint8_t, 8> mark{'M', 'E', 'I', 014, 013, 012, 013, 016};
 
 // PyInstaller ends its archive with a block of 88 bytes. Only a signature or a
-// few ELF sections can follow it.
+// few ELF sections can follow it. On macOS the signature holds a checksum for
+// every 4 KB of the program.
 std::optional<uint64_t> pyinstaller_end(Bytes file) {
     const auto all = file.raw();
-    const auto tail = all.last(std::min<size_t>(all.size(), 1 << 16));
+    const auto tail = all.last(std::min<size_t>(all.size(), (1 << 16) + all.size() / 32));
     const auto at = std::find_end(tail.begin(), tail.end(), mark.begin(), mark.end());
     if (at == tail.end()) return std::nullopt;
     return all.size() - tail.size() + static_cast<uint64_t>(at - tail.begin());
@@ -46,6 +47,46 @@ std::vector<Member> pyinstaller_members(Bytes file, uint64_t end) {
     return out;
 }
 
+std::string file_name(const std::string& path) {
+    std::string name = path.substr(path.find_last_of("/\\") + 1);
+    for (char& c : name)
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    return name;
+}
+
+struct Inner {
+    std::string name;
+    Binary binary;
+    bool at_start = false;
+};
+
+std::vector<Inner> read_members(const std::vector<Member>& members) {
+    std::vector<Inner> out;
+    uint64_t total = 0;
+    for (const Member& m : members) {
+        total += m.packed ? m.size : m.stored.size();
+        if (total > (uint64_t{1} << 30)) throw Damaged("PyInstaller archive far too large");
+        std::vector<uint8_t> data(m.stored.raw().begin(), m.stored.raw().end());
+        if (m.packed) data = inflate(m.stored.part(2, m.stored.size() - 2), m.size);  // after the zlib header
+        out.push_back({m.name, read_binary(Bytes(data), false)});
+    }
+    return out;
+}
+
+// The program loads the Python library first, and that one loads others.
+void mark_start(std::vector<Inner>& inner, const std::string& python) {
+    std::vector<std::string> next{file_name(python)};
+    while (!next.empty()) {
+        const std::string name = std::move(next.back());
+        next.pop_back();
+        for (Inner& i : inner)
+            if (!i.at_start && file_name(i.name) == name) {
+                i.at_start = true;
+                for (const std::string& l : i.binary.libraries) next.push_back(file_name(l));
+            }
+    }
+}
+
 }  // namespace
 
 void read_packed(Bytes file, Binary& out) {
@@ -57,26 +98,27 @@ void read_packed(Bytes file, Binary& out) {
     const auto end = pyinstaller_end(file);
     if (!end) return;
     out.packed = "PyInstaller";
-    if (out.format != Format::elf) return;
-
-    // The libraries inside need a system library as much as the program does.
     try {
-        const auto members = pyinstaller_members(file, *end);
-        uint64_t total = 0;
-        for (const Member& m : members) {
-            total += m.packed ? m.size : m.stored.size();
-            if (total > (uint64_t{1} << 30)) throw Damaged("PyInstaller archive far too large");
-            std::vector<uint8_t> data(m.stored.raw().begin(), m.stored.raw().end());
-            if (m.packed) data = inflate(m.stored.part(2, m.stored.size() - 2), m.size);  // after the zlib header
-            if (data.size() < 4 || Bytes(data).u32(0) != 0x464c457f) continue;
-            Binary inner;
-            read_elf(Bytes(data), inner);
-            for (const auto& [group, need] : inner.needs) {
-                const auto brought = [&](const Member& x) { return x.name.substr(x.name.rfind('/') + 1) == need.library; };
-                if (std::any_of(members.begin(), members.end(), brought)) continue;
-                Need& top = out.needs[group];
-                if (need.version > top.version) top = {need.version, need.why + " in " + m.name + ", packed inside", need.library};
+        auto inner = read_members(pyinstaller_members(file, *end));
+        mark_start(inner, Bytes(file.part(*end + 24, 64)).text(0, 64));
+        std::set<std::string> brought;
+        for (const Inner& i : inner) brought.insert(file_name(i.name));
+
+        // What the files inside need from the system, the program needs too.
+        for (const Inner& i : inner) {
+            const Binary& b = i.binary;
+            if (b.format != out.format) continue;
+            for (const auto& [group, need] : b.needs) {
+                if (brought.contains(file_name(need.library))) continue;
+                // Modules that are not loaded at start are kept apart, as they would be in a folder.
+                const bool later = b.format == Format::macho && !i.at_start;
+                Need& top = out.needs[later ? group + packed_later : group];
+                if (need.version > top.version) top = {need.version, need.why + " in " + i.name + ", packed inside", need.library};
             }
+            for (const Import& f : b.imports)
+                if (!brought.contains(f.library)) out.imports.push_back(f);
+            for (const std::string& l : b.libraries)
+                if (i.at_start && !brought.contains(file_name(l))) out.libraries.insert(l);
         }
         out.packed_read = true;
     } catch (const Damaged&) {

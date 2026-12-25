@@ -83,6 +83,7 @@ void read_elf(Bytes file, Binary& out) {
     const uint64_t headers = e.word(e.wide ? 32 : 28);
     const unsigned step = e.u16(e.wide ? 54 : 42), count = e.u16(e.wide ? 56 : 44);
     uint64_t dynamic = 0, dynamic_size = 0;
+    bool pie = false, named = false;
     for (unsigned i = 0; i < count; ++i) {
         const uint64_t at = headers + uint64_t{step} * i;
         const uint32_t kind = e.u32(at);
@@ -106,13 +107,16 @@ void read_elf(Bytes file, Binary& out) {
         if (tag == 0) break;
         if (tag == 1) libraries.push_back(value);
         if (tag == 4) hash = value;
+        if (tag == 14) named = true;
         if (tag == 5) strings = value;
         if (tag == 6) symbols = value;
         if (tag == 0x6ffffff0) versions = value;
-        if (tag == 0x6ffffffb && (value & 0x08000000)) out.program = true;  // DF_1_PIE
+        if (tag == 0x6ffffffb && (value & 0x08000000)) out.program = pie = true;  // DF_1_PIE
         if (tag == 0x6ffffffe) needs = value;
         if (tag == 0x6fffffff) need_count = value;
     }
+    // Some libraries print their version when started, such as libQt5Core.so.5.
+    if (type == 3 && named) out.program = pie;
     if (libraries.size() > 10'000) throw Damaged("library list far too large");
     if (!libraries.empty() || needs) {
         const uint64_t names = e.place(strings);
