@@ -58,6 +58,9 @@ struct Finding {
 
 struct Options {
     std::string main;  // program whose version must rise
+    // What the two releases call themselves, "1.4.0" and "1.5.0". Looked for as
+    // text inside programs that have no version field.
+    std::string old_version, new_version;
     WindowsTable windows;
     Accepted accepted;
 };
@@ -66,5 +69,15 @@ std::vector<Finding> compare(const Release& before, const Release& now, Options&
 
 // "tool-1.2.3/lib.so.4.5" -> "tool-#/lib.so.#"
 std::string without_versions(const std::string& path);
+
+// The one version number in a name, "tool-1.2.3-x64.zip" -> "1.2.3". Empty when
+// there is none or more than one.
+std::string version_in(const std::string& name);
+
+// Places where `version` stands alone, not as a piece of 11.2.3 or 1.2.34.
+std::vector<size_t> find_version(const std::string& text, const std::string& version);
+
+// CFBundleShortVersionString and CFBundleVersion from an Info.plist in XML form.
+std::optional<std::pair<Version, Version>> plist_version(const std::string& text);
 
 }  // namespace rsb
