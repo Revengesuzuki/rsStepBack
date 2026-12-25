@@ -23,6 +23,8 @@ const char usage[] =
     "new one lost.\n"
     "\n"
     "  --main <file>           program whose version number must rise\n"
+    "  --old-version <number>  version of the old release, read from its name when left out\n"
+    "  --new-version <number>  version of the new release, likewise\n"
     "  --accept <file>         changes that are intended, one per line\n"
     "  --windows-table <file>  functions and the first Windows version with them\n"
     "  --version               print the version of rsStepBack\n"
@@ -70,6 +72,19 @@ void print(const rsb::Finding& f) {
     std::cout << '\n';
 }
 
+// From "tool-1.2.3.zip", or else from a single folder "tool-1.2.3" inside.
+std::string version_of(const std::string& path, const rsb::Release& release) {
+    std::filesystem::path name = as_path(path);
+    if (!name.has_filename()) name = name.parent_path();
+    const std::u8string text = name.filename().u8string();
+    if (const std::string found = rsb::version_in({text.begin(), text.end()}); !found.empty()) return found;
+    const std::string& first = release.entries()[0].path;
+    const std::string top = first.substr(0, first.find('/') + 1);
+    for (const rsb::Entry& e : release.entries())
+        if (top.empty() || !e.path.starts_with(top)) return {};
+    return rsb::version_in(top);
+}
+
 int run(const std::vector<std::string>& args) {
     std::vector<std::string> paths;
     rsb::Options options;
@@ -91,6 +106,11 @@ int run(const std::vector<std::string>& args) {
         const std::string& value = args[++i];
         if (arg == "--main") {
             options.main = value;
+        } else if (arg == "--old-version" || arg == "--new-version") {
+            // Tags are often written v1.2.3.
+            const std::string number = value.starts_with('v') ? value.substr(1) : value;
+            if (!rsb::parse_version(number)) throw rsb::Damaged(arg + ": \"" + value + "\" is not a version number");
+            (arg == "--old-version" ? options.old_version : options.new_version) = number;
         } else if (arg == "--accept" || arg == "--windows-table") {
             std::ifstream in(as_path(value));
             if (!in) throw rsb::Damaged(value + ": cannot be opened");
@@ -120,6 +140,11 @@ int run(const std::vector<std::string>& args) {
         }
         // An empty side would make everything or nothing look lost.
         if (releases[i]->entries().empty()) throw rsb::Damaged(paths[i] + ": has no files");
+    }
+
+    for (size_t i = 0; i < 2; ++i) {
+        std::string& version = i ? options.new_version : options.old_version;
+        if (version.empty()) version = version_of(paths[i], *releases[i]);
     }
 
     size_t count[4]{};

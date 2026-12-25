@@ -198,6 +198,62 @@ static void versions() {
     CHECK(find(run({{"a.exe", exe(1)}}, {{"a.exe", make_pe(blank)}}), Level::lost, "version"));
 }
 
+static Data with_text(Data program, const std::string& text) {
+    program.insert(program.end(), text.begin(), text.end());
+    return program;
+}
+
+// Programs without a version field, told apart by the text inside.
+static void version_text() {
+    const auto check = [](const std::string& a, const std::string& b, const std::string& was = "1.4.0",
+                          const std::string& now = "1.5.0") {
+        Options o;
+        o.old_version = was, o.new_version = now;
+        const auto r = run({{"t", with_text(elf("GLIBC_2.17"), a)}}, {{"t", with_text(elf("GLIBC_2.17"), b)}}, o);
+        if (r.empty()) return std::string("fine");
+        CHECK(r.size() == 1 && r[0].check == "version");
+        return (r[0].level == Level::lost ? "lost: " : "unknown: ") + r[0].now;
+    };
+    const std::string name = "this is tool version ", library = " made with somelib/";
+    CHECK(check(name + "1.4.0", name + "1.5.0") == "fine");
+    CHECK(check(name + "1.4.0", name + "1.4.0") == "lost: still contains 1.4.0, not 1.5.0");
+    // The old number may stay as the version of a library.
+    CHECK(check(name + "1.4.0" + library + "1.4.0", name + "1.5.0" + library + "1.4.0") == "fine");
+    CHECK(check(name + "1.4.0", name + "x" + library + "1.4.0") == "unknown: the new program does not contain 1.5.0");
+    // The new number may come from a library while the program is stale.
+    CHECK(check(name + "1.4.0" + library + "1.5.0", name + "1.4.0" + library + "1.5.0") ==
+          "unknown: contains both 1.4.0 and 1.5.0");
+    CHECK(check("none", name + "1.5.0") == "unknown: no version field inside, and the old program does not contain 1.4.0");
+    CHECK(check(name + "11.4.0", name + "1.5.0").find("does not contain 1.4.0") != std::string::npos);
+    CHECK(check("4.7", "4.8", "4.7", "4.8").find("too short") != std::string::npos);
+    CHECK(check(name, name, "1.4.0", "1.4.0").find("both releases are called 1.4.0") != std::string::npos);
+    CHECK(check(name, name, "", "1.4.0").find("do not say") != std::string::npos);
+
+    CHECK((find_version("v1.2.3 11.2.3 1.2.34 1.2.3.4 0.1.2.3 (1.2.3).", "1.2.3") == std::vector<size_t>{1, 38}));
+    CHECK(version_in("tool-1.2.3-linux-x86_64.zip") == "1.2.3");
+    CHECK(version_in("tool_v10.0.zip") == "10.0");
+    CHECK(version_in("tool-1.2.3-for-10.15.zip").empty());
+    CHECK(version_in("tool-x86_64.zip").empty());
+    CHECK(version_in("1.2.3/1.2.3") == "1.2.3");
+}
+
+static void apple_version() {
+    const auto app = [](const std::string& shown, const std::string& build) {
+        const std::string text = "<plist><dict><key>CFBundleShortVersionString</key>\n\t<string>" + shown +
+                                 "</string>\n<key>CFBundleVersion</key><string>" + build + "</string></dict></plist>";
+        return std::vector<ZipItem>{{"T.app/Contents/MacOS/T", make_macho()},
+                                    {"T.app/Contents/Info.plist", Data(text.begin(), text.end())}};
+    };
+    CHECK(run(app("1.4", "14"), app("1.5", "15")).empty());
+    CHECK(run(app("1.4", "14"), app("1.4", "15")).empty());
+    const auto r = run(app("1.4", "14"), app("1.4", "14"));
+    CHECK(find(r, Level::lost, "version")->now == "Info.plist 1.4 (14)");
+    CHECK(find(run(app("1.4", "14"), app("1.3", "15")), Level::lost, "version"));
+    CHECK(!plist_version("<key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>"));
+    CHECK(!plist_version("<key>CFBundleShortVersionString</key><string>1.2"));
+    CHECK(!plist_version("bplist00"));
+}
+
 static void lists() {
     CHECK(without_versions("app-1.2.3/lib.so.4") == "app-#/lib.so.4");
     CHECK(without_versions("x86_64/v2/7z.exe") == "x86_64/v2/7z.exe");
@@ -215,6 +271,8 @@ int main() {
     files();
     folders();
     versions();
+    version_text();
+    apple_version();
     lists();
     return result();
 }

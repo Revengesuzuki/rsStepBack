@@ -31,7 +31,7 @@ jobs:
       NAME: ${{ matrix.name }}
       TAG: ${{ inputs.tag }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Build and test
         run: |
           options=(-DCMAKE_BUILD_TYPE=Release -DRSB_STATIC=ON)
@@ -68,6 +68,14 @@ jobs:
           test "$code" = 1
           code=0; "$tool" "../$PACKAGE.zip" "$PACKAGE" --main none || code=$?
           test "$code" = 0
+      # Our own releases go through the action too. Without a tag this is only a
+      # trial, and the version may not have changed yet.
+      - name: Compare with the last release
+        continue-on-error: ${{ inputs.tag == '' }}
+        uses: ./
+        with:
+          old-asset: rsstepback-*-${{ matrix.name }}-*.zip
+          new: ${{ env.PACKAGE }}.zip
       - name: Add to the release
         if: inputs.tag != ''
         env:

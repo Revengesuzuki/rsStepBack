@@ -2,6 +2,7 @@
 #include "compare.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <sstream>
 
@@ -25,11 +26,12 @@ struct File {
 };
 
 struct Side {
+    const Release& source;
     std::vector<File> files;
     std::multimap<std::string, size_t> by_name;  // lower case file name
     uint64_t total = 0;
 
-    explicit Side(const Release& release) {
+    explicit Side(const Release& release) : source(release) {
         for (size_t i = 0; i < release.entries().size(); ++i) {
             const Entry& e = release.entries()[i];
             File f{&e, e.path, {}, {}};
@@ -46,6 +48,25 @@ struct Side {
             by_name.emplace(lower(base_name(e.path)), i);
             files.push_back(std::move(f));
         }
+    }
+
+    std::string text(size_t index) const {
+        try {
+            const auto data = source.read(index);
+            return {data.begin(), data.end()};
+        } catch (const Damaged&) {
+            return {};
+        }
+    }
+
+    // Info.plist of the macOS application a program belongs to.
+    std::string plist(const File& program) const {
+        const size_t at = program.path.rfind("MacOS/");
+        if (at == std::string::npos) return {};
+        const std::string path = program.path.substr(0, at) + "Info.plist";
+        for (size_t i = 0; i < files.size(); ++i)
+            if (files[i].path == path) return text(i);
+        return {};
     }
 
     // The folder that holds everything, empty when there is none.
@@ -343,16 +364,58 @@ private:
                 found.empty() ? "not a program in both releases" : "several programs, name one with --main");
             return;
         }
-        const Binary &a = old_.files[found[0].first].binary, &b = new_.files[found[0].second].binary;
-        const std::string& path = new_.files[found[0].second].path;
+        const File &a = old_.files[found[0].first], &b = new_.files[found[0].second];
         const Version none{0, 0, 0, 0};
-        if (a.format != Format::pe) {
-            add(Level::unknown, "version", path, "", "only read from Windows programs");
-        } else if (!a.file_version || *a.file_version == none) {
-            add(Level::unknown, "version", path, "", "the old program has no version inside");
-        } else if (!b.file_version || *b.file_version <= *a.file_version) {
-            lost("version", path, path, to_string(*a.file_version), b.file_version ? to_string(*b.file_version) : "none");
+        if (a.binary.file_version && *a.binary.file_version != none) {
+            const auto& now = b.binary.file_version;
+            if (!now || *now <= *a.binary.file_version)
+                lost("version", b.path, b.path, to_string(*a.binary.file_version), now ? to_string(*now) : "none");
+            return;
         }
+        const std::string plist_a = old_.plist(a), plist_b = new_.plist(b);
+        if (const auto was = plist_version(plist_a)) {
+            const auto now = plist_version(plist_b);
+            if (!now || *now <= *was)
+                lost("version", b.path, b.path, "Info.plist " + shown(*was), now ? "Info.plist " + shown(*now) : "none");
+            return;
+        }
+        version_text(b.path, old_.text(found[0].first) + '\n' + plist_a, new_.text(found[0].second) + '\n' + plist_b);
+    }
+
+    static std::string shown(const std::pair<Version, Version>& v) {
+        return to_string(v.first) + " (" + to_string(v.second) + ")";
+    }
+
+    // Most programs can print their version, so it is somewhere inside as text.
+    // The release names say which number to expect.
+    void version_text(const std::string& path, const std::string& a, const std::string& b) {
+        const std::string &was = options_.old_version, &now = options_.new_version;
+        const auto unknown = [&](const std::string& why) { add(Level::unknown, "version", path, "", why); };
+        if (was.empty() || now.empty())
+            return unknown("no version field inside, and the names of the releases do not say which number to look for");
+        if (was == now) return unknown("no version field inside, and both releases are called " + now);
+        // "4.8" turns up in any large file by chance.
+        if (std::count(now.begin(), now.end(), '.') < 2 || std::count(was.begin(), was.end(), '.') < 2)
+            return unknown("no version field inside, and " + now + " is too short to search for");
+        const auto places = find_version(a, was);
+        if (places.empty()) return unknown("no version field inside, and the old program does not contain " + was);
+        // Libraries inside a program have versions too, so look at the text in
+        // front of the number as well.
+        const auto same_place = [&](const std::vector<size_t>& found) {
+            for (const size_t at : found)
+                for (const size_t before : places) {
+                    size_t same = 0;
+                    while (same < 12 && same < at && same < before && b[at - 1 - same] == a[before - 1 - same]) ++same;
+                    if (same == 12) return true;
+                }
+            return false;
+        };
+        const auto risen = find_version(b, now);
+        const bool leftover = same_place(find_version(b, was));
+        if (!risen.empty() && (!leftover || same_place(risen))) return;
+        if (!risen.empty()) return unknown("contains both " + was + " and " + now);
+        if (leftover) return lost("version", path, path, "contains " + was, "still contains " + was + ", not " + now);
+        unknown("the new program does not contain " + now);
     }
 
     void gone() {
@@ -411,6 +474,50 @@ std::string without_versions(const std::string& path) {
         i = end;
     }
     return out;
+}
+
+std::string version_in(const std::string& name) {
+    std::string found;
+    for (size_t i = 0; i < name.size();) {
+        size_t end = i;
+        while (end < name.size() && (std::isdigit(static_cast<unsigned char>(name[end])) || name[end] == '.')) ++end;
+        std::string piece = name.substr(i, end - i);
+        while (!piece.empty() && piece.back() == '.') piece.pop_back();
+        if (piece.find('.') != std::string::npos && parse_version(piece)) {
+            if (!found.empty() && found != piece) return {};
+            found = piece;
+        }
+        i = end == i ? i + 1 : end;
+    }
+    return found;
+}
+
+std::vector<size_t> find_version(const std::string& text, const std::string& version) {
+    const auto digit = [&](size_t i) { return i < text.size() && text[i] >= '0' && text[i] <= '9'; };
+    std::vector<size_t> out;
+    if (version.empty()) return out;
+    for (size_t at = text.find(version); at != std::string::npos; at = text.find(version, at + 1)) {
+        const size_t end = at + version.size();
+        if (digit(end) || (end < text.size() && text[end] == '.' && digit(end + 1))) continue;
+        if (at && (digit(at - 1) || (text[at - 1] == '.' && at > 1 && digit(at - 2)))) continue;
+        out.push_back(at);
+        if (out.size() == 1000) break;
+    }
+    return out;
+}
+
+std::optional<std::pair<Version, Version>> plist_version(const std::string& text) {
+    const auto value = [&](const std::string& key) -> std::optional<Version> {
+        const size_t at = text.find("<key>" + key + "</key>");
+        if (at == std::string::npos) return std::nullopt;
+        const size_t from = text.find("<string>", at), to = text.find("</string>", at);
+        if (from == std::string::npos || to == std::string::npos || to < from || from - at > key.size() + 64)
+            return std::nullopt;
+        return parse_version(text.substr(from + 8, to - from - 8));
+    };
+    const auto shown = value("CFBundleShortVersionString");
+    if (!shown) return std::nullopt;
+    return std::pair(*shown, value("CFBundleVersion").value_or(Version{}));
 }
 
 WindowsTable::WindowsTable(std::istream& in) {

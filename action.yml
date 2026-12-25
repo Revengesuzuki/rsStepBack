@@ -11,7 +11,11 @@ inputs:
   old-tag:
     description: Release that old-asset is taken from. The newest full release when empty
   main:
-    description: Windows program whose version number must rise
+    description: Program whose version number must rise
+  old-version:
+    description: Version of the old release. Taken from its tag or file name when empty
+  new-version:
+    description: Version of the new release. Taken from the tag of this run or the file name when empty
   accept:
     description: File with intended changes
   windows-table:
@@ -38,6 +42,8 @@ runs:
         OLD_ASSET: ${{ inputs.old-asset }}
         OLD_TAG: ${{ inputs.old-tag }}
         MAIN: ${{ inputs.main }}
+        OLD_VERSION: ${{ inputs.old-version }}
+        NEW_VERSION: ${{ inputs.new-version }}
         ACCEPT: ${{ inputs.accept }}
         WINDOWS_TABLE: ${{ inputs.windows-table }}
         GH_TOKEN: ${{ inputs.token }}
