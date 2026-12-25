@@ -1,0 +1,114 @@
+# rsStepBack plan
+
+Your new release against your last one: what did it silently lose?
+
+Written 25 December 2026, before any product code. The numbers come from a
+throwaway C++ prototype that is not in this repository.
+
+## The gap
+
+Tests run on the build machine. They cannot see that a compiler, runner image
+or engine update made the program need a newer Windows or glibc. rsStepBack
+compares the files of the last release with the files about to ship and exits
+with code 1 when something was lost.
+
+The closest maintained tool we found is abicheck (Apache-2.0, Python). It compares
+library ABIs and already notices a raised PE, macOS or glibc requirement. From
+its source and documentation:
+
+- its folder search skips Linux executables, so the main program is not compared
+- a raised operating system floor does not fail the run by default
+- we found no mapping from a newly imported Windows function to the Windows
+  version that has it
+- we found no check for a lost signature
+
+We read abicheck but have not run it. rpminspect covers more of our checks but
+works on RPM builds. If abicheck starts comparing whole applications, this
+project should be reconsidered.
+
+## Prototype results
+
+475 consecutive release pairs from 28 open source projects, 52 packages, Windows, Linux
+and macOS.
+
+| Result | Release pairs |
+| --- | ---: |
+| Nothing to report | 362 |
+| Raised system requirement, lost signature or version going backwards | 25 |
+| Program or library file gone by name | 38 |
+| Total size changed by more than 25% up or 20% down | 21 |
+
+Rows overlap. Four projects were added, or sampled further back, because we expected
+a loss there, so 25 in 475 is not a general rate. Of the 25, 24 were repeated with
+pefile or readelf and agreed. The macOS one was not repeated. This confirms what is in the files. Nobody started the
+programs on an old system, and we do not know which changes were intended.
+
+Twelve of the 25 raise the Windows requirement. Ten of those keep the same version in the
+PE header, so a header check alone misses them; only the imported functions show it.
+
+False alarms the prototype hit, and the rule each one gave us:
+
+- Weak glibc references raise the listed version but do not stop the program.
+  Read the weak flag.
+- An optional plugin needing a newer system is different from the program needing it. Follow
+  what the program links to at start and report plugins separately.
+- All 22 "version not increased" results were bundled helper programs that keep
+  their own version. Check only the program the user names.
+- `librt.so.1`, `libdl.so.2` and `libm.so.6` belong to glibc. Four of the five
+  "new dependency" results were these.
+- File removals are often clean-up. Group them and let the project accept them.
+
+## First version (0.1, by 10 January)
+
+    rsstepback old.zip new.zip
+    rsstepback old-folder new-folder --main app.exe
+
+Input: folders and zip files. C++20 and CMake, no Python.
+
+Fails the run:
+
+- higher Windows requirement, from the PE header of programs and from imports
+- higher GLIBC, GLIBCXX or CXXABI requirement, ignoring weak references
+- processor architecture dropped
+- signature present before and absent now
+- program or library file gone
+- version of the `--main` program unchanged or lower
+
+Shown without failing: other missing files, size jumps, plugins with a higher
+requirement, a higher declared macOS minimum.
+
+Every finding prints the file, the old value, the new value and the function or
+symbol behind it. A file that cannot be read is listed as "not checked", and
+the result is then never "passed". Exit codes: 0 nothing lost, 1 something lost, 2 could
+not finish the comparison.
+
+An intended change is accepted in a small text file kept with the project, for
+example `windows 10.0` or `gone old-plugin.dll`.
+
+The Windows function table will be generated from the published sdk-api
+documentation (CC BY 4.0) with attribution. Its licence compatibility must be confirmed
+before the table is committed. An undocumented function is reported as unknown.
+
+## What it will not claim
+
+- It does not run the program, so it cannot promise that it starts.
+- It does not see functions looked up at run time or files downloaded later.
+- It says a signature is present or absent, not that it is valid.
+- Processor instruction requirements such as AVX2 are left out.
+
+## Schedule
+
+| Until | Work |
+| --- | --- |
+| 28 December | Research, prototype and this plan |
+| 3 January | File readers with damaged-file tests, folder and zip input |
+| 10 January | 0.1 with all checks above, accept file, GitHub Action |
+| 20 January | Signer comparison, tar.gz input, JSON output, field test on new projects |
+| 23 January | Audit and bug fixes only, final release ready |
+| 25 January | Deadline |
+
+Tests run locally first. Actions gets one short Linux job per push; Windows and macOS
+run by hand before a release.
+
+Stop rule: if more than 1 in 20 failing results in the field test turn out to
+be wrong about the files, the check responsible moves to "shown without failing".
