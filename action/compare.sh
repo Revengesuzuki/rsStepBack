@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Second half of action.yml: finds the old release, compares, writes the summary.
+set -uo pipefail
+
+work="$RUNNER_TEMP/rsstepback"
+
+stop() {
+    echo "::error title=rsStepBack::$1"
+    exit 2
+}
+
+if [ -z "$OLD" ]; then
+    [ -n "$OLD_ASSET" ] || stop "Set old or old-asset."
+    if [ -z "$OLD_TAG" ]; then
+        # When a release starts this run, the newest one is the new release itself.
+        OLD_TAG=$(gh release list --exclude-drafts --exclude-pre-releases --limit 50 --json tagName \
+            --jq '[.[].tagName | select(. != env.GITHUB_REF_NAME)][0] // ""') || stop "The releases could not be listed."
+        if [ -z "$OLD_TAG" ]; then
+            echo "::notice title=rsStepBack::There is no earlier release, so nothing was compared."
+            echo "There is no earlier release, so nothing was compared." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+        fi
+    fi
+    rm -rf "$work/last"
+    mkdir -p "$work/last"
+    gh release download "$OLD_TAG" --pattern "$OLD_ASSET" --dir "$work/last" ||
+        stop "$OLD_ASSET could not be downloaded from $OLD_TAG."
+    files=("$work/last"/*)
+    [ "${#files[@]}" = 1 ] || stop "$OLD_ASSET matches ${#files[@]} files in $OLD_TAG, it must match one."
+    OLD="${files[0]}"
+    echo "Last release: $OLD_TAG, $(basename "$OLD")"
+fi
+
+options=()
+[ -z "$MAIN" ] || options+=(--main "$MAIN")
+[ -z "$ACCEPT" ] || options+=(--accept "$ACCEPT")
+[ -z "$WINDOWS_TABLE" ] || options+=(--windows-table "$WINDOWS_TABLE")
+
+"$work/bin/rsstepback" "$OLD" "$NEW" ${options[@]+"${options[@]}"} 2>&1 | tee "$work/result.txt"
+code=${PIPESTATUS[0]}
+
+{
+    echo "### rsStepBack"
+    echo
+    head -c 900000 "$work/result.txt" | sed 's/^/    /'
+} >> "$GITHUB_STEP_SUMMARY"
+
+case $code in
+    0) ;;
+    1) echo "::error title=rsStepBack::$(tail -n 1 "$work/result.txt")" ;;
+    *) stop "The comparison did not finish. $(tail -n 1 "$work/result.txt")" ;;
+esac
+exit "$code"
