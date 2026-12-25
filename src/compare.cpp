@@ -165,6 +165,37 @@ bool part_of_glibc(const std::string& library) {
     return false;
 }
 
+// The number in msvcp140.dll or vcruntime140_1.dll, 0 for every other library.
+// Older ones, such as msvcp60.dll and mfc42.dll, are part of Windows.
+int visual_studio(const std::string& library) {
+    for (const std::string name : {"vcruntime", "msvcp", "msvcr", "concrt", "vcomp", "mfc"}) {
+        if (!library.starts_with(name)) continue;
+        int number = 0;
+        for (size_t i = name.size(); i < library.size() && i < name.size() + 3 && std::isdigit(static_cast<unsigned char>(library[i])); ++i)
+            number = number * 10 + (library[i] - '0');
+        return number >= 70 ? number : 0;
+    }
+    return 0;
+}
+
+// True only when the system certainly does not have the library itself.
+bool never_in_system(Format format, const std::string& path) {
+    const std::string name = lower(base_name(path));
+    if (format == Format::pe) return name.starts_with("lib") || name.starts_with("cyg") || name.starts_with("msys-") || visual_studio(name);
+    if (format != Format::macho) return false;
+    for (const char* place : {"/usr/local/", "/opt/homebrew/", "/opt/local/", "@executable_path/", "@loader_path/"})
+        if (path.starts_with(place)) return true;
+    return false;
+}
+
+std::string without_numbers(const std::string& path) {
+    std::string out;
+    for (const char c : path)
+        if (!std::isdigit(static_cast<unsigned char>(c))) out += c;
+        else if (!out.ends_with('#')) out += '#';
+    return out;
+}
+
 class Comparison {
 public:
     Comparison(const Release& before, const Release& now, Options& options)
@@ -207,13 +238,14 @@ private:
     void pair_files() {
         std::map<size_t, size_t> to_new;
         std::set<size_t> taken;
-        const auto match = [&](auto key, bool binaries_only) {
+        const auto match = [&](auto key, bool binaries_only, bool programs_only = false) {
+            const auto wanted = [&](const File& f) { return (!binaries_only || f.is_binary()) && (!programs_only || f.binary.program); };
             std::map<std::string, std::vector<size_t>> a, b;
             for (size_t i = 0; i < old_.files.size(); ++i)
-                if (!to_new.contains(i) && (!binaries_only || old_.files[i].is_binary()))
+                if (!to_new.contains(i) && wanted(old_.files[i]))
                     a[key(old_.files[i].path)].push_back(i);
             for (size_t i = 0; i < new_.files.size(); ++i)
-                if (!taken.contains(i) && (!binaries_only || new_.files[i].is_binary()))
+                if (!taken.contains(i) && wanted(new_.files[i]))
                     b[key(new_.files[i].path)].push_back(i);
             for (const auto& [name, list] : a)
                 if (const auto it = b.find(name); list.size() == 1 && it != b.end() && it->second.size() == 1)
@@ -222,6 +254,8 @@ private:
         match([](const std::string& p) { return p; }, false);
         match(without_versions, false);
         match([](const std::string& p) { return without_versions(base_name(p)); }, true);
+        // clang-14 became clang-15. A library with another number is another library.
+        match([](const std::string& p) { return without_numbers(p); }, true, true);
         pairs_ = std::move(to_new);
     }
 
@@ -246,6 +280,10 @@ private:
         if (!b.error.empty()) return lost("damaged", path, path, "readable", b.error);
         if (a.binary.format != b.binary.format)
             return lost("damaged", path, path, "program or library", "not one of the same kind");
+        if (!b.binary.packed.empty())
+            add(Level::unknown, "packed", path, "",
+                b.binary.packed + (b.binary.packed_read ? " put other files inside, only their system libraries were compared"
+                                                        : " put other files inside, which were not read"));
         for (const std::string& arch : a.binary.arch)
             if (!b.binary.arch.contains(arch) && !b.binary.arch.contains("any") && (arch != "any" || b.binary.program)) {
                 std::string now;
@@ -329,10 +367,11 @@ private:
             const std::string before =
                 it == a.end() ? "not needed" : to_string(it->second.version) + "  " + it->second.why;
             const std::string after = to_string(now.version) + "  " + now.why;
-            std::string check = lower(group);
+            const std::string check = macos ? "macos" : lower(group);
             // Many programs with one rise are one finding, whichever function shows it first.
             const std::string same = (it == a.end() ? "" : to_string(it->second.version)) + " to " + to_string(now.version);
-            if (macos) {
+            // For an application the Finder goes by its Info.plist, see applications().
+            if (macos && (!at_start || path.find(".app/Contents/") != std::string::npos)) {
                 add(Level::note, "macos", path, before, after);
             } else if (!at_start) {
                 add(Level::note, "plugin", path, group + " " + before, group + " " + after);
@@ -348,6 +387,7 @@ private:
                                           [](const File& f) { return f.binary.program; });
         std::set<size_t> started;
         std::set<std::string> new_functions, new_libraries;
+        std::map<std::string, std::string> absent_libraries;  // library -> file that loads it
         for (const auto& [a, b] : pairs_) {
             const File &x = old_.files[a], &y = new_.files[b];
             if (!x.is_binary() || x.binary.format != y.binary.format) continue;
@@ -355,13 +395,15 @@ private:
             const auto before = old_.loaded_with(a), now = new_.loaded_with(b);
             started.insert(now.begin(), now.end());
             compare_needs(y.path, needs(old_, before), needs(new_, now), true);
-            new_names(before, now, new_functions, new_libraries);
+            new_names(before, now, new_functions, new_libraries, absent_libraries);
         }
         for (const auto& [a, b] : pairs_) {
             const File &x = old_.files[a], &y = new_.files[b];
             if (started.contains(b) || !x.is_binary() || x.binary.format != y.binary.format) continue;
             compare_needs(y.path, needs(old_, {a}), needs(new_, {b}), false);
         }
+        for (const auto& [name, user] : absent_libraries)
+            lost("library", name, name, "not needed", user + " loads it at start, and it is neither here nor part of the system");
         for (const std::string& name : new_libraries) add(Level::note, "library", name, "", "newly needed, not in the release");
         if (!new_functions.empty()) {
             auto it = new_functions.begin();
@@ -397,12 +439,16 @@ private:
 
     // Functions and libraries from outside the release that the old one did not use.
     void new_names(const std::vector<size_t>& before, const std::vector<size_t>& now, std::set<std::string>& functions,
-                   std::set<std::string>& libraries) const {
+                   std::set<std::string>& libraries, std::map<std::string, std::string>& absent) const {
         std::set<std::string> known_functions, known_libraries;
+        std::set<int> studios;  // Visual Studio runtimes the user had to have already
         for (const size_t i : before) {
             const Binary& b = old_.files[i].binary;
             for (const Import& f : b.imports) known_functions.insert(f.name);
-            for (const std::string& l : b.libraries) known_libraries.insert(lower(base_name(l)));
+            for (const std::string& l : b.libraries) {
+                known_libraries.insert(lower(base_name(l)));
+                if (!old_.ships(l)) studios.insert(visual_studio(lower(base_name(l))));
+            }
         }
         for (const size_t i : now) {
             const Binary& b = new_.files[i].binary;
@@ -410,10 +456,14 @@ private:
                 if (!known_functions.contains(f.name) && !new_.ships(f.library) && !c_runtime(f.library) &&
                     !options_.windows.find(f))
                     functions.insert(f.name + " (" + f.library + ")");
-            if (b.format == Format::macho) continue;
             for (const std::string& l : b.libraries) {
                 const std::string name = lower(base_name(l));
                 if (known_libraries.contains(name) || new_.ships(name) || part_of_glibc(name)) continue;
+                if (never_in_system(b.format, l) && !studios.contains(visual_studio(name) ? visual_studio(name) : -1)) {
+                    absent.emplace(l, new_.files[i].path);
+                    continue;
+                }
+                if (b.format == Format::macho) continue;
                 if (name.starts_with("api-ms-win-") || options_.windows.has_library(name)) continue;
                 libraries.insert(l);
             }
@@ -608,15 +658,20 @@ private:
         out_.push_back({Level::note, check, files[0], "", text, {files.begin() + 1, files.end()}, {}, {}});
     }
 
+    static std::string bytes(uint64_t count) {
+        char text[32];
+        const bool small = count < 1'000'000;
+        std::snprintf(text, sizeof text, small ? "%.1f kB" : "%.1f MB", static_cast<double>(count) / (small ? 1e3 : 1e6));
+        return text;
+    }
+
     void size() {
         if (!old_.total) return;
         const double ratio = static_cast<double>(new_.total) / static_cast<double>(old_.total);
         if (ratio <= 1.25 && ratio >= 0.8) return;
         char text[64];
-        std::snprintf(text, sizeof text, "%.1f MB, %.2f times the old size", static_cast<double>(new_.total) / 1e6, ratio);
-        char was[32];
-        std::snprintf(was, sizeof was, "%.1f MB", static_cast<double>(old_.total) / 1e6);
-        add(Level::note, "size", "(release)", was, text);
+        std::snprintf(text, sizeof text, "%s, %.2f times the old size", bytes(new_.total).c_str(), ratio);
+        add(Level::note, "size", "(release)", bytes(old_.total), text);
     }
 
     Side old_, new_;
@@ -719,7 +774,7 @@ std::optional<Version> WindowsTable::find(const Import& f) const {
 
 Accepted::Accepted(std::istream& in) {
     static const std::set<std::string> versions{"windows", "glibc", "glibcxx", "cxxabi", "macos"};
-    static const std::set<std::string> names{"arch", "signature", "signer", "system", "permission", "empty", "gone", "version", "damaged"};
+    static const std::set<std::string> names{"arch", "signature", "signer", "system", "permission", "empty", "gone", "library", "version", "damaged"};
     int number = 0;
     for (std::string text; std::getline(in, text);) {
         ++number;
@@ -792,6 +847,8 @@ void mention(std::vector<Finding>& findings, std::istream& notes) {
         } else if (f.check == "signature" || f.check == "signer") {
             words = {"code signing", "code signature", "authenticode", "signed", "unsigned", "certificate"};
             if (f.check == "signer") words.push_back(lower(f.now));
+        } else if (f.check == "library") {
+            words = {lower(base_name(f.path))};
         } else if (f.check == "arch") {
             words = {lower(f.before), "universal", "32-bit", "intel"};
         } else if (f.check == "system") {

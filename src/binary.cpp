@@ -65,6 +65,7 @@ Binary read_binary(Bytes file) {
     } else {
         read_macho(file, out);
     }
+    if (out.format != Format::none) read_packed(file, out);
     return out;
 }
 

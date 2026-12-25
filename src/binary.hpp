@@ -48,6 +48,8 @@ struct Binary {
     // Who signed it: a plain form to compare and the name to show. An empty
     // plain form stands for a signature whose certificate could not be read.
     std::map<std::string, std::string> signers;
+    std::string packed;        // what packed other files into this program, empty for most
+    bool packed_read = false;  // the system libraries those files need are part of `needs`
 };
 
 // True when the first four bytes could start a program or library.
@@ -67,5 +69,6 @@ void read_net(Bytes metadata, std::set<std::string>& references);
 void read_pe(Bytes file, uint32_t header, Binary& out);
 void read_elf(Bytes file, Binary& out);
 void read_macho(Bytes file, Binary& out);
+void read_packed(Bytes file, Binary& out);
 
 }  // namespace rsb
