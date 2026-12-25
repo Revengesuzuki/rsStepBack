@@ -1,0 +1,92 @@
+# Started by hand. Builds and tests the packages and runs each one from its zip
+# file. With a tag it also adds them to that release, which must exist already.
+name: packages
+on:
+  workflow_dispatch:
+    inputs:
+      systems:
+        description: Systems to build
+        type: choice
+        options: [all, linux, windows, macos]
+        default: all
+      tag:
+        description: Release that gets the packages, empty to only test
+        default: ''
+permissions:
+  contents: read
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        name: ${{ fromJSON(inputs.systems == 'all' && '["linux","windows","macos"]' || format('["{0}"]', inputs.systems)) }}
+    runs-on: ${{ matrix.name == 'linux' && 'ubuntu-24.04' || format('{0}-latest', matrix.name) }}
+    timeout-minutes: 8
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+    env:
+      NAME: ${{ matrix.name }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test
+        run: |
+          options=(-DCMAKE_BUILD_TYPE=Release -DRSB_STATIC=ON)
+          if [ "$NAME" = macos ]; then
+            options+=("-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0)
+          fi
+          cmake -S . -B build "${options[@]}"
+          cmake --build build --config Release --parallel 4
+          ctest --test-dir build -C Release --output-on-failure
+      - name: Pack
+        run: |
+          version=$(sed -n 's/^project(rsStepBack VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+          if [ -n "$TAG" ] && [ "$TAG" != "v$version" ]; then
+            echo "::error::The tag is $TAG but CMakeLists.txt says $version."
+            exit 1
+          fi
+          case $NAME in macos) arch=universal ;; *) arch=x86_64 ;; esac
+          folder="rsstepback-$version-$NAME-$arch"
+          cmake --install build --config Release --prefix stage
+          mkdir "$folder"
+          cp stage/bin/rsstepback* README.md LICENSE NOTICE "$folder"
+          cmake -E tar cf "$folder.zip" --format=zip "$folder"
+          echo "PACKAGE=$folder" >> "$GITHUB_ENV"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: Run the package
+        run: |
+          mkdir fresh && cd fresh
+          cmake -E tar xf "../$PACKAGE.zip"
+          tool="$PACKAGE/rsstepback"
+          ls -l "$PACKAGE"
+          test "$("$tool" --version | tr -d '\r')" = "rsStepBack $VERSION"
+          mkdir without && cp ../README.md without
+          code=0; "$tool" "../$PACKAGE.zip" without || code=$?
+          test "$code" = 1
+          code=0; "$tool" "../$PACKAGE.zip" "$PACKAGE" --main none || code=$?
+          test "$code" = 0
+      - name: Add to the release
+        if: inputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" "$PACKAGE.zip"
+
+  release:
+    needs: package
+    if: inputs.tag != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Download the release and use it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          gh release download "$TAG" --pattern '*.zip'
+          sha256sum ./*.zip | tee -a "$GITHUB_STEP_SUMMARY"
+          unzip -q ./*-linux-x86_64.zip
+          for file in ./*.zip; do ./*-linux-x86_64/rsstepback "$file" "$file" --main none; done

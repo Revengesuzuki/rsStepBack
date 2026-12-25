@@ -2,8 +2,12 @@ name: tests
 on:
   push:
     branches: [main]
+    paths-ignore: ['**.md', NOTICE, LICENSE]
 permissions:
   contents: read
+concurrency:
+  group: tests
+  cancel-in-progress: true
 jobs:
   linux:
     runs-on: ubuntu-24.04
@@ -13,3 +17,25 @@ jobs:
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DRSB_SANITIZE=ON
       - run: cmake --build build -j 4
       - run: ctest --test-dir build --output-on-failure
+
+      # The action itself: once with nothing lost, once with a missing program.
+      - run: |
+          mkdir -p try/old try/new try/bad
+          cp build/rsstepback try/old
+          cp build/rsstepback try/new
+          echo text > try/bad/notes.txt
+      - uses: ./
+        with:
+          old: try/old
+          new: try/new
+      - id: bad
+        continue-on-error: true
+        uses: ./
+        with:
+          old: try/old
+          new: try/bad
+      - env:
+          OUTCOME: ${{ steps.bad.outcome }}
+        run: |
+          test "$OUTCOME" = failure
+          grep -q '^LOST  gone  rsstepback$' "$RUNNER_TEMP/rsstepback/result.txt"
