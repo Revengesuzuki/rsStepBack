@@ -309,8 +309,21 @@ tar.xz files.
 The field test is in README.md. Not verified: nobody started any of the programs
 on an older system.
 
+## 0.3.0, 26 December 2026
+
+Released with packages for the three systems. All tests passed on them at the first try,
+and compared with 0.2.0 nothing was lost.
+
+- Start the packages workflow from the tag, not from main. The comparison leaves
+  out the release with the name of the tag it runs on. From main it would take
+  the new and still empty release for the last one.
+- Before a merge, run the comparison of ci.yml by hand too: a folder with one
+  program against a folder with one text file. The tests in the repository
+  missed a mistake there, and the workflow found it after the merge.
+
 ## Next
 
-1. Publish 0.3.0 once, until 20 January: run the action workflow, create the
-   private release v0.3.0, start the packages workflow with `all` and that tag.
-2. From 21 January audit and bug fixes only, last release on 23 January.
+1. Until 20 January only bugs, unless one of the open questions is answered: the
+   licence of the Windows function table, and a trial of the closest other tool.
+2. From 21 January audit and bug fixes only. Last release on 23 January, and only
+   if something changed since 0.3.0. Deadline 25 January.
