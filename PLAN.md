@@ -137,3 +137,7 @@ be wrong about the files, the check responsible moves to "shown without failing"
   tested and started from its zip file.
 - The Linux program is linked statically, so it does not have the problem it
   looks for.
+- Linux programs have no standard place for a version. Most contain it as text,
+  so we look for the number the release name promises. The text in front of it
+  must match too, because libraries inside a program have versions of their own.
+- Our own packages are compared with the last release before they are published.
