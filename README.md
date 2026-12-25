@@ -7,8 +7,6 @@ Linux while every test on the build machine still passes. rsStepBack opens the
 release people already have and the one you are about to publish, and lists what
 went missing in between.
 
-Status: 0.1 is in development. There is no release yet.
-
 Output for two small test archives:
 
     $ rsstepback tool-1.4.zip tool-1.5.zip
@@ -21,17 +19,35 @@ Output for two small test archives:
 
     Lost: 1. Accepted: 0, notes: 0, not checked: 1.
 
-## Build
+## Get it
 
-A C++20 compiler and CMake 3.20 or newer. There are no other dependencies.
+Each release has a zip file for Linux, Windows and macOS. The program inside
+needs no installation, and on Linux it needs no particular glibc. Any of the
+three can read releases for all three systems.
+
+The packages are built, tested and started on Ubuntu 24.04, on the Windows runner of
+GitHub and on an Apple silicon Mac. The macOS program also has an Intel half,
+which nobody has started yet. None of the packages is signed, so Windows and macOS may
+warn before the first start.
+
+To build it, you need a C++20 compiler and CMake 3.20 or newer:
 
     cmake -S . -B build
     cmake --build build --config Release
     ctest --test-dir build -C Release
 
-So far it has been built and tested on Ubuntu 24.04 with GCC 13 and Clang 18.
-Windows and macOS builds have not been tried yet. Releases for all three systems can be
-read from Linux.
+## In a GitHub workflow
+
+Run it after your build and before you publish:
+
+    - uses: Revengesuzuki/rsStepBack@v0.1.0
+      with:
+        old: downloads/tool-1.4.zip
+        new: dist/tool-1.5.zip
+
+The step fails when something was lost and writes the full list to the run
+summary. `main`, `accept` and `windows-table` are the options described below.
+The action builds rsStepBack from source, which takes a few seconds.
 
 ## What counts as lost
 

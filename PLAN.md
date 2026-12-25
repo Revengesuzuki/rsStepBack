@@ -130,3 +130,10 @@ be wrong about the files, the check responsible moves to "shown without failing"
 - A single top folder such as tool-1.4/ is ignored when the two releases name it
   differently or only one of them has it.
 - The version check fails on "unchanged" only for the main program.
+- The action builds from source instead of downloading a program. It then works
+  for any commit and needs no second release step.
+- Packages are made by a workflow that is started by hand, because Windows and
+  macOS minutes are expensive. A package is added to a release only after it was
+  tested and started from its zip file.
+- The Linux program is linked statically, so it does not have the problem it
+  looks for.
