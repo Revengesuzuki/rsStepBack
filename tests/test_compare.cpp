@@ -167,7 +167,7 @@ static void signers() {
 }
 
 static void json() {
-    Report r{"9.9", "old\\\x01\"", "b\xff\xc3\xa7\xed\xa0\x80", {{Level::lost, "gone", "a", "x", "y", {"b", "c"}, {}}}, {}};
+    Report r{"9.9", "old\\\x01\"", "b\xff\xc3\xa7\xed\xa0\x80", {{Level::lost, "gone", "a", "x", "y", {"b", "c"}, {}, {}}}, {}};
     CHECK(to_json(r) == R"({
   "format": 1,
   "rsstepback": "9.9",
@@ -185,6 +185,27 @@ static void json() {
     r.error = "why";
     CHECK(to_json(r).find("\"result\": \"not finished\",\n  \"error\": \"why\"") != std::string::npos);
     CHECK(to_json(r).find("findings") == std::string::npos);
+}
+
+static void mentions() {
+    const auto said = [](const std::string& check, const std::string& path, const std::string& notes, const std::string& now = {}) {
+        std::vector<Finding> all{{Level::lost, check, path, {}, now, {}, {}, {}}};
+        std::istringstream in(notes);
+        mention(all, in);
+        return all[0].mentioned;
+    };
+    const std::string notes = "# 2.0\n* We dropped support for older glibc.\n- Remove old-plugin.dll\r\n- Windows 10 is needed now\n- Rename decompiler to reader\n";
+    CHECK(said("glibc", "tool", notes) == "We dropped support for older glibc.");
+    CHECK(said("gone", "a/Old-Plugin.dll", notes) == "Remove old-plugin.dll");
+    CHECK(said("gone", "decompiler.exe", notes) == "Rename decompiler to reader");
+    CHECK(said("gone", "old.exe", notes).empty());
+    CHECK(said("gone", "decompiler.exe", "fix a crash in decompiler").empty());
+    CHECK(said("gone", "plugin.dll", "new subplugin.dll2").empty());
+    CHECK(said("windows", "a.exe", notes) == "Windows 10 is needed now");
+    CHECK(said("signer", "a.exe", "now with Demo Ltd behind it", "Demo Ltd") == "now with Demo Ltd behind it");
+    CHECK(said("signature", "a.exe", notes).empty());
+    CHECK(said("signature", "a.exe", "none of this", "none").empty());
+    CHECK(said("version", "a.exe", notes).empty());
 }
 
 static void files() {
@@ -308,6 +329,32 @@ static void files() {
     CHECK(find(r, Level::lost, "gone")->path == "b.so");
     CHECK(find(r, Level::note, "files")->path == "read.me");
 
+    // A settings file with the name of the program does not replace it, and
+    // neither does the copy for another processor.
+    r = run({{"tool", elf("GLIBC_2.17")}, {"etc/tool", text}}, {{"etc/tool", text}, {"a.so", lib}});
+    CHECK(find(r, Level::lost, "gone")->path == "tool");
+    const Data x86 = net(0x14c, 3), x64_dll = net(0x8664, 0);
+    r = run({{"x64/a.dll", x64_dll}, {"x86/a.dll", x86}}, {{"x86/a.dll", x86}});
+    CHECK(find(r, Level::lost, "gone")->path == "x64/a.dll");
+    r = run({{"x64/a.dll", x64_dll}, {"x86/a.dll", x86}}, {{"new/x64/a.dll", x64_dll}, {"x86/a.dll", x86}});
+    CHECK(lost(r) == 0);
+    // Whoever loads it needs the one for the same processor.
+    PeOptions wide;
+    wide.imports = {{"a.dll", {"f"}}};
+    r = run({{"x64/t.exe", make_pe(wide)}, {"x64/a.dll", x64_dll}, {"x86/a.dll", x86}}, {{"x64/t.exe", make_pe(wide)}, {"x86/a.dll", x86}});
+    CHECK(find(r, Level::lost, "gone")->now == "not in the new release, but x64/t.exe loads it at start");
+
+    r = run({{"t.exe", make_pe(wide)}, {"a.dll", x64_dll}, {"other/a.dll", x64_dll}}, {{"t.exe", make_pe(wide)}, {"other/a.dll", x64_dll}});
+    CHECK(find(r, Level::lost, "gone")->now == "not in the new release, but t.exe loads it at start");
+
+    r = run({{"t.exe", make_pe(wide)}, {"a.dll", x64_dll}, {"other/a.dll", x64_dll}}, {{"t.exe", make_pe(wide)}, {"other/a.dll", x64_dll}, {"a.dll", x64_dll}});
+    CHECK(r.size() == 1);  // only the unchanged version
+
+    // Content that is gone while the file is still there.
+    r = run({{"t", elf("GLIBC_2.17")}, {"data", text}, {"was", {}}}, {{"t", elf("GLIBC_2.17")}, {"data", {}}, {"was", {}}});
+    CHECK(lost(r) == 1);
+    CHECK(find(r, Level::lost, "empty")->path == "data");
+
     // A cut download is a loss, a text file with the same start is not a program.
     Data cut = exe(2);
     cut.resize(0x90);
@@ -320,6 +367,24 @@ static void files() {
     packed.put(packed.data.size() - 22 - 51 + 10, 14, 2);
     Options none;
     CHECK(find(compare(*release({{"a.exe", exe(1)}}), *open_zip(packed.data), none), Level::unknown, "file"));
+}
+
+static void permissions() {
+    const Data tool = elf("GLIBC_2.17"), text{'#', '!', '/', 'b', 'i', 'n', '/', 's', 'h'};
+    const auto files = [&](uint32_t mode) {
+        return std::vector<ZipItem>{{"tool", tool, mode}, {"run.sh", text, mode}, {"notes", {'x'}, mode}, {"a.so", elf("GLIBC_2.17", false), mode}};
+    };
+    auto r = run(files(0100755), files(0100644));
+    CHECK(lost(r) == 1);
+    CHECK(find(r, Level::lost, "permission")->path == "tool");
+    CHECK(find(r, Level::lost, "permission")->also == std::vector<std::string>{"run.sh"});
+    CHECK(lost(run(files(0100644), files(0100644))) == 0);
+    CHECK(lost(run(files(0100644), files(0100755))) == 0);
+    // Windows starts a program without it.
+    CHECK(lost(run({{"a.exe", exe(1), 0100755}}, {{"a.exe", exe(2), 0100644}})) == 0);
+    Options o;
+    o.accepted = accept("permission tool");
+    CHECK(find(run(files(0100755), files(0100644), o), Level::accepted, "permission")->path == "tool");
 }
 
 // The path shown for one program under several ways of packing it.
@@ -438,6 +503,18 @@ static void apple_version() {
     CHECK(!plist_version("<key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>"));
     CHECK(!plist_version("<key>CFBundleShortVersionString</key><string>1.2"));
     CHECK(!plist_version("bplist00"));
+
+    const auto needs = [](const std::string& number) {
+        const std::string text = "<dict><key>LSMinimumSystemVersion</key><string>" + number + "</string></dict>";
+        return std::vector<ZipItem>{{"T.app/Contents/Info.plist", Data(text.begin(), text.end())}};
+    };
+    CHECK(find(run(needs("11.0"), needs("13.0")), Level::lost, "macos")->now == "13.0  LSMinimumSystemVersion");
+    CHECK(run(needs("11"), needs("11.0")).empty());
+    CHECK(run(needs("13.0"), needs("11.0")).empty());
+    CHECK(find(run(needs("none"), needs("11.0")), Level::note, "macos")->before == "not named");
+    Options o;
+    o.accepted = accept("macos 13.0");
+    CHECK(find(run(needs("11.0"), needs("13.0"), o), Level::accepted, "macos"));
     CHECK(run(app("11.2", ""), app("11.3b", "")).empty());
     CHECK(find(run(app("1.4", "14"), app("$(VERSION)", "15")), Level::unknown, "version"));
     CHECK(find(run(app("11.2", ""), app("11.2", "")), Level::lost, "version")->now == "Info.plist 11.2");
@@ -459,7 +536,9 @@ int main() {
     glibc();
     signers();
     json();
+    mentions();
     files();
+    permissions();
     folders();
     versions();
     version_text();
