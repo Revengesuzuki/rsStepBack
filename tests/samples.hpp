@@ -2,6 +2,7 @@
 // Builds small programs and archives in memory, so no foreign binary is needed.
 #pragma once
 
+#include <algorithm>
 #include <memory>
 #include <string>
 #include <utility>
