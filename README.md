@@ -63,9 +63,10 @@ It takes the newest full release whose tag is not the one being built, or the
 one named in `old-tag`. When there is no earlier release, the step says so and passes.
 Our own packages are compared this way.
 
-So far the action has only run inside this repository. A [workflow](.github/workflows/action.yml)
-uses it on a small C++ program with an earlier release, an accept file and a
-change log. Nobody has tried it from another repository yet.
+So far the action has only run inside this repository. A
+[workflow](.github/workflows/action.yml) uses it on a small C++ program with an
+earlier release, an accept file and a change log. Nobody has tried it from
+another repository yet.
 
 ## What counts as lost
 
@@ -80,16 +81,23 @@ These end with exit code 1:
 | `signer` | a program is signed by someone else |
 | `system` | no program or library for Windows, Linux or macOS is left |
 | `gone` | a program or library is missing |
+| `library` | a program now needs a library that is neither in the release nor part of the system |
 | `empty` | a file had content and has none now |
 | `permission` | a program or script for Linux or macOS can no longer be started without `chmod` |
-| `macos` | an application names a newer macOS in its `Info.plist` |
+| `macos` | an application names a newer macOS in its `Info.plist`, or any other program in its header |
 | `damaged` | a file that could be read no longer can |
 | `version` | the version number of the main program did not rise |
 
 A program is judged together with the shipped libraries it loads at start. A
-higher need in any other library is a note, and so are other missing files,
-large size changes, a newly needed library and a higher macOS version declared
-only inside a program file.
+higher need in any other library is a note, and so are other missing files and
+large size changes.
+
+A newly needed library fails the run only when the system certainly does not
+have it: on Windows a name such as `libusb-1.0.dll` and the Visual Studio
+runtime, on macOS a path of Homebrew or MacPorts, or one next to the program
+where no file is. Any other one is a note. If the last release already made
+people install the Visual Studio runtime, more files of the same runtime are
+fine.
 
 A missing library is only a note when a file of the old release loaded it at
 start and no file of the new one does. That is what linking it statically or
@@ -144,6 +152,7 @@ Write them in a file and pass it with `--accept`:
     signer New Company Ltd
     system Linux
     macos 13.0
+    library vcruntime140.dll
 
 `windows 10.0` accepts a rise up to 10.0 and no further. A line that matches
 nothing is reported, so the file does not fill up with old entries. `gone ucrt`
@@ -211,8 +220,14 @@ rsStepBack could not read then and can now. We do not know which of the other
 losses the projects wanted.
 
 The rules described here are newer than 0.2.0. That version reports more missing
-libraries, does not guess the main program, and does not know `system`, `empty`,
-`permission`, `macos` and `--changes`.
+libraries, does not guess the main program, does not look into PyInstaller
+programs, and does not know `system`, `empty`, `permission`, `macos`, `library`
+and `--changes`.
+
+`library` and the `macos` check of programs came after those 752 steps. We ran
+them on 844 steps of 58 projects, mostly packages for Windows and macOS.
+`library` failed two of them and `macos` nine, and pefile and llvm-objdump
+agreed with all eleven.
 
 ## What it misses
 
@@ -237,6 +252,27 @@ In 4 more cases the library was the only file, and the comparison stopped with
 code 2. The two silent glibc cases changed a weak need, which does not stop a program.
 The three silent macOS cases removed a signature from the Intel part only.
 
+Real losses are the better test. We searched the commit messages of 686 public
+projects and the web for releases that lost something, and kept those where the
+release before and the release with the loss can both be downloaded as zip or
+tar.gz. That left 26 losses in 23 projects. Issue pages could not be read, so
+most of them come from the commit that repaired the loss.
+
+| Reported loss | Cases | Failed the run | Shown only | Nothing said |
+| --- | ---: | ---: | ---: | ---: |
+| needs a newer glibc or libstdc++ | 12 | 12 | | |
+| needs a newer Windows | 6 | 1 | 5 | |
+| needs a newer macOS | 2 | 2 | | |
+| program cannot be started without `chmod` | 2 | 2 | | |
+| library not shipped | 1 | 1 | | |
+| documentation missing | 1 | | 1 | |
+| still says the old version | 1 | | | 1 |
+| crashes on an older Windows, with no trace in the file | 1 | | | 1 |
+
+Four of the 18 fail the run because of rules we added after seeing them, so
+expect less elsewhere. The five for Windows are new functions, listed as
+`NOT CHECKED` because no table is included.
+
 A second program, written with other libraries, looked at 1306 steps between
 real releases. Everything it found lost inside the files was also in the output
 of rsStepBack, or did not matter because the program already needed as much.
@@ -253,6 +289,9 @@ listed new Windows functions.
 
 - It reads files and never runs them, so it cannot promise that a program starts.
 - Functions looked up while running and files downloaded later are invisible.
+- Some programs carry other files inside. Of a PyInstaller program for Linux the
+  system libraries those files need are compared. The rest of it, PyInstaller
+  programs for Windows and macOS and AppImages are listed as `NOT CHECKED`.
 - A signature is reported as present or absent. It is not verified.
 - Input is a folder, a zip file or a tar.gz file. Unpack `.tar.xz`, `.7z` and
   installers first.

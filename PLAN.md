@@ -219,12 +219,10 @@ missing programs and 15 of 97 missing libraries. The reasons and what changed:
 - Nothing looked at the permission to start a program. The new check found one
   real case in the 1306 steps. The project repaired it in its next release.
 - `LSMinimumSystemVersion` is what the Finder enforces, so a rise fails the run.
-  It did in 3 steps. The number inside a program file stays a note.
+  It did in 3 steps. The number inside a program file stayed a note until the
+  known losses below.
 - A library signed by someone else, a missing data file and a raised need in a
   library that nothing loads at start stay notes.
-
-Not done: a larger list of losses known from public bug reports. Only one is
-confirmed that way so far.
 
 ## Meant or not, 25 December 2026
 
@@ -237,10 +235,55 @@ it. File names only match in lines about removing, renaming, embedding or the
 like. Without that rule 8 of 19 lines had nothing to do with the loss, with it
 all 11 did. The rule was made on the same 102 losses, so expect less elsewhere.
 
+## The action, 25 December 2026
+
+`.github/workflows/action.yml` builds a small C++ program, publishes its earlier
+version as a draft release and uses the action three times: nothing lost, two
+losses with a change log, the same losses accepted. It passed at the first try
+in 31 seconds and deletes the draft at the end. It is started by hand before a
+release.
+
+- The trial stays in this repository, because no private sample was at hand and
+  the setting "Access" stays as it is. README.md says so.
+- The second use of the action in one job overwrote the JSON file of the first.
+  Each use has its own files now.
+
+## Known losses, 25 December 2026
+
+README.md has the table: 26 losses in 23 projects, found in the commit messages
+of 686 projects and with a few web searches. Issue pages were not readable from
+here. Where a commit said what was lost but not since when, readelf, pefile or
+the file list of the releases showed the step. More than 20 further reports were
+left out: the step could not be found, the loss never reached a release, the
+files did not show what the report said, or the packages are in a format we
+cannot read.
+
+The version before the changes below failed 14 of the 26, showed 9 and said
+nothing about 3. Now it is 18, 6 and 2. What changed:
+
+- `library`: a newly needed library was always a note. Some names are never part
+  of the system, and then the program does not start.
+- A program outside an application that declares a newer macOS fails the run.
+  Both known losses of this kind did not start on the older system, and the nine
+  rises in 844 steps look like a new build image, not like a decision.
+- PyInstaller programs for Linux: the libraries inside are read for the glibc
+  they need. Other packed programs are named as not checked instead of passing
+  in silence.
+- clang-14 becoming clang-15 is no missing program. For libraries the number
+  still counts, because other files ask for it.
+
+Tried and dropped: calling the version "not checked" when a program contains the
+old and the new number in different places. It hit 15 of 507 good steps and
+did not find the one known case.
+
+Five of the six known Windows losses are new functions. A table would name them,
+so its licence stays the largest open question.
+
 ## Next
 
-1. Try the action in a private sample repository with a real earlier release. The
-   repository setting "Access" keeps other repositories from using this one, so
-   copy the action into the sample.
-2. More losses known from public bug reports, to measure misses with them.
-3. 0.3.0 together with the fixes until 20 January.
+1. Publish 0.3.0 once, with everything that is fixed until 20 January: run the
+   action workflow, create the private release v0.3.0, start the packages
+   workflow with `all` and that tag.
+2. From 21 January audit and bug fixes only, last release on 23 January.
+3. If time is left before 20 January: read the squashfs image of an AppImage, and
+   the Windows and macOS programs inside PyInstaller.

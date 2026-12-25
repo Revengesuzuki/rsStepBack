@@ -266,6 +266,29 @@ inline Data make_elf(const ElfOptions& o = {}) {
     return m.data;
 }
 
+// `program` with files packed behind it the way PyInstaller does it. The first one is compressed.
+inline Data make_pyinstaller(Data program, const std::vector<std::pair<std::string, Data>>& files) {
+    Maker content(0, true), list(0, true);
+    for (const auto& [name, data] : files) {
+        const size_t at = content.data.size(), entry = list.data.size();
+        const bool packed = at == 0;
+        if (packed) {  // zlib header and one stored block
+            for (const size_t b : {size_t{0x78}, size_t{1}, size_t{1}, data.size() & 255, data.size() >> 8, ~data.size() & 255, ~(data.size() >> 8) & 255})
+                content.data.push_back(static_cast<uint8_t>(b));
+        }
+        content.data.insert(content.data.end(), data.begin(), data.end());
+        list.put(entry, 18 + name.size() + 1, 4), list.put(entry + 4, at, 4), list.put(entry + 8, content.data.size() - at, 4);
+        list.put(entry + 12, data.size(), 4), list.put(entry + 16, packed, 1), list.put(entry + 17, 'b', 1), list.text(entry + 18, name);
+    }
+    const size_t where = content.data.size();
+    content.data.insert(content.data.end(), list.data.begin(), list.data.end());
+    const size_t end = content.data.size();
+    content.put(end, 0x4d45490c0b0a0b0e, 8), content.put(end + 8, end + 88, 4), content.put(end + 12, where, 4);
+    content.put(end + 16, list.data.size(), 4), content.put(end + 20, 311, 4), content.put(end + 87, 0, 1);
+    program.insert(program.end(), content.data.begin(), content.data.end());
+    return program;
+}
+
 struct MachOptions {
     uint32_t cpu = 0x0100000c;
     uint32_t type = 2;
