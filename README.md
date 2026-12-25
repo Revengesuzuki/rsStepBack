@@ -40,19 +40,20 @@ To build it, you need a C++20 compiler and CMake 3.20 or newer:
 
 Run it after your build and before you publish:
 
-    - uses: Revengesuzuki/rsStepBack@v0.1.0
+    - uses: Revengesuzuki/rsStepBack@v0.2.0
       with:
         old: downloads/tool-1.4.zip
         new: dist/tool-1.5.zip
 
 The step fails when something was lost and writes the full list to the run
 summary. `main`, `accept` and `windows-table` are the options described below.
-The action builds rsStepBack from source, which takes a few seconds.
+The output `json` holds the path of the [result as JSON](#json). The action
+builds rsStepBack from source, which takes a few seconds.
 
 If the last release is on GitHub, the action can fetch it. Give the name of one
-zip file in it, with `*` for the parts that change:
+zip or tar.gz file in it, with `*` for the parts that change:
 
-    - uses: Revengesuzuki/rsStepBack@v0.1.0
+    - uses: Revengesuzuki/rsStepBack@v0.2.0
       with:
         old-asset: tool-*-linux.zip
         new: dist/tool-1.5-linux.zip
@@ -71,6 +72,7 @@ These end with exit code 1:
 | `glibc`, `glibcxx`, `cxxabi` | a Linux program needs a newer system library |
 | `arch` | a processor type is no longer included |
 | `signature` | a signed file is unsigned, or lost its certificate |
+| `signer` | a program is signed by someone else |
 | `gone` | a program or library is missing |
 | `damaged` | a file that could be read no longer can |
 | `version` | the version number of the main program did not rise |
@@ -78,6 +80,11 @@ These end with exit code 1:
 A program is judged together with the shipped libraries it loads at start. A
 higher need in any other library is a note, and so are other missing files,
 large size changes, a newly needed library and a higher declared macOS version.
+
+A missing library is only a note when a file of the old release loaded it at
+start and no file of the new one does. That is what linking it statically or
+dropping it on purpose looks like. If something still loads it, the finding
+says which file. The system may have its own copy, and rsStepBack cannot know that.
 
 Exit code 0 means nothing was lost in the checks that ran. Code 2 means the
 comparison did not finish. Anything that could not be checked is listed as `NOT CHECKED`.
@@ -98,7 +105,17 @@ We tried this on 193 steps between real releases. It confirmed 161 and said
 compared under the new number, it reported 158 of 193 and said `NOT CHECKED`
 for the other 35. Numbers with a single dot, such as 4.8, are too short to search for.
 
-The text search and the macOS check are newer than 0.1.0.
+## Who signed it
+
+For Windows files rsStepBack compares the organisation in the certificate, or
+the name when there is no organisation. Case and punctuation do not count, so a
+renewed certificate for the same company passes. For macOS it compares the team
+number and the kind of certificate, so a release signed with a development
+certificate is noticed. A changed signer of a library is a note, because shipped
+libraries often come from others.
+
+We compared the names it reads with `osslsigncode` and `openssl` on 53 signed
+files with 31 different names, and all agreed.
 
 ## Intended changes
 
@@ -107,6 +124,7 @@ Write them in a file and pass it with `--accept`:
     # we dropped Windows 8 in 1.5
     windows 10.0
     gone old-plugin.dll
+    signer New Company Ltd
 
 `windows 10.0` accepts a rise up to 10.0 and no further. A line that matches
 nothing is reported, so the file does not fill up with old entries.
@@ -123,12 +141,34 @@ separated by tabs:
 
 No table is included at the moment.
 
+## JSON
+
+`--json result.json` writes the result to a file as well:
+
+    {
+      "format": 1,
+      "rsstepback": "0.2.0",
+      "result": "lost",
+      "old": "tool-1.4.zip",
+      "new": "tool-1.5.zip",
+      "count": {"lost": 1, "accepted": 0, "note": 0, "not checked": 0},
+      "findings": [
+        {"level": "lost", "check": "gone", "files": ["bin/helper"], "old": "program", "new": "not in the new release"}
+      ]
+    }
+
+`result` is `lost`, `nothing lost` or `not finished`. The last one comes with an
+`error` and has no `count` and no `findings`. `level` is one of the four names
+in `count`. `format` goes up when a field changes its meaning or disappears.
+
 ## Limits
 
 - It reads files and never runs them, so it cannot promise that a program starts.
 - Functions looked up while running and files downloaded later are invisible.
 - A signature is reported as present or absent. It is not verified.
-- Input is a folder or a zip file. Unpack `.tar.gz`, `.7z` and installers first.
+- Input is a folder, a zip file or a tar.gz file. Unpack `.tar.xz`, `.7z` and
+  installers first.
+- A tar.gz file is unpacked in memory and may hold up to 2 GB.
 - Zip files with encryption or a method other than deflate cannot be read.
 
 ## Licence
