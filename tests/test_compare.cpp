@@ -72,6 +72,14 @@ static void glibc() {
     CHECK(find(r, Level::lost, "glibc")->before == "2.17  GLIBC_2.17 from libc.so.6 (f)");
     CHECK(run({{"tool", elf("GLIBC_2.34")}}, {{"tool", elf("GLIBC_2.17")}}).size() == 1);  // only "version" not checked
 
+    // A library that can be started too is still a library.
+    ElfOptions started;
+    started.name = "libQt5Core.so.5";
+    CHECK(read_binary(Bytes(make_elf())).program && !read_binary(Bytes(make_elf(started))).program);
+
+    // Two programs on their own, under names that do not match.
+    CHECK(lost(run({{"tool_old", elf("GLIBC_2.17")}}, {{"new-tool", elf("GLIBC_2.34")}})) == 1);
+
     // Same rise in two programs, shown by different functions.
     ElfOptions other;
     other.versions = {{"GLIBC_2.34", false, "g"}};
@@ -124,7 +132,7 @@ static void packed() {
     auto r = run({{"tool", tool("GLIBC_2.31")}}, {{"tool", tool("GLIBC_2.35")}});
     CHECK(lost(r) == 1);
     CHECK(find(r, Level::lost, "glibc")->now == "2.35  GLIBC_2.35 from libc.so.6 (f) in libpython3.so, packed inside");
-    CHECK(find(r, Level::unknown, "packed")->now.find("system libraries were compared") != std::string::npos);
+    CHECK(find(r, Level::unknown, "packed")->now.find("need from the system was compared") != std::string::npos);
     CHECK(lost(run({{"tool", tool("GLIBC_2.31")}}, {{"tool", tool("GLIBC_2.31")}})) == 0);
 
     // A libstdc++ that is packed too serves the others.
@@ -133,11 +141,42 @@ static void packed() {
     };
     CHECK(lost(run({{"tool", with("GLIBCXX_3.4.20")}}, {{"tool", with("GLIBCXX_3.4.30")}})) == 0);
 
-    // Windows programs and a damaged archive are only reported.
-    const Data windows = make_pyinstaller(exe(1), {{"python311.dll", exe(1)}});
-    r = run({{"a.exe", windows}}, {{"a.exe", make_pyinstaller(exe(2), {{"python311.dll", exe(1)}})}});
+    // What the Python library of a Windows program loads is needed at start. Other modules only add functions.
+    const auto windows = [](uint32_t build, std::vector<std::pair<std::string, std::vector<std::string>>> python,
+                            std::vector<std::pair<std::string, std::vector<std::string>>> module) {
+        PeOptions a, b;
+        a.library = b.library = true, a.imports = std::move(python), b.imports = std::move(module);
+        return make_pyinstaller(exe(build), {{"python311.dll", make_pe(a)}, {"yaml\\_yaml.pyd", make_pe(b)}, {"libffi-8.dll", make_pe()}});
+    };
+    const Data plain = windows(1, {{"libffi-8.dll", {"call"}}}, {{"python311.dll", {"init"}}});
+    r = run({{"a.exe", plain}}, {{"a.exe", windows(2, {{"libffi-8.dll", {"call", "more"}}}, {{"KERNEL32.dll", {"NewCall"}}, {"libpq.dll", {"open"}}})}});
     CHECK(lost(r) == 0);
-    CHECK(find(r, Level::unknown, "packed")->now == "PyInstaller put other files inside, which were not read");
+    CHECK(find(r, Level::unknown, "windows")->path == "NewCall (kernel32.dll)");
+    CHECK(find(r, Level::unknown, "windows")->also == std::vector<std::string>{"open (libpq.dll)"});
+    CHECK(find(r, Level::unknown, "packed"));
+    r = run({{"a.exe", plain}}, {{"a.exe", windows(2, {{"libffi-8.dll", {"call"}}, {"VCRUNTIME140.dll", {"memcpy"}}}, {})}});
+    CHECK(lost(r) == 1);
+    CHECK(find(r, Level::lost, "library")->path == "vcruntime140.dll");
+
+    // The bootloader names an old macOS. The Python library tells more.
+    const auto mac = [](uint32_t python, uint32_t module) {
+        MachOptions outer, a, b;
+        a.type = b.type = 6, a.minimum = python << 16, b.minimum = module << 16;
+        a.libraries = {"/usr/lib/libSystem.B.dylib"}, b.libraries = {"@rpath/Python"};
+        Data d = make_pyinstaller(make_macho(outer), {{"Python.framework/Versions/3.11/Python", make_macho(a)}, {"b.so", make_macho(b)}});
+        d.resize(d.size() + (1 << 16) + 1000);  // a signature follows
+        return d;
+    };
+    const Data ventura = mac(13, 13);
+    CHECK(lost(run({{"a", ventura}}, {{"a", ventura}})) == 0);
+    r = run({{"a", ventura}}, {{"a", mac(14, 13)}});
+    CHECK(lost(r) == 1);
+    CHECK(find(r, Level::lost, "macos")->now == "14.0  declared in the arm64 part in Python.framework/Versions/3.11/Python, packed inside");
+    r = run({{"a", ventura}}, {{"a", mac(13, 14)}});
+    CHECK(lost(r) == 0);
+    CHECK(find(r, Level::note, "macos")->now.ends_with("in b.so, packed inside"));
+
+    // A damaged archive is only reported.
     Data broken = tool("GLIBC_2.35");
     broken[broken.size() - 79] = 0xff;  // length of the archive
     r = run({{"tool", tool("GLIBC_2.31")}}, {{"tool", broken}});
@@ -279,6 +318,14 @@ static void mentions() {
 }
 
 static void files() {
+    // The name of a Python module changes with the Python version.
+    for (const auto& [was, now] : {std::pair{"a/_yaml.cp310-win_amd64.pyd", "a/_yaml.cp314-win_amd64.pyd"},
+                                   {"a/b.cpython-39-darwin.so", "a/b.cpython-310-darwin.so"},
+                                   {"30fcd23745efe32ce681__mypyc.so", "81d243bd2c585b0f4821__mypyc.so"}}) {
+        CHECK(lost(run({{was, elf("GLIBC_2.17", false)}}, {{now, elf("GLIBC_2.17", false)}, {"x", {'x'}}})) == 0);
+        CHECK(lost(run({{was, elf("GLIBC_2.17", false)}}, {{"a/other.so", elf("GLIBC_2.17", false)}, {"x", {'x'}}})) == 1);
+    }
+
     PeOptions s;
     s.is_signed = true;
     const Data is_signed = make_pe(s);
@@ -475,6 +522,81 @@ static std::string shown(const std::vector<std::string>& a, const std::vector<st
     return f ? f->path : "";
 }
 
+static void whole_folders() {
+    std::vector<ZipItem> before{{"tool", elf("GLIBC_2.17")}, {"tools/kept", elf("GLIBC_2.17")}}, now = before;
+    for (const char* name : {"tools/a", "tools/b", "tools/c", "tools/d", "tools/e", "tools/f"})
+        before.push_back({name, elf("GLIBC_2.17")});
+    auto r = run(before, now);
+    CHECK(lost(r) == 1);
+    CHECK(find(r, Level::lost, "gone")->also.size() == 5);
+    CHECK(lost(run({before.begin(), before.end() - 1}, now)) == 5);
+    Options o;
+    o.accepted = accept("gone tools/a\ngone tools/b");
+    CHECK(lost(run(before, now, o)) == 4);
+    o.accepted = accept("gone tools/");
+    r = run(before, now, o);
+    CHECK(lost(r) == 0);
+    CHECK(!find(r, Level::note, "accept"));
+    o.accepted = accept("gone tool/");
+    CHECK(lost(run(before, now, o)) == 1);
+}
+
+static void wrong_system() {
+    PeOptions library;
+    library.library = true;
+    const Data dll = make_pe(library), so = elf("GLIBC_2.17", false), tool = elf("GLIBC_2.17");
+    auto r = run({{"tool", tool}, {"a.node", so}}, {{"tool", tool}, {"a.node", dll}});
+    CHECK(lost(r) == 1);
+    CHECK(find(r, Level::lost, "damaged")->before == "library for Linux");
+    CHECK(find(r, Level::lost, "damaged")->now == "library for Windows");
+    // A start script in place of the program.
+    const auto script = [](const std::string& line) { return ZipItem{"tool", {line.begin(), line.end()}}; };
+    CHECK(find(run({{"tool", tool}}, {script("#!/bin/sh\nexec x")}), Level::note, "damaged"));
+    CHECK(find(run({{"tool", tool}}, {script("#!/usr/bin/env bash\n")}), Level::note, "damaged"));
+    CHECK(find(run({{"tool", tool}}, {script("#!/usr/bin/env python3\nx")}), Level::lost, "damaged")->now == "script, #!/usr/bin/env python3");
+
+    // The next release repairs it.
+    r = run({{"tool", tool}, {"a.node", dll}}, {{"tool", tool}, {"a.node", so}});
+    CHECK(lost(r) == 0);
+    CHECK(find(r, Level::note, "damaged"));
+    // One stray library does not make it a release for Windows.
+    r = run({{"tool", tool}, {"a.dll", dll}}, {{"tool", tool}});
+    CHECK(!find(r, Level::lost, "system"));
+    CHECK(find(r, Level::lost, "gone"));
+}
+
+// Entries as open_images makes them.
+class Image : public Release {
+public:
+    explicit Image(const std::string& menu) {
+        entries_ = {{"T.AppImage", 0, {}, true, true}, {"T.AppImage/t.desktop", 0, "usr/t.desktop", false},
+                    {"T.AppImage/usr/t.desktop", menu.size(), {}, false}};
+        menu_ = {menu.begin(), menu.end()};
+    }
+    std::vector<uint8_t> read(size_t index, uint64_t limit) const override {
+        if (index != 2) return {};
+        return {menu_.begin(), menu_.begin() + static_cast<std::ptrdiff_t>(std::min<uint64_t>(limit, menu_.size()))};
+    }
+
+private:
+    Data menu_;
+};
+
+static void menu_version() {
+    const auto check = [](const std::string& a, const std::string& b, const std::string& release = {}) {
+        Options o;
+        o.old_version = release;
+        return lost(compare(Image("[Desktop Entry]\nX-AppImage-Version=" + a + "\nType=Application\n"),
+                            Image("[Desktop Entry]\nX-AppImage-Version=" + b + "\n"), o));
+    };
+    CHECK(check("1.4.0", "1.5.0") == 0);
+    CHECK(check("1.4.0", "1.4.0") == 1);
+    CHECK(check("1.10.0-beta", "1.9.0") == 1);
+    CHECK(check("1.4.0", "1.4.0", "1.4.0") == 1);
+    CHECK(check("23.11.4", "2.10.9", "2.10.0") == 0);  // never the number of the release
+    CHECK(check("3fa8c1d", "3fa8c1d") == 0);  // a git hash
+}
+
 static void folders() {
     CHECK(shown({"t-1.0/bin/t", "t-1.0/a"}, {"t-1.1/bin/t", "t-1.1/a"}) == "bin/t");
     CHECK(shown({"t-1.0/bin/t"}, {"t-1.1/bin/t", "t-1.1/new"}) == "bin/t");
@@ -621,6 +743,9 @@ int main() {
     files();
     permissions();
     folders();
+    whole_folders();
+    wrong_system();
+    menu_version();
     versions();
     version_text();
     apple_version();
