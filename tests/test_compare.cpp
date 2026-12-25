@@ -79,6 +79,7 @@ static void glibc() {
 
     // Two programs on their own, under names that do not match.
     CHECK(lost(run({{"tool_old", elf("GLIBC_2.17")}}, {{"new-tool", elf("GLIBC_2.34")}})) == 1);
+    CHECK(find(run({{"tool", elf("GLIBC_2.17")}}, {{"notes.txt", {'x'}}}), Level::lost, "gone"));
 
     // Same rise in two programs, shown by different functions.
     ElfOptions other;
