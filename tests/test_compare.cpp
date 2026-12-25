@@ -115,6 +115,76 @@ static void glibc() {
     CHECK(find(r, Level::note, "library")->also.empty());
 }
 
+static void packed() {
+    const auto tool = [](const std::string& inside, Data extra = {}) {
+        std::vector<std::pair<std::string, Data>> files{{"libpython3.so", elf(inside, false)}};
+        if (!extra.empty()) files.emplace_back("lib/libstdc++.so.6", std::move(extra));
+        return make_pyinstaller(elf("GLIBC_2.7"), files);
+    };
+    auto r = run({{"tool", tool("GLIBC_2.31")}}, {{"tool", tool("GLIBC_2.35")}});
+    CHECK(lost(r) == 1);
+    CHECK(find(r, Level::lost, "glibc")->now == "2.35  GLIBC_2.35 from libc.so.6 (f) in libpython3.so, packed inside");
+    CHECK(find(r, Level::unknown, "packed")->now.find("system libraries were compared") != std::string::npos);
+    CHECK(lost(run({{"tool", tool("GLIBC_2.31")}}, {{"tool", tool("GLIBC_2.31")}})) == 0);
+
+    // A libstdc++ that is packed too serves the others.
+    const auto with = [&](const std::string& v) {
+        return make_pyinstaller(elf("GLIBC_2.7"), {{"a.so", elf(v, false, "libstdc++.so.6")}, {"lib/libstdc++.so.6", elf("GLIBC_2.17", false)}});
+    };
+    CHECK(lost(run({{"tool", with("GLIBCXX_3.4.20")}}, {{"tool", with("GLIBCXX_3.4.30")}})) == 0);
+
+    // Windows programs and a damaged archive are only reported.
+    const Data windows = make_pyinstaller(exe(1), {{"python311.dll", exe(1)}});
+    r = run({{"a.exe", windows}}, {{"a.exe", make_pyinstaller(exe(2), {{"python311.dll", exe(1)}})}});
+    CHECK(lost(r) == 0);
+    CHECK(find(r, Level::unknown, "packed")->now == "PyInstaller put other files inside, which were not read");
+    Data broken = tool("GLIBC_2.35");
+    broken[broken.size() - 79] = 0xff;  // length of the archive
+    r = run({{"tool", tool("GLIBC_2.31")}}, {{"tool", broken}});
+    CHECK(lost(r) == 0);
+    CHECK(find(r, Level::unknown, "packed")->now.ends_with("not read"));
+
+    Data image = elf("GLIBC_2.7");
+    image[8] = 'A', image[9] = 'I', image[10] = 2;
+    CHECK(find(run({{"tool", image}}, {{"tool", image}}), Level::unknown, "packed")->now.starts_with("AppImage"));
+}
+
+static void absent_libraries() {
+    const auto windows = [](std::vector<std::string> libraries, uint32_t build = 2) {
+        PeOptions o;
+        o.version = {1, 0, build, 0};
+        for (const auto& l : libraries) o.imports.push_back({l, {"f"}});
+        return make_pe(o);
+    };
+    const std::vector<ZipItem> before{{"a.exe", windows({}, 1)}};
+    auto r = run(before, {{"a.exe", windows({"libusb-1.0.dll", "user32.dll"})}});
+    CHECK(lost(r) == 1);
+    CHECK(find(r, Level::lost, "library")->path == "libusb-1.0.dll");
+    CHECK(find(r, Level::note, "library")->path == "user32.dll");
+    CHECK(lost(run(before, {{"a.exe", windows({"libusb-1.0.dll"})}, {"libusb-1.0.dll", exe(1)}})) == 0);
+    Options o;
+    o.accepted = accept("library libusb-1.0.dll");
+    CHECK(lost(run(before, {{"a.exe", windows({"libusb-1.0.dll"})}}, o)) == 0);
+
+    // The runtime of Visual Studio is not part of Windows, except for very old ones.
+    CHECK(lost(run(before, {{"a.exe", windows({"VCRUNTIME140.dll"})}})) == 1);
+    CHECK(lost(run(before, {{"a.exe", windows({"msvcp60.dll", "mfc42.dll", "msvcp_win.dll"})}})) == 0);
+    // Whoever had to install it before has the rest of it too.
+    CHECK(lost(run({{"a.exe", windows({"VCRUNTIME140.dll"}, 1)}}, {{"a.exe", windows({"VCRUNTIME140.dll", "VCRUNTIME140_1.dll"})}})) == 0);
+    CHECK(lost(run({{"a.exe", windows({"VCRUNTIME140.dll"}, 1)}, {"vcruntime140.dll", exe(1)}},
+                   {{"a.exe", windows({"VCRUNTIME140.dll", "VCRUNTIME140_1.dll"})}, {"vcruntime140.dll", exe(1)}})) == 1);
+    CHECK(lost(run({{"a.exe", windows({"MSVCR120.dll"}, 1)}}, {{"a.exe", windows({"VCRUNTIME140.dll"})}})) == 1);
+
+    MachOptions mac;
+    const std::vector<ZipItem> plain{{"a", make_macho(mac)}};
+    mac.libraries = {"/opt/homebrew/opt/zstd/lib/libzstd.1.dylib", "/usr/lib/libz.1.dylib"};
+    r = run(plain, {{"a", make_macho(mac)}});
+    CHECK(lost(r) == 1);
+    CHECK(find(r, Level::lost, "library")->path == mac.libraries[0]);
+    mac.libraries = {"@executable_path/../Frameworks/libzstd.1.dylib"};
+    CHECK(lost(run(plain, {{"a", make_macho(mac)}, {"Frameworks/libzstd.1.dylib", make_macho()}})) == 0);
+}
+
 static void signers() {
     using Pair = std::pair<std::string, std::string>;
     const auto windows = [](const SignerOptions& s) { return read_signer(Bytes(make_cms(s)), false); };
@@ -235,6 +305,12 @@ static void files() {
     MachOptions newer;
     newer.minimum = 14u << 16;
     r = run({{"a", make_macho()}}, {{"a", make_macho(newer)}});
+    CHECK(lost(r) == 1);
+    CHECK(find(r, Level::lost, "macos")->now == "14.0  declared in the arm64 part");
+    Options up;
+    up.accepted = accept("macos 14.0");
+    CHECK(lost(run({{"a", make_macho()}}, {{"a", make_macho(newer)}}, up)) == 0);
+    r = run({{"T.app/Contents/MacOS/a", make_macho()}}, {{"T.app/Contents/MacOS/a", make_macho(newer)}});
     CHECK(lost(r) == 0);
     CHECK(find(r, Level::note, "macos"));
 
@@ -406,6 +482,9 @@ static void folders() {
     CHECK(shown({"bin/t"}, {"bin/t", "new"}) == "bin/t");
     CHECK(shown({"bin/t", "a"}, {"t-1.1/bin/t", "t-1.1/a"}) == "bin/t");
     CHECK(shown({"T.app/t"}, {"T.app/t"}) == "T.app/t");
+    // A program with another number is the next version of it.
+    CHECK(shown({"bin/t-14", "a"}, {"bin/t-15", "a"}) == "bin/t-15");
+    CHECK(lost(run({{"bin/a.exe", exe(1)}, {"bin/t-14", elf("GLIBC_2.17", false)}}, {{"bin/a.exe", exe(2)}, {"bin/t-15", elf("GLIBC_2.17", false)}})) == 1);
 }
 
 static void versions() {
@@ -534,6 +613,8 @@ static void lists() {
 int main() {
     windows();
     glibc();
+    packed();
+    absent_libraries();
     signers();
     json();
     mentions();

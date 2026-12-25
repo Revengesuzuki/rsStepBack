@@ -89,6 +89,7 @@ int main() {
     PeOptions net;
     net.net = 1, net.references = {"native.dll", "Demo.Core"};
     programs.push_back(make_pe(net));
+    programs.push_back(make_pyinstaller(make_elf(), {{"a.so", make_elf()}, {"b.so", make_elf(old)}}));
 
     for (const Data& d : programs) damage(d, program, random, 20000);
     const auto zip = [](const Data& d) { archive([&] { return open_zip(d); }); };
