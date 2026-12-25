@@ -58,6 +58,7 @@ struct Finding {
 
 struct Options {
     std::string main;  // program whose version must rise
+    std::string name;  // file name of the new release, to guess the main program
     // What the two releases call themselves, "1.4.0" and "1.5.0". Looked for as
     // text inside programs that have no version field.
     std::string old_version, new_version;
@@ -78,6 +79,7 @@ std::string version_in(const std::string& name);
 std::vector<size_t> find_version(const std::string& text, const std::string& version);
 
 // CFBundleShortVersionString and CFBundleVersion from an Info.plist in XML form.
+// Letters after the number, as in 11.3b, are left out.
 std::optional<std::pair<Version, Version>> plist_version(const std::string& text);
 
 }  // namespace rsb

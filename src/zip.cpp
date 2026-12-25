@@ -34,7 +34,7 @@ public:
 
     std::vector<uint8_t> read(size_t index, uint64_t limit) const override {
         const Item& it = items_.at(index);
-        if (it.flags & 1) throw Damaged("encrypted");
+        if (it.flags & 1) throw Unsupported("encrypted");
         const Bytes packed = file_.part(data_start(it), it.packed);
         const uint64_t want = std::min(limit, it.size);
         std::vector<uint8_t> out;
@@ -49,7 +49,7 @@ public:
             out = inflate(packed, want == it.size ? want + 1 : want);
             if (out.size() != want) throw Damaged("unpacked size does not match");
         } else {
-            throw Damaged("zip method " + std::to_string(it.method) + " is not supported");
+            throw Unsupported("zip method " + std::to_string(it.method) + " is not supported");
         }
         if (want == it.size && crc32(out) != it.crc) throw Damaged("checksum does not match");
         return out;

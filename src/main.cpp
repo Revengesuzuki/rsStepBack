@@ -22,7 +22,8 @@ const char usage[] =
     "Compares two releases, each a folder, a zip file or a tar.gz file,\n"
     "and reports what the new one lost.\n"
     "\n"
-    "  --main <file>           program whose version number must rise\n"
+    "  --main <file>           program whose version number must rise, when it is not the\n"
+    "                          only one and is not called like the release\n"
     "  --old-version <number>  version of the old release, read from its name when left out\n"
     "  --new-version <number>  version of the new release, likewise\n"
     "  --accept <file>         changes that are intended, one per line\n"
@@ -153,6 +154,8 @@ int run(const std::vector<std::string>& args, std::string& json, rsb::Report& re
         if (releases[i]->entries().empty()) throw rsb::Damaged(paths[i] + ": has no files");
     }
 
+    const std::u8string name = as_path(paths[1]).filename().u8string();
+    options.name.assign(name.begin(), name.end());
     for (size_t i = 0; i < 2; ++i) {
         std::string& version = i ? options.new_version : options.old_version;
         if (version.empty()) version = version_of(paths[i], *releases[i]);

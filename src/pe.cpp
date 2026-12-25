@@ -118,6 +118,17 @@ public:
         return std::nullopt;
     }
 
+    void references(Binary& out) const {
+        const auto [start, size] = directory(14);
+        if (!start) return;
+        try {
+            const uint64_t at = place(start);
+            read_net(file_.part(place(file_.u32(at + 8)), file_.u32(at + 12)), out.references);
+        } catch (const Damaged&) {
+            out.references_known = false;  // some protectors hide these tables
+        }
+    }
+
 private:
     // .NET files that run on every processor say x86 in the PE header.
     bool portable() const {
@@ -152,6 +163,7 @@ void read_pe(Bytes file, uint32_t header, Binary& out) {
     pe.header(out);
     pe.signature(out);
     pe.imports(out);
+    pe.references(out);
     try {
         out.file_version = pe.file_version();
     } catch (const Damaged&) {

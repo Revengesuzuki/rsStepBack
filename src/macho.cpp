@@ -80,7 +80,8 @@ void read_macho(Bytes file, Binary& out) {
     const uint32_t count = file.u32(4, true);
     if (count == 0 || count > 30) return;
     const bool wide = magic == 0xcafebabf;
-    bool first = true;
+    bool first = true, any_certificate = false;
+    Signature apple_silicon{};
     for (uint32_t i = 0; i < count; ++i) {
         const uint64_t at = 8 + (wide ? 32ull : 20ull) * i;
         const uint64_t offset = wide ? file.u64(at + 8, true) : file.u32(at + 8, true);
@@ -88,10 +89,15 @@ void read_macho(Bytes file, Binary& out) {
         Signature signature{};
         if (!read_slice(file.part(offset, size), out, signature)) continue;
         out.format = Format::macho;
+        any_certificate |= signature == Signature::present;
+        if (file.u32(offset + 4) == 0x0100000c) apple_silicon = signature;
         // One unsigned part is enough to count as unsigned.
         out.signature = first ? signature : std::min(out.signature, signature);
         first = false;
     }
+    // Linkers sign the arm64 part without a certificate, because it could not
+    // start otherwise, and leave the Intel part alone.
+    if (!any_certificate && apple_silicon == Signature::ad_hoc) out.signature = Signature::ad_hoc;
 }
 
 }  // namespace rsb

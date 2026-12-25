@@ -22,6 +22,7 @@ struct File {
     std::string path;
     Binary binary;
     std::string error;
+    bool unsupported;  // what the error is about
     bool is_binary() const { return binary.format != Format::none; }
 };
 
@@ -34,13 +35,15 @@ struct Side {
     explicit Side(const Release& release) : source(release) {
         for (size_t i = 0; i < release.entries().size(); ++i) {
             const Entry& e = release.entries()[i];
-            File f{&e, e.path, {}, {}};
+            File f{&e, e.path, {}, {}, false};
             total += e.size;
             if (e.link.empty()) try {
                     if (looks_like_binary(Bytes(release.read(i, 4)))) {
                         const auto data = release.read(i);
                         f.binary = read_binary(Bytes(data));
                     }
+                } catch (const Unsupported& problem) {
+                    f.error = problem.what(), f.unsupported = true;
                 } catch (const Damaged& problem) {
                     f.error = problem.what();
                     f.binary = {};
@@ -146,6 +149,10 @@ bool c_runtime(const std::string& library) {
            library.starts_with("msvcp") || library == "ucrtbase.dll" || library == "msvcrt.dll";
 }
 
+bool part_of_windows_10(const std::string& library) {
+    return library.starts_with("api-ms-win-") || library == "ucrtbase.dll";
+}
+
 bool part_of_glibc(const std::string& library) {
     for (const char* name : {"libc.so", "libm.so", "libdl.so", "librt.so", "libpthread.so", "libutil.so",
                              "libresolv.so", "libnsl.so", "ld-linux", "ld64.so", "ld.so"})
@@ -223,6 +230,7 @@ private:
             return;
         }
         if (!b.entry->link.empty()) return;
+        if (b.unsupported) return add(Level::unknown, "file", path, "", "could not be read: " + b.error);
         if (!b.error.empty()) return lost("damaged", path, path, "readable", b.error);
         if (a.binary.format != b.binary.format)
             return lost("damaged", path, path, "program or library", "not one of the same kind");
@@ -239,7 +247,11 @@ private:
                        : s == Signature::ad_hoc ? "ad hoc, no certificate"
                                                 : "signed";
             };
-            lost("signature", path, path, name(a.binary.signature), name(b.binary.signature));
+            // Only Apple's own processors insist on a signature without a certificate.
+            if (a.binary.signature == Signature::ad_hoc && !b.binary.arch.contains("arm64"))
+                add(Level::note, "signature", path, name(a.binary.signature), name(b.binary.signature));
+            else
+                lost("signature", path, path, name(a.binary.signature), name(b.binary.signature));
         } else if (b.binary.signature == Signature::present && a.binary.signature == Signature::present) {
             signer(path, a.binary, b.binary);
         }
@@ -386,6 +398,12 @@ private:
                 found.push_back(pair);
         }
         if (found.empty() && options_.main.empty()) return;
+        if (found.size() > 1 && options_.main.empty()) {
+            // tool.exe is the main program of tool-1.5-windows.zip.
+            auto named = found;
+            std::erase_if(named, [&](const auto& pair) { return !called_like(new_.files[pair.second].path, options_.name); });
+            if (named.size() == 1) found = std::move(named);
+        }
         if (found.size() != 1) {
             add(Level::unknown, "version", options_.main.empty() ? "(release)" : options_.main, "",
                 found.empty() ? "not a program in both releases" : "several programs, name one with --main");
@@ -393,8 +411,13 @@ private:
         }
         const File &a = old_.files[found[0].first], &b = new_.files[found[0].second];
         const Version none{0, 0, 0, 0};
-        if (a.binary.file_version && *a.binary.file_version != none) {
-            const auto& now = b.binary.file_version;
+        const auto &was_field = a.binary.file_version, &now_field = b.binary.file_version;
+        // Some projects never touch the field. It stays the same and differs
+        // from the number of the release, so it says nothing.
+        const bool unused = was_field && now_field == was_field && !options_.old_version.empty() &&
+                            !build_of(*was_field, *parse_version(options_.old_version));
+        if (was_field && *was_field != none && !unused) {
+            const auto& now = now_field;
             if (!now || *now <= *a.binary.file_version)
                 lost("version", b.path, b.path, to_string(*a.binary.file_version), now ? to_string(*now) : "none");
             return;
@@ -402,7 +425,9 @@ private:
         const std::string plist_a = old_.plist(a), plist_b = new_.plist(b);
         if (const auto was = plist_version(plist_a)) {
             const auto now = plist_version(plist_b);
-            if (!now || *now <= *was)
+            if (!now && plist_b.find("CFBundleShortVersionString") != std::string::npos)
+                add(Level::unknown, "version", b.path, "Info.plist " + shown(*was), "Info.plist without a number");
+            else if (!now || *now <= *was)
                 lost("version", b.path, b.path, "Info.plist " + shown(*was), now ? "Info.plist " + shown(*now) : "none");
             return;
         }
@@ -410,7 +435,20 @@ private:
     }
 
     static std::string shown(const std::pair<Version, Version>& v) {
-        return to_string(v.first) + " (" + to_string(v.second) + ")";
+        return to_string(v.first) + (v.second.empty() ? "" : " (" + to_string(v.second) + ")");
+    }
+
+    // 1.4.0.77 is a build of 1.4.
+    static bool build_of(Version field, const Version& release) {
+        field.resize(release.size());
+        return field == release;
+    }
+
+    static bool called_like(const std::string& path, const std::string& release) {
+        std::string name = lower(base_name(path));
+        if (name.ends_with(".exe")) name.resize(name.size() - 4);
+        const std::string all = lower(release);
+        return all.starts_with(name) && (all.size() == name.size() || !std::isalnum(static_cast<unsigned char>(all[name.size()])));
     }
 
     // Most programs can print their version, so it is somewhere inside as text.
@@ -449,30 +487,66 @@ private:
         // Who loads each old library at start, before and now.
         std::set<size_t> was_loaded;
         std::map<size_t, std::string> still_loaded;
-        for (const File& f : old_.files)
+        std::map<std::string, std::string> refers;  // name -> file of the new release
+        std::set<std::string> referred;
+        std::map<std::string, std::set<Format>> shipped;
+        std::set<Format> kinds;
+        bool known = true;
+        for (const File& f : old_.files) {
             for (const std::string& name : f.binary.libraries)
                 if (const auto i = old_.library(f, name)) was_loaded.insert(*i);
+            referred.insert(f.binary.references.begin(), f.binary.references.end());
+        }
         for (const File& f : new_.files)
+            for (const std::string& name : f.binary.references) refers.emplace(name, f.path);
+        for (const File& f : new_.files) {
             for (const std::string& name : f.binary.libraries)
                 if (!new_.ships(name))
                     if (const auto i = old_.library(f, name)) still_loaded.emplace(*i, f.path);
+            known = known && f.binary.references_known;
+            if (f.is_binary()) shipped[plain_library(f.path)].insert(f.binary.format), kinds.insert(f.binary.format);
+        }
 
-        std::vector<std::string> files, unused;
+        std::vector<std::string> files, unused, runtime;
+        std::map<Format, std::vector<std::string>> systems;  // nothing left for these
+        bool runtime_loaded = false;
         for (size_t i = 0; i < old_.files.size(); ++i) {
             const File& f = old_.files[i];
             if (pairs_.contains(i)) continue;
-            const std::string& path = f.path;
+            const std::string &path = f.path, plain = plain_library(path);
             if (!f.is_binary() || new_.ships(path))
                 files.push_back(path);
+            else if (!kinds.empty() && !kinds.contains(f.binary.format))
+                systems[f.binary.format].push_back(path);
+            else if (part_of_windows_10(lower(base_name(path))))
+                runtime.push_back(path), runtime_loaded |= still_loaded.contains(i);
             else if (const auto it = still_loaded.find(i); it != still_loaded.end())
                 lost("gone", path, path, "library", "not in the new release, but " + it->second + " loads it at start");
-            else if (!f.binary.program && was_loaded.contains(i))
+            else if (shipped.contains(plain) && shipped[plain].contains(f.binary.format))
+                files.push_back(path);  // libdemo.so.2 took the place of libdemo.so.1
+            else if (shipped.contains(plain))  // the same name for another system
+                lost("gone", path, path, f.binary.program ? "program" : "library", "not in the new release");
+            else if (const auto user = refers.find(plain); user != refers.end())
+                lost("gone", path, path, "library", "not in the new release, but " + user->second + " refers to it");
+            else if (!f.binary.program && (was_loaded.contains(i) || (known && referred.contains(plain))))
                 unused.push_back(path);
             else
                 lost("gone", path, path, f.binary.program ? "program" : "library", "not in the new release");
         }
+        for (const auto& [format, list] : systems) {
+            const std::string system = format == Format::pe ? "Windows" : format == Format::elf ? "Linux" : "macOS";
+            lost("system", list[0], system, std::to_string(list.size()) + " for " + system, "none for " + system);
+            out_.back().also.assign(list.begin() + 1, list.end());
+        }
+        if (!runtime_loaded) {
+            unused.insert(unused.end(), runtime.begin(), runtime.end());
+        } else {
+            const std::string now = "not in the new release, only Windows 10 and newer always have it";
+            lost("gone", runtime[0], "ucrt", "C runtime of Windows", now);
+            out_.back().also.assign(runtime.begin() + 1, runtime.end());
+        }
         list("files", files, "not at the same place in the new release");
-        list("unused", unused, "no longer in the release, and nothing there loads it at start");
+        list("unused", unused, "no longer in the release, and nothing there loads or mentions it");
     }
 
     void list(const std::string& check, const std::vector<std::string>& files, const std::string& text) {
@@ -558,7 +632,10 @@ std::optional<std::pair<Version, Version>> plist_version(const std::string& text
         const size_t from = text.find("<string>", at), to = text.find("</string>", at);
         if (from == std::string::npos || to == std::string::npos || to < from || from - at > key.size() + 64)
             return std::nullopt;
-        return parse_version(text.substr(from + 8, to - from - 8));
+        const std::string found = text.substr(from + 8, to - from - 8);
+        std::string number = found.substr(0, found.find_first_not_of("0123456789."));
+        if (number.ends_with('.')) number.pop_back();
+        return parse_version(number);
     };
     const auto shown = value("CFBundleShortVersionString");
     if (!shown) return std::nullopt;
@@ -587,7 +664,7 @@ std::optional<Version> WindowsTable::find(const Import& f) const {
 
 Accepted::Accepted(std::istream& in) {
     static const std::set<std::string> versions{"windows", "glibc", "glibcxx", "cxxabi"};
-    static const std::set<std::string> names{"arch", "signature", "signer", "gone", "version", "damaged"};
+    static const std::set<std::string> names{"arch", "signature", "signer", "system", "gone", "version", "damaged"};
     int number = 0;
     for (std::string text; std::getline(in, text);) {
         ++number;
