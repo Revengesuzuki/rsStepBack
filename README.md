@@ -48,7 +48,8 @@ Run it after your build and before you publish:
 The step fails when something was lost and writes the full list to the run
 summary. `main`, `accept` and `windows-table` are the options described below.
 The output `json` holds the path of the [result as JSON](#json). The action
-builds rsStepBack from source, which takes a few seconds.
+builds rsStepBack from source, which takes a few seconds. A job can use it
+several times, once for each package.
 
 If the last release is on GitHub, the action can fetch it. Give the name of one
 zip or tar.gz file in it, with `*` for the parts that change:
@@ -61,6 +62,10 @@ zip or tar.gz file in it, with `*` for the parts that change:
 It takes the newest full release whose tag is not the one being built, or the
 one named in `old-tag`. When there is no earlier release, the step says so and passes.
 Our own packages are compared this way.
+
+So far the action has only run inside this repository. A [workflow](.github/workflows/action.yml)
+uses it on a small C++ program with an earlier release, an accept file and a
+change log. Nobody has tried it from another repository yet.
 
 ## What counts as lost
 
@@ -194,7 +199,8 @@ No table is included at the moment.
 
 `result` is `lost`, `nothing lost` or `not finished`. The last one comes with an
 `error` and has no `count` and no `findings`. `level` is one of the four names
-in `count`. `format` goes up when a field changes its meaning or disappears.
+in `count`. A finding has a field `mentioned` when `--changes` had a line for
+it. `format` goes up when a field changes its meaning or disappears.
 
 ## How often it is wrong
 
