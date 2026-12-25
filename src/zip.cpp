@@ -61,8 +61,13 @@ private:
         const uint64_t last = file_.size() - 22, first = last > 65535 ? last - 65535 : 0;
         for (uint64_t at = last;; --at) {
             if (file_.u32(at) == 0x06054b50 && at + 22 + file_.u16(at + 20) == file_.size()) return at;
-            if (at == first) throw Damaged("not a folder, a program, a complete zip file or a tar file");
+            if (at == first) break;
         }
+        // electron-builder appends a list of blocks, and its length in the last four bytes.
+        const uint64_t list = file_.u32(file_.size() - 4, true);
+        if (file_.size() >= list + 26)
+            if (const uint64_t at = file_.size() - list - 26; file_.u32(at) == 0x06054b50 && file_.u16(at + 20) == 0) return at;
+        throw Damaged("not a folder, a program, a complete zip file or a tar file");
     }
 
     uint64_t data_start(const Item& it) const {

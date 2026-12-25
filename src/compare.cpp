@@ -32,6 +32,7 @@ struct Side {
     const Release& source;
     std::vector<File> files;
     std::multimap<std::string, size_t> by_name;  // lower case file name
+    std::set<std::string> program_folders;
     uint64_t total = 0;
 
     explicit Side(const Release& release) : source(release) {
@@ -74,7 +75,10 @@ struct Side {
     std::string plist(const File& program) const {
         const size_t at = program.path.rfind("MacOS/");
         if (at == std::string::npos) return {};
-        const std::string path = program.path.substr(0, at) + "Info.plist";
+        return text_of(program.path.substr(0, at) + "Info.plist");
+    }
+
+    std::string text_of(const std::string& path) const {
         for (size_t i = 0; i < files.size(); ++i)
             if (files[i].path == path) return text(i);
         return {};
@@ -122,12 +126,45 @@ struct Side {
         for (File& f : files) f.path.erase(0, letters);
     }
 
+    // Folders with a program in them. Known after align().
+    void find_programs() {
+        for (const File& f : files)
+            if (f.binary.program) program_folders.insert(folder(f.path));
+    }
+
+    // The library lies next to another program, as libexpat next to a Python that
+    // was packed with the application. This one does not find it there.
+    bool someone_elses(const File& library, const File& user) const {
+        const std::string place = folder(library.path);
+        if (user.binary.format == Format::macho || user.path.starts_with(place) || !program_folders.contains(place)) return false;
+        const std::string name = lower(base_name(place.substr(0, place.size() - 1)));
+        return !name.starts_with("lib");
+    }
+
+    // Windows looks next to the library and next to the program that was started.
+    bool windows_finds(const File& library, const File& user) const {
+        const std::string place = folder(library.path);
+        return place == folder(user.path) || (user.path.starts_with(place) && program_folders.contains(place));
+    }
+
+    // The oldest macOS a file is meant for. The Info.plist of the application it is in
+    // comes first, then its own header.
+    std::optional<Version> oldest_macos(const File& program) const {
+        if (const size_t app = program.path.find(".app/Contents/"); app != std::string::npos)
+            if (const auto named = plist_number(text_of(program.path.substr(0, app + 14) + "Info.plist"), "LSMinimumSystemVersion")) return named;
+        std::optional<Version> out;
+        for (const auto& [group, need] : program.binary.needs)
+            if (group.starts_with("macOS") && !group.ends_with(packed_later) && (!out || need.version < *out)) out = need.version;
+        return out;
+    }
+
     bool ships(const std::string& library) const { return by_name.contains(lower(base_name(library))); }
 
     // The shipped copy the loader would most likely take.
     std::optional<size_t> library(const File& user, const std::string& name) const {
         std::optional<size_t> best;
         size_t best_shared = 0;
+        if (user.binary.format == Format::macho && (name.starts_with("/usr/lib/") || name.starts_with("/System/"))) return best;
         const auto [from, to] = by_name.equal_range(lower(base_name(name)));
         for (auto it = from; it != to; ++it) {
             size_t i = it->second;
@@ -141,6 +178,7 @@ struct Side {
             if (std::none_of(f.binary.arch.begin(), f.binary.arch.end(),
                              [&](const std::string& a) { return user.binary.arch.contains(a); }))
                 continue;
+            if (someone_elses(f, user)) continue;
             const std::string &a = f.path, &b = user.path;
             const size_t most = std::min(a.size(), b.size());
             size_t shared = 1;
@@ -168,6 +206,8 @@ void align(Side& a, Side& b) {
     for (;;) {
         const std::string x = a.top(), y = b.top();
         if (x == y) return;
+        // An application keeps its folder. Its rules depend on the name.
+        if (x.ends_with(".app/") && without_versions(x) == without_versions(y)) return;
         const bool cut_a = !x.empty() && !b.has_folder(x), cut_b = !y.empty() && !a.has_folder(y);
         if (cut_a) a.drop(x.size());
         if (cut_b) b.drop(y.size());
@@ -197,7 +237,7 @@ bool part_of_glibc(const std::string& library) {
 // The number in msvcp140.dll or vcruntime140_1.dll, 0 for every other library.
 // Older ones, such as msvcp60.dll and mfc42.dll, are part of Windows.
 int visual_studio(const std::string& library) {
-    for (const std::string name : {"vcruntime", "msvcp", "msvcr", "concrt", "vcomp", "mfc"}) {
+    for (const std::string name : {"vcruntime", "msvcp", "msvcr", "concrt", "vcomp", "vccorlib", "mfc"}) {
         if (!library.starts_with(name)) continue;
         int number = 0;
         for (size_t i = name.size(); i < library.size() && i < name.size() + 3 && std::isdigit(static_cast<unsigned char>(library[i])); ++i)
@@ -217,6 +257,34 @@ bool never_in_system(Format format, const std::string& path) {
     return false;
 }
 
+// Libraries that come with a compiler. They are loaded at start or not at all, never
+// by name like a plugin.
+bool compiler_runtime(const std::string& library) {
+    for (const char* name : {"libgcc_s", "libstdc++", "libwinpthread", "libssp", "libswift"})
+        if (library.starts_with(name)) return true;
+    return visual_studio(library);
+}
+
+// macOS has the Swift libraries since 10.14.4. The ones for compatibility are not among them.
+const Version first_swift{10, 14, 4};
+bool swift_of_system(const std::string& path) {
+    const std::string name = base_name(path);
+    return name.starts_with("libswift") && !name.starts_with("libswiftCompatibility") && name.ends_with(".dylib");
+}
+
+// Whether a file name says that the file is for this processor.
+bool names_processor(std::string name, const std::string& arch) {
+    name = lower(std::move(name));
+    const auto has = [&](std::initializer_list<const char*> words) {
+        return std::any_of(words.begin(), words.end(), [&](const char* w) { return name.find(w) != std::string::npos; });
+    };
+    if (arch == "x86_64" || arch == "x64") return has({"x86_64", "x86-64", "x64", "amd64"});
+    if (arch == "arm64" || arch == "aarch64") return has({"arm64", "aarch64"});
+    for (const std::string wide : {"x86_64", "x86-64"})
+        for (size_t at; (at = name.find(wide)) != std::string::npos;) name.erase(at, wide.size());
+    return arch == "x86" && has({"x86", "i386", "i686", "ia32", "32bit", "32-bit"});
+}
+
 const char* system_name(Format f) { return f == Format::pe ? "Windows" : f == Format::elf ? "Linux" : "macOS"; }
 
 std::string without_numbers(const std::string& path) {
@@ -227,16 +295,16 @@ std::string without_numbers(const std::string& path) {
     return out;
 }
 
-// Python modules carry the Python version, as in _yaml.cp310-win_amd64.pyd, or a
+// Python modules carry the Python version, as in _yaml.cp310-win_amd64.pyd or
+// _bz2.cpython-36m-x86_64-linux-gnu.so, which later lost its m, or a
 // name that differs with every build, as in 30fcd23745efe32ce681__mypyc.so.
 std::string without_python(const std::string& path) {
     std::string out = path;
     for (const std::string tag : {".cpython-", ".cp"}) {
         const size_t at = out.find(tag, out.rfind('/') + 1);
-        if (at == std::string::npos) continue;
-        size_t end = at + tag.size();
-        while (end < out.size() && std::isdigit(static_cast<unsigned char>(out[end]))) ++end;
-        out.erase(at + tag.size(), end - at - tag.size());
+        const size_t start = at + tag.size(), end = out.rfind('.');
+        if (at == std::string::npos || start >= out.size() || !std::isdigit(static_cast<unsigned char>(out[start])) || end < start) continue;
+        out.erase(start, end - start);
     }
     if (const size_t at = out.find("__mypyc."); at != std::string::npos)
         if (const size_t start = out.rfind('/') + 1; at == start + 20 && out.find_first_not_of("0123456789abcdef", start) == at)
@@ -251,6 +319,7 @@ public:
 
     std::vector<Finding> run() {
         align(old_, new_);
+        old_.find_programs(), new_.find_programs();
         pair_files();
         for (const auto& [a, b] : pairs_) same_file(old_.files[a], new_.files[b]);
         requirements();
@@ -303,11 +372,47 @@ private:
         match(without_versions, false);
         match([](const std::string& p) { return without_versions(base_name(p)); }, true);
         match(without_python, true);
+        match([](const std::string& p) { return without_python(base_name(p)); }, true);
         // clang-14 became clang-15. A library with another number is another library.
         match([](const std::string& p) { return without_numbers(p); }, true, true);
         // Two programs given on their own belong together under any name.
         if (old_.files.size() == 1 && new_.files.size() == 1 && old_.files[0].is_binary() && new_.files[0].is_binary()) to_new[0] = 0;
+        renamed(to_new, taken);
         pairs_ = std::move(to_new);
+    }
+
+    // The only program of the release has a new name. Its needs are compared as before.
+    void renamed(std::map<size_t, size_t>& to_new, const std::set<size_t>& taken) {
+        const auto programs = [](const Side& side) {
+            std::vector<size_t> out;
+            for (size_t i = 0; i < side.files.size(); ++i) {
+                const std::string name = base_name(side.files[i].path);
+                // Electron added these two over the years.
+                if (side.files[i].binary.program && !side.files[i].entry->opened && name != "chrome-sandbox" && name != "chrome_crashpad_handler") out.push_back(i);
+            }
+            return out;
+        };
+        const auto a = programs(old_), b = programs(new_);
+        if (a.size() != 1 || b.size() != 1 || to_new.contains(a[0]) || taken.contains(b[0])) return;
+        const File &x = old_.files[a[0]], &y = new_.files[b[0]];
+        if (x.binary.format != y.binary.format) return;
+        to_new[a[0]] = b[0];
+        add(Level::note, "renamed", y.path, x.path, y.path);
+    }
+
+    // Losing a processor in name only.
+    bool still_runs(const File& a, const File& b, const std::string& arch) const {
+        if (b.binary.arch.size() != 1) return false;
+        const std::string now = *b.binary.arch.begin();
+        // The file was for the wrong processor, and its name says so.
+        const std::string name = options_.name + '/' + b.path;
+        if (!a.binary.arch.contains(now) && names_processor(name, now) && !names_processor(name, arch)) return true;
+        // Every Windows on x64 and arm64 starts programs for x86. A library must fit to its program.
+        if (b.binary.format != Format::pe || now != "x86" || (arch != "x64" && arch != "any")) return false;
+        if (b.binary.program) return true;
+        return new_.has_program(Format::pe) && std::none_of(new_.files.begin(), new_.files.end(), [](const File& f) {
+            return f.binary.program && f.binary.format == Format::pe && !f.binary.arch.contains("x86");
+        });
     }
 
     void same_file(const File& a, const File& b) {
@@ -352,7 +457,10 @@ private:
             if (!b.binary.arch.contains(arch) && !b.binary.arch.contains("any") && (arch != "any" || b.binary.program)) {
                 std::string now;
                 for (const std::string& n : b.binary.arch) now += (now.empty() ? "" : ", ") + n;
-                lost("arch", path, arch, arch, now);
+                if (still_runs(a, b, arch))
+                    add(Level::note, "arch", path, arch, now);
+                else
+                    lost("arch", path, arch, arch, now);
             }
         if (b.binary.signature < a.binary.signature) {
             const auto name = [](Signature s) {
@@ -387,7 +495,12 @@ private:
                                &std::pair<const std::string, std::string>::first))
             return;
         const std::string now = names(b);
-        const Level level = !b.program                              ? Level::note
+        // From a certificate for the developer's own machines to the one for everyone, same team.
+        std::set<std::string> better;
+        const std::string own = "appledevelopment", everyone = "developeridapplication";
+        for (const auto& [id, name] : a.signers) better.insert(id.starts_with(own) ? everyone + id.substr(own.size()) : id);
+        const bool repaired = std::ranges::equal(better, b.signers, {}, {}, &std::pair<const std::string, std::string>::first);
+        const Level level = !b.program || repaired                  ? Level::note
                             : options_.accepted.name("signer", now) ? Level::accepted
                                                                     : Level::lost;
         add(level, "signer", path, names(a), now);
@@ -421,8 +534,18 @@ private:
         return out;
     }
 
-    void compare_needs(const std::string& path, const std::map<std::string, Need>& a,
+    // The Finder goes by the Info.plist of an application, see applications(). When
+    // that names no macOS, the number in the main program is all there is.
+    bool plist_decides(const File& f) const {
+        const size_t app = f.path.find(".app/Contents/");
+        if (app == std::string::npos) return false;
+        const std::string main = f.path.substr(0, app) + ".app/Contents/MacOS/";
+        return folder(f.path) != main || plist_number(new_.plist(f), "LSMinimumSystemVersion");
+    }
+
+    void compare_needs(const File& file, const std::map<std::string, Need>& a,
                        const std::map<std::string, Need>& b, bool at_start) {
+        const std::string& path = file.path;
         for (const auto& [group, now] : b) {
             const auto it = a.find(group);
             if (it != a.end() && now.version <= it->second.version) continue;
@@ -434,8 +557,7 @@ private:
             const std::string check = macos ? "macos" : lower(group);
             // Many programs with one rise are one finding, whichever function shows it first.
             const std::string same = (it == a.end() ? "" : to_string(it->second.version)) + " to " + to_string(now.version);
-            // For an application the Finder goes by its Info.plist, see applications().
-            if (macos && (!at_start || group.ends_with(packed_later) || path.find(".app/Contents/") != std::string::npos)) {
+            if (macos && (!at_start || group.ends_with(packed_later) || plist_decides(file))) {
                 add(Level::note, "macos", path, before, after);
             } else if (!at_start) {
                 add(Level::note, "plugin", path, group + " " + before, group + " " + after);
@@ -458,13 +580,13 @@ private:
             if (programs && !x.binary.program) continue;
             const auto before = old_.loaded_with(a), now = new_.loaded_with(b);
             started.insert(now.begin(), now.end());
-            compare_needs(y.path, needs(old_, before), needs(new_, now), true);
+            compare_needs(y, needs(old_, before), needs(new_, now), true);
             new_names(before, now, new_functions, new_libraries, absent_libraries);
         }
         for (const auto& [a, b] : pairs_) {
             const File &x = old_.files[a], &y = new_.files[b];
             if (started.contains(b) || !x.is_binary() || x.binary.format != y.binary.format) continue;
-            compare_needs(y.path, needs(old_, {a}), needs(new_, {b}), false);
+            compare_needs(y, needs(old_, {a}), needs(new_, {b}), false);
         }
         for (const auto& [name, user] : absent_libraries)
             lost("library", name, name, "not needed", user + " loads it at start, and it is neither here nor part of the system");
@@ -486,12 +608,23 @@ private:
             const std::string& path = new_.files[b].path;
             if (!path.ends_with(".app/Contents/Info.plist")) continue;
             const char* const key = "LSMinimumSystemVersion";
-            const auto before = plist_number(old_.text(a), key), now = plist_number(new_.text(b), key);
+            auto before = plist_number(old_.text(a), key);
+            const auto now = plist_number(new_.text(b), key);
+            const bool named = before.has_value();
+            if (!named)  // then the main program says it
+                for (const File& f : old_.files)
+                    if (f.binary.program && folder(f.path) == folder(old_.files[a].path) + "MacOS/") before = old_.oldest_macos(f);
             if (!now || (before && !newer(*now, *before))) continue;
+            if (const size_t outer = path.find(".app/Contents/"); outer + 24 != path.size()) {
+                // An application inside another one is not started where the outer one is refused.
+                const auto limit = plist_number(old_.text_of(path.substr(0, outer) + ".app/Contents/Info.plist"), key);
+                if (limit && !newer(*now, *limit)) continue;
+            }
             const Level level = !before                                   ? Level::note  // the limit may be old and only new here
                                 : options_.accepted.version("macos", *now) ? Level::accepted
                                                                            : Level::lost;
-            add(level, "macos", path, before ? to_string(*before) + "  " + key : "not named", to_string(*now) + "  " + key);
+            add(level, "macos", path, before ? to_string(*before) + "  " + (named ? key : "declared in the program") : "not named",
+                to_string(*now) + "  " + key);
         }
     }
 
@@ -527,7 +660,8 @@ private:
                     absent.emplace(l, new_.files[i].path);
                     continue;
                 }
-                if (b.format == Format::macho) continue;
+                // Any other path of macOS is part of the system.
+                if (b.format == Format::macho && (!l.starts_with("@rpath/") || swift_of_system(l))) continue;
                 if (name.starts_with("api-ms-win-") || options_.windows.has_library(name)) continue;
                 libraries.insert(l);
             }
@@ -569,23 +703,26 @@ private:
         const auto &was_field = a.binary.file_version, &now_field = b.binary.file_version;
         // Some projects never touch the field. It stays the same and differs
         // from the number of the release, so it says nothing.
-        const bool unused = was_field && now_field == was_field && !options_.old_version.empty() &&
-                            !build_of(*was_field, *parse_version(options_.old_version));
-        if (was_field && *was_field != none && !unused) {
+        const auto unused = [&](const Version& was, const Version& now) {
+            return was == now && !options_.old_version.empty() && !build_of(was, *parse_version(options_.old_version));
+        };
+        if (was_field && *was_field != none && !(now_field && unused(*was_field, *now_field))) {
             const auto& now = now_field;
             if (!now || *now <= *a.binary.file_version)
                 lost("version", b.path, b.path, to_string(*a.binary.file_version), now ? to_string(*now) : "none");
             return;
         }
         const std::string plist_a = old_.plist(a), plist_b = new_.plist(b);
-        if (const auto was = plist_version(plist_a)) {
-            const auto now = plist_version(plist_b);
+        const auto was = plist_version(plist_a), now = plist_version(plist_b);
+        if (was && !(now && was->second == now->second && unused(was->first, now->first))) {
             if (!now && plist_b.find("CFBundleShortVersionString") != std::string::npos)
                 add(Level::unknown, "version", b.path, "Info.plist " + shown(*was), "Info.plist without a number");
             else if (!now || *now <= *was)
                 lost("version", b.path, b.path, "Info.plist " + shown(*was), now ? "Info.plist " + shown(*now) : "none");
             return;
         }
+        if (new_.has_folder(folder(b.path) + "resources/app.asar"))
+            return add(Level::unknown, "version", b.path, "", "an Electron application, its number is not in the program");
         version_text(b.path, old_.text(found[0].first) + '\n' + plist_a, new_.text(found[0].second) + '\n' + plist_b);
     }
 
@@ -657,10 +794,12 @@ private:
             for (const std::string& name : f.binary.libraries)
                 if (const auto i = old_.library(f, name)) {
                     const auto now = new_.library(f, name);
-                    // Windows looks next to the program and not in other folders.
-                    const bool too_far = now && f.binary.format == Format::pe && folder(old_.files[*i].path) == folder(f.path) &&
-                                         folder(new_.files[*now].path) != folder(f.path);
-                    if (!now || too_far) still_loaded.emplace(*i, f.path);
+                    const bool on_windows = f.binary.format == Format::pe;
+                    const bool found = now && (!on_windows || new_.windows_finds(new_.files[*now], f));
+                    if (found || (on_windows && !old_.windows_finds(old_.files[*i], f))) continue;
+                    if (swift_of_system(name))
+                        if (const auto least = new_.oldest_macos(f); least && !newer(first_swift, *least)) continue;
+                    still_loaded.emplace(*i, f.path);
                 }
             known = known && f.binary.references_known;
             if (f.is_binary()) shipped.insert(plain_library(f.path)), kinds.insert(f.binary.format);
@@ -682,11 +821,13 @@ private:
             else if (!kinds.empty() && !kinds.contains(f.binary.format) &&
                      (old_.has_program(f.binary.format) || std::none_of(old_.files.begin(), old_.files.end(), [](const File& x) { return x.binary.program; })))
                 systems[f.binary.format].push_back(path);
+            else if (user_at_start == still_loaded.end() && new_.has_folder(framework(path)))
+                files.push_back(path);  // updated together with its framework
             else if (part_of_windows_10(lower(base_name(path))))
                 runtime.push_back(path), runtime_loaded |= still_loaded.contains(i);
             else if (user_at_start != still_loaded.end())
                 lost("gone", path, path, "library", "not in the new release, but " + user_at_start->second + " loads it at start");
-            else if (!f.binary.program && was_loaded.contains(i))
+            else if (!f.binary.program && (was_loaded.contains(i) || compiler_runtime(lower(base_name(path)))))
                 unused.push_back(path);
             else if (shipped.contains(plain))  // the same name for another system or processor
                 lost("gone", path, path, f.binary.program ? "program" : "library", "not in the new release");
@@ -714,6 +855,12 @@ private:
         list("unused", unused, "no longer in the release, and nothing there loads or mentions it");
     }
 
+    // "T.app/Contents/Frameworks/S.framework/", or something no path starts with.
+    static std::string framework(const std::string& path) {
+        const size_t at = path.rfind(".framework/");
+        return at == std::string::npos ? "\n" : path.substr(0, at + 11);
+    }
+
     // When a whole folder of programs goes away, one finding says it better than fifty.
     void shorten_gone() {
         const auto group = [](const Finding& f) { return folder(f.path) + '\n' + std::to_string(static_cast<int>(f.level)) + f.before + f.now; };
@@ -730,11 +877,13 @@ private:
     }
 
     // The same name in another folder or with another number, as libdemo.so.2 for
-    // libdemo.so.1, and not the counterpart of another old file. Settings and copies for other processors often share the name.
+    // libdemo.so.1, and not the counterpart of another old file. Settings and copies
+    // for other processors often share the name. Of a library one of two copies is enough.
     bool moved(const File& old, const std::set<size_t>& taken) const {
         for (size_t i = 0; i < new_.files.size(); ++i) {
             const Binary& b = new_.files[i].binary;
-            if (!taken.contains(i) && b.format == old.binary.format &&
+            const bool copy = !old.binary.program && lower(base_name(new_.files[i].path)) == lower(base_name(old.path));
+            if ((!taken.contains(i) || copy) && b.format == old.binary.format &&
                 plain_library(new_.files[i].path) == plain_library(old.path) &&
                 (b.arch.contains("any") || std::ranges::includes(b.arch, old.binary.arch)))
                 return true;
@@ -817,6 +966,9 @@ std::vector<size_t> find_version(const std::string& text, const std::string& ver
         const size_t end = at + version.size();
         if (digit(end) || (end < text.size() && text[end] == '.' && digit(end + 1))) continue;
         if (at && (digit(at - 1) || (text[at - 1] == '.' && at > 1 && digit(at - 2)))) continue;
+        // Go has functions called marshal.func1.2.6. Any other letter may stand here,
+        // because Rust stores its texts without anything in between.
+        if (at >= 4 && text.compare(at - 4, 4, "func") == 0) continue;
         out.push_back(at);
         if (out.size() == 1000) break;
     }

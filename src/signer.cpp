@@ -153,7 +153,9 @@ std::pair<std::string, std::string> read_signer(Bytes cms, bool apple) {
         const bool team = apple && !n.unit.empty();
         // One issuer writes the same organisation for every single developer.
         const bool person = n.organisation.empty() || n.organisation == "Open Source Developer";
-        const std::string id = team     ? n.common.substr(0, n.common.find(':')) + " " + n.unit
+        std::string kind = n.common.substr(0, n.common.find(':'));
+        if (kind == "Mac Developer" || kind == "iPhone Developer") kind = "Apple Development";  // the new name since 2019
+        const std::string id = team     ? kind + " " + n.unit
                                : person ? n.common
                                         : n.organisation;
         std::string shown = n.common.empty() ? n.organisation : n.common;

@@ -90,7 +90,7 @@ void read_elf(Bytes file, Binary& out) {
         const uint64_t offset = e.word(at + (e.wide ? 8 : 4)), address = e.word(at + (e.wide ? 16 : 8)),
                        stored = e.word(at + (e.wide ? 32 : 16));
         if (kind == 1) {
-            if (!file.has(offset, stored)) throw Damaged("cut short");
+            if (stored && !file.has(offset, stored)) throw Damaged("cut short");
             e.loaded.push_back({address, offset, stored});
         }
         if (kind == 2) dynamic = offset, dynamic_size = stored;
