@@ -32,8 +32,52 @@ private:
     bool big_;
 };
 
+inline Data tagged(uint8_t tag, const std::vector<Data>& parts, bool open_end = false) {
+    Data body;
+    for (const Data& p : parts) body.insert(body.end(), p.begin(), p.end());
+    Data out{tag};
+    if (open_end) {
+        out.push_back(0x80);
+        body.resize(body.size() + 2);
+    } else if (body.size() < 0x80) {
+        out.push_back(static_cast<uint8_t>(body.size()));
+    } else {
+        for (const size_t b : {size_t{0x82}, body.size() >> 8, body.size() & 255}) out.push_back(static_cast<uint8_t>(b));
+    }
+    out.insert(out.end(), body.begin(), body.end());
+    return out;
+}
+
+struct SignerOptions {
+    std::string common, organisation, unit;
+    uint8_t text = 0x0c;    // UTF-8
+    bool open_end = false;  // lengths left out, as Apple writes them
+    uint8_t wanted = 7;     // serial number the signature names, the certificate has 7
+};
+
+// The parts of a signature that name its certificate, without real keys.
+inline Data make_cms(const SignerOptions& o) {
+    const auto name = [&](const std::string& common, const std::string& organisation, const std::string& unit) {
+        std::vector<Data> parts;
+        for (const auto& [kind, value] : {std::pair{uint8_t{11}, unit}, {uint8_t{10}, organisation}, {uint8_t{3}, common}})
+            if (!value.empty())
+                parts.push_back(tagged(0x31, {tagged(0x30, {{6, 3, 0x55, 4, kind}, tagged(o.text, {{value.begin(), value.end()}})})}));
+        return tagged(0x30, parts);
+    };
+    const Data issuer = name("Some CA", "", ""), empty = tagged(0x30, {});
+    const auto certificate = [&](uint8_t serial, const Data& subject) {
+        return tagged(0x30, {tagged(0x30, {{0xa0, 3, 2, 1, 2}, {2, 1, serial}, empty, issuer, empty, subject, empty}), empty});
+    };
+    const Data signed_data = tagged(0x30, {{2, 1, 1}, {0x31, 0}, empty,
+        tagged(0xa0, {certificate(1, issuer), certificate(7, name(o.common, o.organisation, o.unit))}, o.open_end),
+        tagged(0x31, {tagged(0x30, {{2, 1, 1}, tagged(0x30, {issuer, {2, 1, o.wanted}}), empty})})}, o.open_end);
+    return tagged(0x30, {{6, 9, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 1, 7, 2}, tagged(0xa0, {signed_data}, o.open_end)}, o.open_end);
+}
+
 struct PeOptions {
     bool wide = true, library = false, is_signed = false;
+    Data certificate;  // CMS message for a signed file
+    uint32_t net = 0;  // flags of a .NET file
     uint16_t machine = 0x8664;
     uint16_t major = 6, minor = 0;
     std::vector<std::pair<std::string, std::vector<std::string>>> imports{{"KERNEL32.dll", {"ExitProcess"}}};
@@ -81,6 +125,11 @@ inline Data make_pe(const PeOptions& o = {}) {
         }
         m.put(list + step * names.size(), 0, step);
     }
+    if (o.net) {
+        const size_t at = (free + 7) / 8 * 8;
+        m.put(dirs + 112, at + shift, 4), m.put(dirs + 116, 72, 4), m.put(at + 16, o.net, 4), m.put(at + 71, 0, 1);
+        free = at + 72;
+    }
     if (!o.version.empty()) {
         const size_t rs = (free + 15) / 16 * 16;
         m.put(dirs + 16, rs + shift, 4), m.put(dirs + 20, 200, 4);
@@ -103,8 +152,10 @@ inline Data make_pe(const PeOptions& o = {}) {
     m.put(sections + 16, stored, 4), m.put(sections + 20, raw, 4);
     if (o.is_signed) {
         const size_t at = m.data.size();
-        m.put(at, 16, 4), m.put(at + 4, 0x00020200, 4), m.put(at + 8, 0, 8);
-        m.put(dirs + 32, at, 4), m.put(dirs + 36, 16, 4);
+        const size_t size = 8 + std::max<size_t>(o.certificate.size(), 8);
+        m.put(at, size, 4), m.put(at + 4, 0x00020200, 4), m.put(at + size - 1, 0, 1);
+        std::copy(o.certificate.begin(), o.certificate.end(), m.data.begin() + static_cast<std::ptrdiff_t>(at) + 8);
+        m.put(dirs + 32, at, 4), m.put(dirs + 36, size, 4);
     }
     return m.data;
 }
@@ -188,6 +239,7 @@ struct MachOptions {
     uint32_t type = 2;
     uint32_t minimum = 11u << 16;
     int signature = 2;  // 0 none, 1 ad hoc, 2 certificate
+    Data certificate;   // CMS message
     std::vector<std::string> libraries{"@rpath/libdemo.dylib"};
 };
 
@@ -205,11 +257,14 @@ inline Data make_macho(const MachOptions& o = {}) {
         at += size, ++commands;
     }
     if (o.signature) {
-        const size_t blob = at + 16;
-        m.put(at, 0x1d, 4), m.put(at + 4, 16, 4), m.put(at + 8, blob, 4), m.put(at + 12, 40, 4);
-        Maker s(40, true);
-        s.put(0, 0xfade0cc0, 4), s.put(4, 40, 4), s.put(8, 1, 4), s.put(12, 0, 4), s.put(16, 20, 4);
-        s.put(20, 0xfade0c02, 4), s.put(32, o.signature == 1 ? 2 : 0, 4);
+        const size_t blob = at + 16, size = 56 + o.certificate.size();
+        m.put(at, 0x1d, 4), m.put(at + 4, 16, 4), m.put(at + 8, blob, 4), m.put(at + 12, size, 4);
+        Maker s(size, true);
+        s.put(0, 0xfade0cc0, 4), s.put(4, size, 4), s.put(8, 2, 4), s.put(12, 0, 4), s.put(16, 28, 4);
+        s.put(20, 0x10000, 4), s.put(24, 48, 4);
+        s.put(28, 0xfade0c02, 4), s.put(40, o.signature == 1 ? 2 : 0, 4);
+        s.put(48, 0xfade0b01, 4), s.put(52, 8 + o.certificate.size(), 4);
+        std::copy(o.certificate.begin(), o.certificate.end(), s.data.begin() + 56);
         m.data.resize(blob);
         m.data.insert(m.data.end(), s.data.begin(), s.data.end());
         ++commands;
@@ -256,6 +311,57 @@ inline Data make_zip(const std::vector<ZipItem>& items) {
     m.put(end, 0x06054b50, 4), m.put(end + 8, items.size(), 2), m.put(end + 10, items.size(), 2);
     m.put(end + 12, end - start, 4), m.put(end + 16, start, 4), m.put(end + 20, 0, 2);
     return m.data;
+}
+
+struct TarItem {
+    std::string name;
+    Data data;
+    char kind = '0';
+    std::string link = {};
+};
+
+inline void seal_tar(Data& d, size_t at) {
+    std::fill_n(d.begin() + static_cast<std::ptrdiff_t>(at) + 148, 8, uint8_t{' '});
+    uint32_t sum = 0;
+    for (size_t i = 0; i < 512; ++i) sum += d[at + i];
+    for (int i = 5; i >= 0; --i, sum /= 8) d[at + 148 + static_cast<size_t>(i)] = static_cast<uint8_t>('0' + sum % 8);
+    d[at + 154] = 0;
+}
+
+inline Data make_tar(const std::vector<TarItem>& items, bool end = true) {
+    Data out;
+    for (const TarItem& t : items) {
+        const size_t at = out.size();
+        out.resize(at + 512);
+        const auto text = [&](size_t to, const std::string& s) {
+            std::copy(s.begin(), s.end(), out.begin() + static_cast<std::ptrdiff_t>(at + to));
+        };
+        text(0, t.name.substr(0, 100)), text(157, t.link), text(257, "ustar"), text(263, "00");
+        size_t size = t.data.size();
+        for (size_t i = 11; i-- > 0; size /= 8) out[at + 124 + i] = static_cast<uint8_t>('0' + size % 8);
+        out[at + 156] = static_cast<uint8_t>(t.kind);
+        seal_tar(out, at);
+        out.insert(out.end(), t.data.begin(), t.data.end());
+        out.resize((out.size() + 511) / 512 * 512);
+    }
+    if (end) out.resize(out.size() + 1024);
+    return out;
+}
+
+// Stored without packing.
+inline Data make_gz(const Data& content) {
+    Data out{0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 3};
+    for (size_t at = 0;;) {
+        const size_t n = std::min<size_t>(content.size() - at, 65535);
+        const bool last = at + n == content.size();
+        for (const size_t v : {size_t{last}, n & 255, n >> 8, ~n & 255, ~n >> 8 & 255}) out.push_back(static_cast<uint8_t>(v));
+        out.insert(out.end(), content.begin() + static_cast<std::ptrdiff_t>(at), content.begin() + static_cast<std::ptrdiff_t>(at + n));
+        at += n;
+        if (last) break;
+    }
+    for (const uint32_t v : {rsb::crc32(content), static_cast<uint32_t>(content.size())})
+        for (unsigned i = 0; i < 4; ++i) out.push_back(static_cast<uint8_t>(v >> 8 * i));
+    return out;
 }
 
 // A release that lives in memory.

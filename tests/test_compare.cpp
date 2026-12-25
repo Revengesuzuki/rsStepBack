@@ -3,7 +3,7 @@
 #include <sstream>
 
 #include "check.hpp"
-#include "compare.hpp"
+#include "json.hpp"
 #include "samples.hpp"
 
 using namespace rsb;
@@ -115,6 +115,78 @@ static void glibc() {
     CHECK(find(r, Level::note, "library")->also.empty());
 }
 
+static void signers() {
+    using Pair = std::pair<std::string, std::string>;
+    const auto windows = [](const SignerOptions& s) { return read_signer(Bytes(make_cms(s)), false); };
+    const auto apple = [](const SignerOptions& s) { return read_signer(Bytes(make_cms(s)), true); };
+    CHECK((windows({"Demo Inc.", "Demo, Inc", ""}) == Pair{"demoinc", "Demo Inc."}));
+    CHECK((windows({"Key 2", "Demo Inc.", "Unit"}) == Pair{"demoinc", "Key 2 (Demo Inc.)"}));
+    CHECK(windows({"Open Source Developer, A", "Open Source Developer", ""}).first == "opensourcedevelopera");
+    CHECK((windows({"Only Name", "", "Unit"}) == Pair{"onlyname", "Only Name"}));
+    CHECK((windows({std::string("\0D\x01\x5f", 4), "", "", 0x1e}).second == "D\xc5\x9f"));
+    CHECK((windows({"Caf\xe9", "", "", 0x14}).second == "Caf\xc3\xa9"));
+    CHECK((windows({"Demo", "", "", 0x0c, false, 9}) == Pair{}));
+    CHECK((read_signer(Bytes(), false) == Pair{}));
+    CHECK((apple({"Developer ID Application: Demo (AB12)", "Demo", "AB12", 0x0c, true}) ==
+           Pair{"developeridapplicationab12", "Developer ID Application: Demo (AB12)"}));
+    CHECK(apple({"Developer ID Application: Demo (AB12)", "", "AB12"}).first ==
+          apple({"Developer ID Application: New Name (AB12)", "", "AB12"}).first);
+    CHECK(apple({"Developer ID Application: Demo (AB12)", "", "AB12"}).first !=
+          apple({"Apple Development: Demo (XY99)", "", "AB12"}).first);
+
+    const auto file = [](const std::string& name, uint32_t build, bool library = false) {
+        PeOptions o;
+        o.is_signed = true, o.library = library, o.version = {1, 0, build, 0};
+        if (!name.empty()) o.certificate = make_cms({name, "", ""});
+        return make_pe(o);
+    };
+    CHECK(run({{"a.exe", file("Demo, Inc.", 1)}}, {{"a.exe", file("DEMO INC", 2)}}).empty());
+    auto r = run({{"a.exe", file("Demo", 1)}, {"b.dll", file("Demo", 1, true)}}, {{"a.exe", file("Test", 2)}, {"b.dll", file("Test", 1, true)}});
+    CHECK(lost(r) == 1);
+    CHECK(find(r, Level::lost, "signer")->now == "Test");
+    CHECK(find(r, Level::note, "signer")->path == "b.dll");
+    Options o;
+    o.accepted = accept("signer Test");
+    CHECK(find(run({{"a.exe", file("Demo", 1)}}, {{"a.exe", file("Test", 2)}}, o), Level::accepted, "signer"));
+    o.accepted = accept("signer Other");
+    CHECK(find(run({{"a.exe", file("Demo", 1)}}, {{"a.exe", file("Test", 2)}}, o), Level::lost, "signer"));
+    r = run({{"a.exe", file("Demo", 1)}}, {{"a.exe", file("", 2)}});
+    CHECK(lost(r) == 0);
+    CHECK(find(r, Level::unknown, "signer")->before == "Demo");
+
+    const auto mac = [](const std::string& team, uint32_t cpu = 0x0100000c) {
+        MachOptions m;
+        m.cpu = cpu, m.certificate = make_cms({"Developer ID Application: X (" + team + ")", "X", team, 0x0c, true});
+        return make_macho(m);
+    };
+    CHECK(!find(run({{"a", mac("A1")}}, {{"a", mac("A1")}}), Level::lost, "signer"));
+    CHECK(find(run({{"a", mac("A1")}}, {{"a", mac("B2")}}), Level::lost, "signer"));
+    // One part signed by someone else is enough.
+    CHECK(find(run({{"a", make_fat({mac("A1"), mac("A1", 0x01000007)})}}, {{"a", make_fat({mac("A1"), mac("B2", 0x01000007)})}}),
+               Level::lost, "signer"));
+}
+
+static void json() {
+    Report r{"9.9", "old\\\x01\"", "b\xff\xc3\xa7\xed\xa0\x80", {{Level::lost, "gone", "a", "x", "y", {"b", "c"}, {}}}, {}};
+    CHECK(to_json(r) == R"({
+  "format": 1,
+  "rsstepback": "9.9",
+  "result": "lost",
+  "old": "old\\\u0001\"",
+  "new": "b\ufffdç\ufffd\ufffd\ufffd",
+  "count": {"lost": 1, "accepted": 0, "note": 0, "not checked": 0},
+  "findings": [
+    {"level": "lost", "check": "gone", "files": ["a", "b", "c"], "old": "x", "new": "y"}
+  ]
+}
+)");
+    r.findings.clear();
+    CHECK(to_json(r).find("\"result\": \"nothing lost\"") != std::string::npos);
+    r.error = "why";
+    CHECK(to_json(r).find("\"result\": \"not finished\",\n  \"error\": \"why\"") != std::string::npos);
+    CHECK(to_json(r).find("findings") == std::string::npos);
+}
+
 static void files() {
     PeOptions s;
     s.is_signed = true;
@@ -137,6 +209,37 @@ static void files() {
     r = run({{"a", make_macho()}}, {{"a", make_macho(newer)}});
     CHECK(lost(r) == 0);
     CHECK(find(r, Level::note, "macos"));
+
+    const auto net = [](uint16_t machine, uint32_t flags, bool library = true) {
+        PeOptions o;
+        o.wide = machine != 0x14c, o.machine = machine, o.net = flags, o.library = library;
+        return make_pe(o);
+    };
+    const Data any = net(0x14c, 1), only_x86 = net(0x14c, 3), x64 = net(0x8664, 1);
+    CHECK(read_binary(Bytes(any)).arch == std::set<std::string>{"any"});
+    CHECK(read_binary(Bytes(only_x86)).arch == std::set<std::string>{"x86"});
+    CHECK(run({{"a.dll", x64}}, {{"a.dll", any}}).empty());
+    CHECK(run({{"a.dll", any}}, {{"a.dll", x64}}).empty());
+    CHECK(lost(run({{"a.dll", only_x86}}, {{"a.dll", x64}})) == 1);
+    CHECK(find(run({{"a.exe", net(0x14c, 1, false)}}, {{"a.exe", net(0x8664, 1, false)}}), Level::lost, "arch")->before == "any");
+
+    // The signature was cut off, the program is still there.
+    Data stripped = is_signed;
+    stripped.resize(stripped.size() - 16);
+    r = run({{"a.dll", is_signed}}, {{"a.dll", stripped}});
+    CHECK(find(r, Level::lost, "signature")->now == "points outside the file");
+    CHECK(!find(r, Level::lost, "damaged"));
+
+    // A library that nothing loads any more was linked in or dropped on purpose.
+    const Data user = elf("GLIBC_2.17", true, "libc.so.6", {"libz.so.1"}), alone = elf("GLIBC_2.17");
+    const Data z = elf("GLIBC_2.17", false);
+    r = run({{"t", user}, {"libz.so.1", z}}, {{"t", alone}});
+    CHECK(lost(r) == 0);
+    CHECK(find(r, Level::note, "unused")->path == "libz.so.1");
+    r = run({{"t", user}, {"libz.so.1", z}}, {{"t", user}});
+    CHECK(find(r, Level::lost, "gone")->now == "not in the new release, but t loads it at start");
+    r = run({{"t", alone}, {"libz.so.1", z}}, {{"t", alone}});
+    CHECK(find(r, Level::lost, "gone")->now == "not in the new release");
 
     const Data lib = elf("GLIBC_2.17", false), text{'x'};
     r = run({{"t", elf("GLIBC_2.17")}, {"old/a.so", lib}, {"b.so", lib}, {"c.so.1.2", lib}, {"read.me", text}},
@@ -241,7 +344,9 @@ static void apple_version() {
     const auto app = [](const std::string& shown, const std::string& build) {
         const std::string text = "<plist><dict><key>CFBundleShortVersionString</key>\n\t<string>" + shown +
                                  "</string>\n<key>CFBundleVersion</key><string>" + build + "</string></dict></plist>";
-        return std::vector<ZipItem>{{"T.app/Contents/MacOS/T", make_macho()},
+        MachOptions plain;
+        plain.signature = 0;
+        return std::vector<ZipItem>{{"T.app/Contents/MacOS/T", make_macho(plain)},
                                     {"T.app/Contents/Info.plist", Data(text.begin(), text.end())}};
     };
     CHECK(run(app("1.4", "14"), app("1.5", "15")).empty());
@@ -268,6 +373,8 @@ static void lists() {
 int main() {
     windows();
     glibc();
+    signers();
+    json();
     files();
     folders();
     versions();
