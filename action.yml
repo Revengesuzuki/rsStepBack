@@ -1,0 +1,45 @@
+name: rsStepBack
+description: Fails when a new release lost something the last one had
+inputs:
+  new:
+    description: Folder or zip file you are about to publish
+    required: true
+  old:
+    description: Folder or zip file of the last release
+  old-asset:
+    description: Name of a zip file in the last GitHub release, * allowed. Used when old is empty
+  old-tag:
+    description: Release that old-asset is taken from. The newest full release when empty
+  main:
+    description: Windows program whose version number must rise
+  accept:
+    description: File with intended changes
+  windows-table:
+    description: File with the first Windows version of each function
+  token:
+    description: Token that can read the releases of this repository
+    default: ${{ github.token }}
+runs:
+  using: composite
+  steps:
+    - name: Build rsStepBack
+      shell: bash
+      run: |
+        work="$RUNNER_TEMP/rsstepback"
+        cmake -S "$GITHUB_ACTION_PATH" -B "$work/build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF > "$work.log" &&
+        cmake --build "$work/build" --config Release >> "$work.log" &&
+        cmake --install "$work/build" --config Release --prefix "$work" >> "$work.log" ||
+        { cat "$work.log"; exit 2; }
+    - name: Compare with the last release
+      shell: bash
+      env:
+        OLD: ${{ inputs.old }}
+        NEW: ${{ inputs.new }}
+        OLD_ASSET: ${{ inputs.old-asset }}
+        OLD_TAG: ${{ inputs.old-tag }}
+        MAIN: ${{ inputs.main }}
+        ACCEPT: ${{ inputs.accept }}
+        WINDOWS_TABLE: ${{ inputs.windows-table }}
+        GH_TOKEN: ${{ inputs.token }}
+        GH_REPO: ${{ github.repository }}
+      run: bash "$GITHUB_ACTION_PATH/action/compare.sh"
