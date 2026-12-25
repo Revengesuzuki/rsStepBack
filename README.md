@@ -73,6 +73,7 @@ These end with exit code 1:
 | `arch` | a processor type is no longer included |
 | `signature` | a signed file is unsigned, or lost its certificate |
 | `signer` | a program is signed by someone else |
+| `system` | no program or library for Windows, Linux or macOS is left |
 | `gone` | a program or library is missing |
 | `damaged` | a file that could be read no longer can |
 | `version` | the version number of the main program did not rise |
@@ -85,17 +86,24 @@ A missing library is only a note when a file of the old release loaded it at
 start and no file of the new one does. That is what linking it statically or
 dropping it on purpose looks like. If something still loads it, the finding
 says which file. The system may have its own copy, and rsStepBack cannot know that.
+For .NET files the list of assemblies and native libraries they refer to counts
+in the same way.
+
+An Intel program for macOS that loses a signature without a certificate is also
+a note, because only Apple's own processors insist on one.
 
 Exit code 0 means nothing was lost in the checks that ran. Code 2 means the
 comparison did not finish. Anything that could not be checked is listed as `NOT CHECKED`.
 
 ## The version check
 
-It catches a release that was renamed but contains the old build. Use
-`--main tool` when the release has several programs.
+It catches a release that was renamed but contains the old build. When the
+release has several programs, the one called like the release is checked, such as
+`tool.exe` in `tool-1.5-windows.zip`. Use `--main tool` to name another one.
 
 A Windows program has a version field and a macOS application has an
-`Info.plist` in XML form; there the number must rise. Other programs are
+`Info.plist` in XML form; there the number must rise. A field that stays the same
+and never matched the number of the release is ignored. Other programs are
 searched for the number as text. The numbers to look for come from the names, such as
 `tool-1.4.0.zip`, or from `--old-version` and `--new-version`. If the old
 number is still in its old place and the new one is nowhere, that is a loss.
@@ -125,9 +133,11 @@ Write them in a file and pass it with `--accept`:
     windows 10.0
     gone old-plugin.dll
     signer New Company Ltd
+    system Linux
 
 `windows 10.0` accepts a rise up to 10.0 and no further. A line that matches
-nothing is reported, so the file does not fill up with old entries.
+nothing is reported, so the file does not fill up with old entries. `gone ucrt`
+stands for all files of the Windows C runtime.
 
 ## Windows versions
 
@@ -160,6 +170,17 @@ No table is included at the moment.
 `result` is `lost`, `nothing lost` or `not finished`. The last one comes with an
 `error` and has no `count` and no `findings`. `level` is one of the four names
 in `count`. `format` goes up when a field changes its meaning or disappears.
+
+## How often it is wrong
+
+We ran it on 752 steps between real releases that we had not used while writing
+the rules. 35 of them failed. We repeated the 105 results behind those with other
+tools. One was wrong: a tar.gz file stored its programs with holes, which
+rsStepBack could not read then and can now. We do not know which of the other
+losses the projects wanted.
+
+The rules described here are newer than 0.2.0. That version reports more missing
+libraries and does not guess the main program.
 
 ## Limits
 

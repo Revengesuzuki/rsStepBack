@@ -145,7 +145,7 @@ be wrong about the files, the check responsible moves to "shown without failing"
 25 December 2026, for 0.2:
 
 - A tar.gz file is unpacked in memory, up to 2 GB, because it has no list of its
-  files. Sparse files are listed as "not checked".
+  files.
 - A tar archive without its closing zeros is accepted. The gzip checksum already
   shows that nothing was cut off.
 - A changed signer fails the run for programs and is a note for libraries. The
@@ -161,3 +161,44 @@ be wrong about the files, the check responsible moves to "shown without failing"
   header, and the first field test reported two of them wrongly.
 - The JSON file is also written when the comparison did not finish. Otherwise the
   file of an earlier run could pass for the new result.
+
+25 December 2026, after the field test (see below):
+
+- When the release has several programs, the one called like the release is the
+  main program.
+- A version field that stays the same and never matched the release is ignored.
+  One project had 0.1.0.0 in every release.
+- .NET files name the assemblies and native libraries they use. These lists
+  count like the import table when a missing library is judged.
+- All files for one system gone is one finding, `system`. The C runtime files of
+  Windows are one finding, `gone ucrt`.
+- A universal macOS program with an ad hoc signature in its arm64 part counts as
+  ad hoc signed. Linkers sign only that part.
+- An encrypted file or an unknown packing method is "not checked" and no loss.
+- Files with holes in a tar archive are read. One project packed its programs
+  that way.
+
+## Field test, 25 December 2026
+
+Projects of the prototype were left out. All releases came from GitHub.
+
+| | First round | Second round |
+| --- | ---: | ---: |
+| Steps between releases | 574 | 752 |
+| Steps that failed | 37 | 35 |
+| Failing results | 76 | 105 |
+| Results that were wrong about the files | 3 | 1 |
+
+The first round ran with 0.2.0, for which 153 of its steps had already been
+used, and led to the decisions above. The second round
+used the rules made after it, with 26 new projects and older releases of the
+others. Every failing result was repeated with pefile, osslsigncode, readelf,
+llvm-objdump or the list of files in the archive. Both rounds stay below the stop rule of 1 in 20.
+
+The three wrong results of the first round were a version such as 11.3b read as
+none and two universal macOS programs called unsigned. The one of the second
+round was the sparse file.
+
+Not measured: losses that rsStepBack did not see, and whether a loss was
+intended. In the second round 154 steps had no version check, mostly because the
+release had several programs, and 102 listed Windows functions as not checked.
