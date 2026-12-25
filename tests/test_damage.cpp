@@ -86,6 +86,10 @@ int main() {
     old.wide = false, old.big = true, old.versions.push_back({"GLIBC_2.30", true, "x"});
     programs.push_back(make_elf(old));
 
+    PeOptions net;
+    net.net = 1, net.references = {"native.dll", "Demo.Core"};
+    programs.push_back(make_pe(net));
+
     for (const Data& d : programs) damage(d, program, random, 20000);
     const auto zip = [](const Data& d) { archive([&] { return open_zip(d); }); };
     damage(make_zip({{"a/tool.exe", make_pe()}, {"a/link", {'t'}, 0120777}, {"a/text", {'h', 'i'}}}), zip, random, 20000);
@@ -93,7 +97,7 @@ int main() {
     // Once around the gzip data, once inside it, where the checksum cannot help.
     const std::string path = "22 path=a/long-name.so\n";
     const Data tar = make_tar({{"a/tool", make_elf()}, {"pax", {path.begin(), path.end()}, 'x'}, {"short", {'x'}},
-                               {"a/hard", {}, '1', "a/tool"}, {"a/soft", {}, '2', "tool"}, {"a/text", {'h', 'i'}}});
+                               {"a/hard", {}, '1', "a/tool"}, {"a/soft", {}, '2', "tool"}, {"a/text", {'h', 'i'}, 'S'}});
     const auto gz = [](const Data& d) { archive([&] { return open_tar_gz(d); }); };
     damage(make_gz(tar), gz, random, 2000, 11);
     damage(tar, [&](const Data& d) { gz(make_gz(d)); }, random, 2000, 11);

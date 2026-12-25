@@ -202,6 +202,13 @@ static void files() {
     CHECK(find(r, Level::lost, "signature")->now == "ad hoc, no certificate");
     MachOptions intel;
     intel.cpu = 0x01000007;
+    // Apple silicon starts nothing without a signature, Intel does.
+    MachOptions bare = adhoc;
+    bare.signature = 0;
+    CHECK(find(run({{"a", make_macho(adhoc)}}, {{"a", make_macho(bare)}}), Level::lost, "signature"));
+    MachOptions intel_adhoc = adhoc, intel_bare = bare;
+    intel_adhoc.cpu = intel_bare.cpu = intel.cpu;
+    CHECK(find(run({{"a", make_macho(intel_adhoc)}}, {{"a", make_macho(intel_bare)}}), Level::note, "signature"));
     r = run({{"a", make_fat({make_macho(), make_macho(intel)})}}, {{"a", make_macho()}});
     CHECK(find(r, Level::lost, "arch")->before == "x86_64");
     MachOptions newer;
@@ -241,6 +248,59 @@ static void files() {
     r = run({{"t", alone}, {"libz.so.1", z}}, {{"t", alone}});
     CHECK(find(r, Level::lost, "gone")->now == "not in the new release");
 
+    // The same for .NET, which names assemblies and native libraries elsewhere.
+    CHECK(plain_library("Demo.Core.dll") == "demo.core");
+    CHECK(plain_library("a/libDemo.so.1") == "demo");
+    CHECK(plain_library("Demo.Social") == "demo.social");
+    const auto code = [](std::vector<std::string> references) {
+        PeOptions o;
+        o.net = 1, o.library = true, o.imports = {}, o.references = std::move(references);
+        return make_pe(o);
+    };
+    CHECK((read_binary(Bytes(code({"native.dll", "Demo.Core"}))).references == std::set<std::string>{"native", "demo.core"}));
+    const Data plugin = code({}), native = net(0x8664, 0);
+    const std::vector<ZipItem> with{{"a.dll", code({"native.dll", "Demo.Core"})}, {"Demo.Core.dll", plugin}, {"native.dll", native}};
+    r = run(with, {{"a.dll", code({})}});
+    CHECK(lost(r) == 0);
+    CHECK(find(r, Level::note, "unused")->also == std::vector<std::string>{"native.dll"});
+    r = run(with, {{"a.dll", code({"Demo.Core"})}, {"native.dll", native}});
+    CHECK(find(r, Level::lost, "gone")->now == "not in the new release, but a.dll refers to it");
+    // Unreadable tables could mention anything.
+    Data hidden = code({});
+    const uint8_t magic[]{0x42, 0x53, 0x4a, 0x42};
+    *std::search(hidden.begin(), hidden.end(), std::begin(magic), std::end(magic)) = 0;
+    CHECK(!read_binary(Bytes(hidden)).references_known);
+    CHECK(lost(run(with, {{"a.dll", hidden}})) == 2);
+
+    // The other system's file with the same name does not count as missing.
+    r = run({{"a.dll", code({"native"})}, {"libnative.so", z}, {"native.dll", native}, {"b.so", z}}, {{"a.dll", code({"native"})}, {"native.dll", native}, {"b.so", z}});
+    CHECK(find(r, Level::lost, "gone")->now == "not in the new release");
+    r = run({{"t", user}, {"libz.so.1", z}, {"libq.so.1", z}}, {{"t", alone}, {"libz.so.2", z}, {"libq.so.2", z}});
+    CHECK(lost(r) == 0);
+    CHECK(find(r, Level::note, "files")->path == "libz.so.1");
+    // Everything for one system gone is one finding.
+    r = run({{"a.dll", native}, {"b.so", z}, {"c.so", z}}, {{"a.dll", native}});
+    CHECK(lost(r) == 1);
+    CHECK(find(r, Level::lost, "system")->before == "2 for Linux");
+    CHECK(find(r, Level::lost, "system")->also == std::vector<std::string>{"c.so"});
+    Options linux_dropped;
+    linux_dropped.accepted = accept("system Linux");
+    CHECK(lost(run({{"a.dll", native}, {"b.so", z}}, {{"a.dll", native}}, linux_dropped)) == 0);
+
+    // Twenty files of the C runtime are one finding with one name.
+    PeOptions crt;
+    crt.imports = {{"api-ms-win-crt-a.dll", {"f"}}, {"ucrtbase.dll", {"g"}}};
+    const std::vector<ZipItem> own{{"a.exe", make_pe(crt)}, {"api-ms-win-crt-a.dll", native}, {"api-ms-win-crt-b.dll", native}, {"ucrtbase.dll", native}};
+    crt.version = {1, 2, 3, 5};
+    r = run(own, {{"a.exe", make_pe(crt)}});
+    CHECK(lost(r) == 1);
+    CHECK(find(r, Level::lost, "gone")->also.size() == 2);
+    Options o;
+    o.accepted = accept("gone ucrt");
+    CHECK(lost(run(own, {{"a.exe", make_pe(crt)}}, o)) == 0);
+    crt.imports = {};
+    CHECK(lost(run(own, {{"a.exe", make_pe(crt)}})) == 0);
+
     const Data lib = elf("GLIBC_2.17", false), text{'x'};
     r = run({{"t", elf("GLIBC_2.17")}, {"old/a.so", lib}, {"b.so", lib}, {"c.so.1.2", lib}, {"read.me", text}},
             {{"t", elf("GLIBC_2.17")}, {"new/a.so", lib}, {"c.so.1.3", lib}});
@@ -254,6 +314,12 @@ static void files() {
     CHECK(find(run({{"a.exe", exe(1)}}, {{"a.exe", cut}}), Level::lost, "damaged"));
     CHECK(find(run({{"a.exe", exe(1)}}, {{"a.exe", {}}}), Level::lost, "damaged"));
     CHECK(find(run({{"a.exe", cut}}, {{"a.exe", exe(1)}}), Level::unknown, "file"));
+    // Packed in a way this program cannot read says nothing about the file.
+    Maker packed;
+    packed.data = make_zip({{"a.exe", exe(2)}});
+    packed.put(packed.data.size() - 22 - 51 + 10, 14, 2);
+    Options none;
+    CHECK(find(compare(*release({{"a.exe", exe(1)}}), *open_zip(packed.data), none), Level::unknown, "file"));
 }
 
 // The path shown for one program under several ways of packing it.
@@ -292,8 +358,23 @@ static void versions() {
     CHECK(run(a, b, o).empty());
     o.main = "helper.exe";
     CHECK(find(run(a, b, o), Level::lost, "version"));
+    o.main = {}, o.name = "a-1.0.2-windows.zip";
+    CHECK(run(a, b, o).empty());
+    o.name = "helper.zip";
+    CHECK(find(run(a, b, o), Level::lost, "version"));
+    o.name = "ab-1.0.zip";
+    CHECK(find(run(a, b, o), Level::unknown, "version"));
     o.main = "typo.exe";
     CHECK(find(run(a, b, o), Level::unknown, "version"));
+
+    // A field that never follows the release says nothing. One that did does.
+    Options n;
+    n.old_version = "2.0.0", n.new_version = "2.1.0";
+    CHECK(find(run({{"a.exe", exe(1)}}, {{"a.exe", exe(1)}}, n), Level::unknown, "version"));
+    n.old_version = "1.0.1", n.new_version = "1.0.2";
+    CHECK(find(run({{"a.exe", exe(1)}}, {{"a.exe", exe(1)}}, n), Level::lost, "version"));
+    n.old_version = "1.0";
+    CHECK(find(run({{"a.exe", exe(1)}}, {{"a.exe", exe(1)}}, n), Level::lost, "version"));
 
     PeOptions blank;
     blank.version = {0, 0, 0, 0};
@@ -357,6 +438,9 @@ static void apple_version() {
     CHECK(!plist_version("<key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>"));
     CHECK(!plist_version("<key>CFBundleShortVersionString</key><string>1.2"));
     CHECK(!plist_version("bplist00"));
+    CHECK(run(app("11.2", ""), app("11.3b", "")).empty());
+    CHECK(find(run(app("1.4", "14"), app("$(VERSION)", "15")), Level::unknown, "version"));
+    CHECK(find(run(app("11.2", ""), app("11.2", "")), Level::lost, "version")->now == "Info.plist 11.2");
 }
 
 static void lists() {

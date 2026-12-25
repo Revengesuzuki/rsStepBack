@@ -116,19 +116,69 @@ static void contents() {
     DAMAGED("ends too early", open_tar_gz(make_gz(tar)));
 
     // What cannot be read is named instead of guessed.
-    auto r = open({{"b", {}, '1', "a"}, pax("GNU.sparse.major", "1"), {"c", bytes("map")}, {"d", bytes("map"), 'S'}, {"e", bytes("x")}});
-    CHECK(r->entries().size() == 4);
+    const auto r = open({{"b", {}, '1', "a"}, {"e", bytes("x")}});
+    CHECK(r->entries().size() == 2);
     DAMAGED("not in the archive", r->read(0));
-    DAMAGED("sparse", r->read(1));
-    DAMAGED("sparse", r->read(2));
-    CHECK(r->read(3) == bytes("x"));
+    CHECK(r->read(1) == bytes("x"));
     DAMAGED("extended tar header", open({{"pax", bytes("9 path=a"), 'x'}, {"a", {}}}));
     DAMAGED("extended tar header", open({{"pax", bytes("999999999999999999999999 path=a\n"), 'x'}, {"a", {}}}));
     DAMAGED("extended tar header", open({{"pax", bytes("0 path=a\n"), 'x'}, {"a", {}}}));
     DAMAGED("one part of a larger", open({{"a", bytes("x"), 'M'}}));
 }
 
+// Files with holes, in the four ways GNU tar has written them.
+static void holes() {
+    Data whole(30);
+    std::ranges::copy(bytes("abcde"), whole.begin() + 10);
+    std::ranges::copy(bytes("fg"), whole.begin() + 20);
+    const auto together = [](std::vector<TarItem> lines, TarItem file) {  // one pax header with every line
+        TarItem all{"pax", {}, 'x'};
+        for (const TarItem& l : lines) all.data.insert(all.data.end(), l.data.begin(), l.data.end());
+        return std::vector<TarItem>{all, std::move(file), {"next", bytes("n")}};
+    };
+    const auto check = [&](const std::unique_ptr<Release>& r, const std::string& name) {
+        CHECK(r->entries().size() == 2);
+        CHECK(r->entries()[0].path == name);
+        CHECK(r->entries()[0].size == 30);
+        CHECK(r->read(0) == whole);
+        CHECK(r->read(0, 12) == Data(whole.begin(), whole.begin() + 12));
+        CHECK(r->read(1) == bytes("n"));
+    };
+    check(open(together({pax("GNU.sparse.size", "30"), pax("GNU.sparse.numblocks", "2"), pax("GNU.sparse.offset", "10"),
+                         pax("GNU.sparse.numbytes", "5"), pax("GNU.sparse.offset", "20"), pax("GNU.sparse.numbytes", "2")},
+                        {"a", bytes("abcdefg")})), "a");
+    check(open(together({pax("GNU.sparse.size", "30"), pax("GNU.sparse.name", "real"), pax("GNU.sparse.map", "10,5,20,2")},
+                        {"GNUSparseFile.0/real", bytes("abcdefg")})), "real");
+    Data listed = bytes("2\n10\n5\n20\n2\n");
+    listed.resize(512);
+    std::ranges::copy(bytes("abcdefg"), std::back_inserter(listed));
+    const std::vector<TarItem> newest{pax("GNU.sparse.major", "1"), pax("GNU.sparse.name", "real"), pax("GNU.sparse.realsize", "30")};
+    check(open(together(newest, {"GNUSparseFile.0/real", listed})), "real");
+    listed[0] = '9';
+    DAMAGED("tar archive", open(together(newest, {"GNUSparseFile.0/real", listed})));
+
+    // In the header, with one piece there and one in a block behind it.
+    Data tar = make_tar({{"a", bytes("abcdefg"), 'S'}, {"next", bytes("n")}});
+    const auto octal = [&](size_t at, size_t value) {
+        for (size_t i = 11; i-- > 0; value /= 8) tar[at + i] = static_cast<uint8_t>('0' + value % 8);
+    };
+    tar.insert(tar.begin() + 512, 512, uint8_t{0});
+    octal(386, 10), octal(398, 5), octal(483, 30), octal(512, 20), octal(524, 2);
+    tar[482] = 1;
+    seal_tar(tar, 0);
+    check(open_tar_gz(make_gz(tar)), "a");
+    octal(398, 6);
+    seal_tar(tar, 0);
+    DAMAGED("list of holes", open_tar_gz(make_gz(tar)));
+
+    CHECK(open(together({pax("GNU.sparse.size", "30")}, {"a", {}}))->read(0) == Data(30));
+    const auto huge = open(together({pax("GNU.sparse.size", "9999999999999")}, {"a", {}}));
+    DAMAGED("more than 2048 MB", huge->read(0));
+    CHECK(huge->read(1) == bytes("n"));
+}
+
 int main() {
+    holes();
     gzip();
     names();
     contents();

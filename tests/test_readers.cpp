@@ -75,6 +75,15 @@ static void macho() {
     CHECK((both.arch == std::set<std::string>{"arm64", "x86_64"}));
     CHECK((both.needs.at("macOS x86_64").version == Version{10, 15}));
     CHECK(both.signature == Signature::ad_hoc);
+
+    // Linkers sign the arm64 part on their own and leave the Intel part alone.
+    MachOptions linked, bare;
+    linked.signature = 1, bare.signature = 0;
+    intel.signature = 0;
+    CHECK(read(make_fat({make_macho(intel), make_macho(linked)})).signature == Signature::ad_hoc);
+    CHECK(read(make_fat({make_macho(intel), make_macho()})).signature == Signature::absent);
+    intel.signature = 1;
+    CHECK(read(make_fat({make_macho(intel), make_macho(bare)})).signature == Signature::absent);
 }
 
 static void others() {
