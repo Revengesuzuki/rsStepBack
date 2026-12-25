@@ -18,6 +18,8 @@ inputs:
     description: Version of the new release. Taken from the tag of this run or the file name when empty
   accept:
     description: File with intended changes
+  changes:
+    description: File with release notes or commit subjects. A loss they mention is shown with that line
   windows-table:
     description: File with the first Windows version of each function
   token:
@@ -50,6 +52,7 @@ runs:
         OLD_VERSION: ${{ inputs.old-version }}
         NEW_VERSION: ${{ inputs.new-version }}
         ACCEPT: ${{ inputs.accept }}
+        CHANGES: ${{ inputs.changes }}
         WINDOWS_TABLE: ${{ inputs.windows-table }}
         GH_TOKEN: ${{ inputs.token }}
         GH_REPO: ${{ github.repository }}
