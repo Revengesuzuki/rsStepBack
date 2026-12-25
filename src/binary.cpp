@@ -53,8 +53,12 @@ Binary read_binary(Bytes file) {
     if ((magic & 0xffff) == 0x5a4d) {
         if (file.size() < 0x40) return out;
         const uint32_t header = file.u32(0x3c);
-        // Old DOS programs also start with MZ and keep other data at 0x3c.
-        if (!file.has(header, 4)) throw Damaged("MZ file without a readable PE header");
+        // DOS programs also start with MZ and may keep other data at 0x3c. Their
+        // relocations then start before 0x40.
+        if (!file.has(header, 4)) {
+            if (file.u16(0x18) < 0x40) return out;
+            throw Damaged("MZ file without a readable PE header");
+        }
         if (file.u32(header) == 0x4550) read_pe(file, header, out);
     } else if (magic == 0x464c457f) {
         read_elf(file, out);

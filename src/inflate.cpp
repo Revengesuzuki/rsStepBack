@@ -25,7 +25,7 @@ public:
         hold_ >>= count;
         held_ -= count;
         // Whole bytes still held were not really read yet.
-        if (next_ - held_ / 8 > data_.size()) throw Damaged("packed data ends too early");
+        if (used() > data_.size()) throw Damaged("packed data ends too early");
     }
     uint32_t take(unsigned count) {
         const uint32_t v = peek(count);
@@ -33,6 +33,8 @@ public:
         return v;
     }
     void align() { drop(held_ % 8); }
+    uint64_t size() const { return data_.size(); }
+    uint64_t used() const { return next_ - held_ / 8; }
 
 private:
     std::span<const uint8_t> data_;
@@ -118,9 +120,13 @@ std::pair<Code, Code> sent_codes(Bits& in) {
 
 }  // namespace
 
-std::vector<uint8_t> inflate(Bytes packed, uint64_t limit) {
-    Bits in(packed);
+namespace {
+
+std::vector<uint8_t> unpack(Bits& in, uint64_t limit) {
     std::vector<uint8_t> out;
+    // Programs rarely shrink to less than a quarter. Growing step by step
+    // would need the memory twice.
+    out.reserve(static_cast<size_t>(std::min(limit, 4 * in.size())));
     for (bool last = false; !last;) {
         last = in.take(1);
         const unsigned kind = in.take(2);
@@ -153,6 +159,15 @@ std::vector<uint8_t> inflate(Bytes packed, uint64_t limit) {
             for (unsigned i = 0; i < length && out.size() < limit; ++i) out.push_back(out[out.size() - back]);
         }
     }
+    return out;
+}
+
+}  // namespace
+
+std::vector<uint8_t> inflate(Bytes packed, uint64_t limit, uint64_t* used) {
+    Bits in(packed);
+    auto out = unpack(in, limit);
+    if (used) *used = in.used();
     return out;
 }
 

@@ -18,16 +18,22 @@ std::string arch_name(uint32_t cpu) {
     }
 }
 
-Signature signature_kind(Bytes blob) {
+Signature signature_kind(Bytes blob, Binary& out) {
     // Signatures are big endian on every processor.
     if (blob.u32(0, true) != 0xfade0cc0) throw Damaged("unknown Mach-O signature");
     const uint32_t count = blob.u32(8, true);
+    std::optional<uint32_t> flags;
+    Bytes cms;
     for (uint32_t i = 0; i < count; ++i) {
-        if (blob.u32(12 + 8ull * i, true) != 0) continue;
-        const uint64_t directory = blob.u32(16 + 8ull * i, true);
-        return blob.u32(directory + 12, true) & 2 ? Signature::ad_hoc : Signature::present;
+        const uint32_t kind = blob.u32(12 + 8ull * i, true), at = blob.u32(16 + 8ull * i, true);
+        if (kind == 0 && !flags) flags = blob.u32(at + 12ull, true);
+        if (kind == 0x10000 && blob.u32(at, true) == 0xfade0b01)
+            if (const uint32_t size = blob.u32(at + 4ull, true); size > 8) cms = blob.part(at + 8ull, size - 8);
     }
-    throw Damaged("Mach-O signature without a code directory");
+    if (!flags) throw Damaged("Mach-O signature without a code directory");
+    if (*flags & 2) return Signature::ad_hoc;
+    out.signers.insert(read_signer(cms, true));
+    return Signature::present;
 }
 
 // False when the slice is something else, such as a static library.
@@ -56,7 +62,7 @@ bool read_slice(Bytes f, Binary& out, Signature& signature) {
             out.needs["macOS " + arch] = {{*minimum >> 16, (*minimum >> 8) & 255}, "declared in the " + arch + " part", {}};
         if (command == 0x0c || command == 0x8000001f || command == 0x80000023)
             out.libraries.insert(c.text(c.u32(8, big)));
-        if (command == 0x1d) signature = signature_kind(f.part(c.u32(8, big), c.u32(12, big)));
+        if (command == 0x1d) signature = signature_kind(f.part(c.u32(8, big), c.u32(12, big)), out);
         at += size;
     }
     return true;

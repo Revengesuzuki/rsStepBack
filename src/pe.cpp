@@ -46,7 +46,7 @@ public:
     void header(Binary& out) const {
         const uint16_t machine = file_.u16(header_ + 4ull);
         switch (machine) {
-            case 0x014c: out.arch.insert("x86"); break;
+            case 0x014c: out.arch.insert(portable() ? "any" : "x86"); break;
             case 0x8664: out.arch.insert("x64"); break;
             case 0xaa64: out.arch.insert("arm64"); break;
             case 0x01c4: out.arch.insert("arm"); break;
@@ -62,8 +62,14 @@ public:
         // The only directory that holds a file offset instead of an address.
         const auto [at, size] = directory(4);
         if (!at || !size) return;
-        if (size < 8 || !file_.has(at, size)) throw Damaged("signature outside the file");
+        if (size < 8 || !file_.has(at, size)) {
+            out.signature = Signature::broken;
+            return;
+        }
         out.signature = Signature::present;
+        const uint32_t length = file_.u32(at);
+        const bool whole = length >= 8 && length <= size;
+        out.signers.insert(read_signer(whole ? file_.part(at + 8ull, length - 8) : Bytes(), false));
     }
 
     void imports(Binary& out) const {
@@ -113,6 +119,14 @@ public:
     }
 
 private:
+    // .NET files that run on every processor say x86 in the PE header.
+    bool portable() const {
+        const auto [start, size] = directory(14);
+        if (!start) return false;
+        const uint32_t flags = file_.u32(place(start) + 16);
+        return (flags & 3) == 1;  // only .NET code, 32 bits not required
+    }
+
     // Entry with this number, or the first entry. 0 when there is none.
     uint32_t child(uint64_t base, uint32_t node, std::optional<uint32_t> number) const {
         const uint64_t at = base + node;

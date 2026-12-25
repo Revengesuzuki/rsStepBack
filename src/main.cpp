@@ -12,21 +12,22 @@
 #include <shellapi.h>
 #endif
 
-#include "compare.hpp"
+#include "json.hpp"
 
 namespace {
 
 const char usage[] =
     "rsstepback <old> <new> [options]\n"
     "\n"
-    "Compares two releases, each a folder or a zip file, and reports what the\n"
-    "new one lost.\n"
+    "Compares two releases, each a folder, a zip file or a tar.gz file,\n"
+    "and reports what the new one lost.\n"
     "\n"
     "  --main <file>           program whose version number must rise\n"
     "  --old-version <number>  version of the old release, read from its name when left out\n"
     "  --new-version <number>  version of the new release, likewise\n"
     "  --accept <file>         changes that are intended, one per line\n"
     "  --windows-table <file>  functions and the first Windows version with them\n"
+    "  --json <file>           also write the result to this file as JSON\n"
     "  --version               print the version of rsStepBack\n"
     "\n"
     "Exit code: 0 nothing lost, 1 something lost, 2 the comparison did not finish.\n";
@@ -85,7 +86,14 @@ std::string version_of(const std::string& path, const rsb::Release& release) {
     return rsb::version_in(top);
 }
 
-int run(const std::vector<std::string>& args) {
+void write_json(const std::string& path, const rsb::Report& report) {
+    if (path.empty()) return;
+    std::ofstream out(as_path(path), std::ios::binary);
+    out << rsb::to_json(report);
+    if (!out.flush()) throw std::runtime_error(path + ": cannot be written");
+}
+
+int run(const std::vector<std::string>& args, std::string& json, rsb::Report& report) {
     std::vector<std::string> paths;
     rsb::Options options;
     for (size_t i = 0; i < args.size(); ++i) {
@@ -106,6 +114,8 @@ int run(const std::vector<std::string>& args) {
         const std::string& value = args[++i];
         if (arg == "--main") {
             options.main = value;
+        } else if (arg == "--json") {
+            json = value;
         } else if (arg == "--old-version" || arg == "--new-version") {
             // Tags are often written v1.2.3.
             const std::string number = value.starts_with('v') ? value.substr(1) : value;
@@ -130,6 +140,7 @@ int run(const std::vector<std::string>& args) {
         std::cerr << usage;
         return 2;
     }
+    report.before = paths[0], report.now = paths[1];
 
     std::unique_ptr<rsb::Release> releases[2];
     for (size_t i = 0; i < 2; ++i) {
@@ -148,7 +159,9 @@ int run(const std::vector<std::string>& args) {
     }
 
     size_t count[4]{};
-    for (const rsb::Finding& f : rsb::compare(*releases[0], *releases[1], options)) {
+    report.findings = rsb::compare(*releases[0], *releases[1], options);
+    write_json(json, report);
+    for (const rsb::Finding& f : report.findings) {
         print(f);
         ++count[static_cast<int>(f.level)];
     }
@@ -163,10 +176,20 @@ int run(const std::vector<std::string>& args) {
 }  // namespace
 
 int main(int argc, char** argv) {
+    std::string json;
+    rsb::Report report;
+    report.version = RSB_VERSION;
     try {
-        return run(arguments(argc, argv));
+        return run(arguments(argc, argv), json, report);
     } catch (const std::exception& e) {
         std::cerr << "rsstepback: " << clean(e.what()) << '\n';
+        // Otherwise the file of an earlier run could pass for this one.
+        report.error = e.what();
+        try {
+            write_json(json, report);
+        } catch (const std::exception& again) {
+            std::cerr << "rsstepback: " << clean(again.what()) << '\n';
+        }
         return 2;
     }
 }

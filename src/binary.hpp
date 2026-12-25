@@ -29,18 +29,22 @@ struct Import {
 };
 
 enum class Format { none, pe, elf, macho };
-enum class Signature { absent, ad_hoc, present };
+// `broken` is a signature that points outside the file. Systems treat it as none.
+enum class Signature { absent, broken, ad_hoc, present };
 
 struct Binary {
     Format format = Format::none;
     bool program = false;  // can be started, as opposed to a library
-    std::set<std::string> arch;
+    std::set<std::string> arch;  // "any" for .NET code without a fixed processor
     std::set<std::string> libraries;  // loaded at start
     std::vector<Import> imports;      // PE only, resolved at start
     std::map<std::string, Need> needs;  // "GLIBC", "GLIBCXX", "CXXABI", "macOS x86_64"...
     std::optional<Version> subsystem;
     std::optional<Version> file_version;
     Signature signature = Signature::absent;
+    // Who signed it: a plain form to compare and the name to show. An empty
+    // plain form stands for a signature whose certificate could not be read.
+    std::map<std::string, std::string> signers;
 };
 
 // True when the first four bytes could start a program or library.
@@ -49,6 +53,9 @@ bool looks_like_binary(Bytes start);
 // Format::none for anything that is not a program or library, Damaged when it
 // is one but cannot be read to the end.
 Binary read_binary(Bytes file);
+
+// Both are empty when the certificate cannot be found.
+std::pair<std::string, std::string> read_signer(Bytes cms, bool apple);
 
 void read_pe(Bytes file, uint32_t header, Binary& out);
 void read_elf(Bytes file, Binary& out);

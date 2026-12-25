@@ -227,17 +227,44 @@ private:
         if (a.binary.format != b.binary.format)
             return lost("damaged", path, path, "program or library", "not one of the same kind");
         for (const std::string& arch : a.binary.arch)
-            if (!b.binary.arch.contains(arch)) {
+            if (!b.binary.arch.contains(arch) && !b.binary.arch.contains("any") && (arch != "any" || b.binary.program)) {
                 std::string now;
                 for (const std::string& n : b.binary.arch) now += (now.empty() ? "" : ", ") + n;
                 lost("arch", path, arch, arch, now);
             }
         if (b.binary.signature < a.binary.signature) {
             const auto name = [](Signature s) {
-                return s == Signature::absent ? "none" : s == Signature::ad_hoc ? "ad hoc, no certificate" : "signed";
+                return s == Signature::absent   ? "none"
+                       : s == Signature::broken ? "points outside the file"
+                       : s == Signature::ad_hoc ? "ad hoc, no certificate"
+                                                : "signed";
             };
             lost("signature", path, path, name(a.binary.signature), name(b.binary.signature));
+        } else if (b.binary.signature == Signature::present && a.binary.signature == Signature::present) {
+            signer(path, a.binary, b.binary);
         }
+    }
+
+    // Shipped libraries often come signed by someone else, so there it is a note.
+    void signer(const std::string& path, const Binary& a, const Binary& b) {
+        const auto names = [](const Binary& binary) {
+            std::string out;
+            for (const auto& [id, name] : binary.signers) out += (out.empty() ? "" : ", ") + name;
+            return out;
+        };
+        if (a.signers.contains("") || b.signers.contains("")) {
+            const char* const why = "signed, but the certificate could not be read";
+            add(Level::unknown, "signer", path, a.signers.contains("") ? why : names(a), b.signers.contains("") ? why : names(b));
+            return;
+        }
+        if (std::ranges::equal(a.signers, b.signers, {}, &std::pair<const std::string, std::string>::first,
+                               &std::pair<const std::string, std::string>::first))
+            return;
+        const std::string now = names(b);
+        const Level level = !b.program                              ? Level::note
+                            : options_.accepted.name("signer", now) ? Level::accepted
+                                                                    : Level::lost;
+        add(level, "signer", path, names(a), now);
     }
 
     std::map<std::string, Need> needs(const Side& side, const std::vector<size_t>& files) const {
@@ -419,20 +446,38 @@ private:
     }
 
     void gone() {
-        std::vector<std::string> files;
+        // Who loads each old library at start, before and now.
+        std::set<size_t> was_loaded;
+        std::map<size_t, std::string> still_loaded;
+        for (const File& f : old_.files)
+            for (const std::string& name : f.binary.libraries)
+                if (const auto i = old_.library(f, name)) was_loaded.insert(*i);
+        for (const File& f : new_.files)
+            for (const std::string& name : f.binary.libraries)
+                if (!new_.ships(name))
+                    if (const auto i = old_.library(f, name)) still_loaded.emplace(*i, f.path);
+
+        std::vector<std::string> files, unused;
         for (size_t i = 0; i < old_.files.size(); ++i) {
             const File& f = old_.files[i];
             if (pairs_.contains(i)) continue;
             const std::string& path = f.path;
             if (!f.is_binary() || new_.ships(path))
                 files.push_back(path);
+            else if (const auto it = still_loaded.find(i); it != still_loaded.end())
+                lost("gone", path, path, "library", "not in the new release, but " + it->second + " loads it at start");
+            else if (!f.binary.program && was_loaded.contains(i))
+                unused.push_back(path);
             else
                 lost("gone", path, path, f.binary.program ? "program" : "library", "not in the new release");
         }
+        list("files", files, "not at the same place in the new release");
+        list("unused", unused, "no longer in the release, and nothing there loads it at start");
+    }
+
+    void list(const std::string& check, const std::vector<std::string>& files, const std::string& text) {
         if (files.empty()) return;
-        Finding f{Level::note, "files", files[0], "", "not at the same place in the new release", {}, {}};
-        f.also.assign(files.begin() + 1, files.end());
-        out_.push_back(std::move(f));
+        out_.push_back({Level::note, check, files[0], "", text, {files.begin() + 1, files.end()}, {}});
     }
 
     void size() {
@@ -542,7 +587,7 @@ std::optional<Version> WindowsTable::find(const Import& f) const {
 
 Accepted::Accepted(std::istream& in) {
     static const std::set<std::string> versions{"windows", "glibc", "glibcxx", "cxxabi"};
-    static const std::set<std::string> names{"arch", "signature", "gone", "version", "damaged"};
+    static const std::set<std::string> names{"arch", "signature", "signer", "gone", "version", "damaged"};
     int number = 0;
     for (std::string text; std::getline(in, text);) {
         ++number;
