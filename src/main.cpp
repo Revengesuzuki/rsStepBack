@@ -1,6 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include <filesystem>
 #include <fstream>
 #include <iostream>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+
+#include <shellapi.h>
+#endif
 
 #include "compare.hpp"
 
@@ -18,6 +28,28 @@ const char usage[] =
     "  --version               print the version of rsStepBack\n"
     "\n"
     "Exit code: 0 nothing lost, 1 something lost, 2 the comparison did not finish.\n";
+
+std::filesystem::path as_path(const std::string& text) {
+    return std::filesystem::path(std::u8string(text.begin(), text.end()));
+}
+
+// UTF-8 on every system. Windows would otherwise pass its own code page.
+std::vector<std::string> arguments([[maybe_unused]] int argc, [[maybe_unused]] char** argv) {
+    std::vector<std::string> out;
+#ifdef _WIN32
+    SetConsoleOutputCP(CP_UTF8);
+    int count = 0;
+    wchar_t** wide = CommandLineToArgvW(GetCommandLineW(), &count);
+    for (int i = 1; wide && i < count; ++i) {
+        const std::u8string text = std::filesystem::path(wide[i]).u8string();
+        out.emplace_back(text.begin(), text.end());
+    }
+    LocalFree(wide);
+#else
+    out.assign(argv + (argc > 0), argv + argc);
+#endif
+    return out;
+}
 
 // File names come from the release, so keep control characters off the terminal.
 std::string clean(const std::string& text) {
@@ -38,11 +70,11 @@ void print(const rsb::Finding& f) {
     std::cout << '\n';
 }
 
-int run(int argc, char** argv) {
+int run(const std::vector<std::string>& args) {
     std::vector<std::string> paths;
     rsb::Options options;
-    for (int i = 1; i < argc; ++i) {
-        const std::string arg = argv[i];
+    for (size_t i = 0; i < args.size(); ++i) {
+        const std::string& arg = args[i];
         if (arg == "--help" || arg == "-h") {
             std::cout << usage;
             return 0;
@@ -55,12 +87,12 @@ int run(int argc, char** argv) {
             paths.push_back(arg);
             continue;
         }
-        if (i + 1 == argc) throw rsb::Damaged(arg + ": unknown option or missing value");
-        const std::string value = argv[++i];
+        if (i + 1 == args.size()) throw rsb::Damaged(arg + ": unknown option or missing value");
+        const std::string& value = args[++i];
         if (arg == "--main") {
             options.main = value;
         } else if (arg == "--accept" || arg == "--windows-table") {
-            std::ifstream in(value);
+            std::ifstream in(as_path(value));
             if (!in) throw rsb::Damaged(value + ": cannot be opened");
             try {
                 if (arg == "--accept")
@@ -80,14 +112,14 @@ int run(int argc, char** argv) {
     }
 
     std::unique_ptr<rsb::Release> releases[2];
-    for (int i = 0; i < 2; ++i) {
+    for (size_t i = 0; i < 2; ++i) {
         try {
-            releases[i] = rsb::open_release(paths[static_cast<size_t>(i)]);
+            releases[i] = rsb::open_release(as_path(paths[i]));
         } catch (const rsb::Damaged& e) {
-            throw rsb::Damaged(paths[static_cast<size_t>(i)] + ": " + e.what());
+            throw rsb::Damaged(paths[i] + ": " + e.what());
         }
         // An empty side would make everything or nothing look lost.
-        if (releases[i]->entries().empty()) throw rsb::Damaged(paths[static_cast<size_t>(i)] + ": has no files");
+        if (releases[i]->entries().empty()) throw rsb::Damaged(paths[i] + ": has no files");
     }
 
     size_t count[4]{};
@@ -107,7 +139,7 @@ int run(int argc, char** argv) {
 
 int main(int argc, char** argv) {
     try {
-        return run(argc, argv);
+        return run(arguments(argc, argv));
     } catch (const std::exception& e) {
         std::cerr << "rsstepback: " << clean(e.what()) << '\n';
         return 2;
