@@ -46,19 +46,24 @@ options=()
 [ -z "$CHANGES" ] || options+=(--changes "$CHANGES")
 [ -z "$WINDOWS_TABLE" ] || options+=(--windows-table "$WINDOWS_TABLE")
 
-echo "json=$work/result.json" >> "$GITHUB_OUTPUT"
-"$work/bin/rsstepback" "$OLD" "$NEW" --json "$work/result.json" ${options[@]+"${options[@]}"} 2>&1 | tee "$work/result.txt"
+# A job can use the action several times, and each result keeps its own files.
+run=1
+while [ -e "$work/result-$run.txt" ]; do run=$((run + 1)); done
+result="$work/result-$run"
+
+echo "json=$result.json" >> "$GITHUB_OUTPUT"
+"$work/bin/rsstepback" "$OLD" "$NEW" --json "$result.json" ${options[@]+"${options[@]}"} 2>&1 | tee "$result.txt"
 code=${PIPESTATUS[0]}
 
 {
     echo "### rsStepBack"
     echo
-    head -c 900000 "$work/result.txt" | sed 's/^/    /'
+    head -c 900000 "$result.txt" | sed 's/^/    /'
 } >> "$GITHUB_STEP_SUMMARY"
 
 case $code in
     0) ;;
-    1) echo "::error title=rsStepBack::$(tail -n 1 "$work/result.txt")" ;;
-    *) stop "The comparison did not finish. $(tail -n 1 "$work/result.txt")" ;;
+    1) echo "::error title=rsStepBack::$(tail -n 1 "$result.txt")" ;;
+    *) stop "The comparison did not finish. $(tail -n 1 "$result.txt")" ;;
 esac
 exit "$code"

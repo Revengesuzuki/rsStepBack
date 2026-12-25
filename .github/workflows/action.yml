@@ -1,0 +1,58 @@
+# Started by hand. Uses the action the way a small C++ project would: the earlier
+# release is a draft of this repository and is deleted at the end.
+name: action
+on: workflow_dispatch
+permissions:
+  contents: write  # for the draft release
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: action-trial-${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build the earlier and the new releases
+        run: bash tests/action/releases.sh try
+      - name: Publish the earlier release as a draft
+        run: gh release create "$TAG" try/tool-1.4.0-linux.zip --draft --title "$TAG" --notes "Deleted by the same run"
+
+      - name: Nothing lost
+        id: good
+        uses: ./
+        with:
+          old-tag: ${{ env.TAG }}
+          old-asset: tool-*-linux.zip
+          new: try/good/tool-1.5.0-linux.zip
+      - name: Two losses, one of them in the change log
+        id: bad
+        continue-on-error: true
+        uses: ./
+        with:
+          old-tag: ${{ env.TAG }}
+          old-asset: tool-*-linux.zip
+          new: try/bad/tool-1.5.0-linux.tar.gz
+          changes: try/changes.txt
+      - name: The same losses, accepted
+        id: accepted
+        uses: ./
+        with:
+          old-tag: ${{ env.TAG }}
+          old-asset: tool-*-linux.zip
+          new: try/bad/tool-1.5.0-linux.tar.gz
+          accept: try/accept.txt
+
+      - name: Check the three results
+        env:
+          OUTCOMES: ${{ steps.good.outcome }} ${{ steps.bad.outcome }} ${{ steps.accepted.outcome }}
+          GOOD: ${{ steps.good.outputs.json }}
+          BAD: ${{ steps.bad.outputs.json }}
+          ACCEPTED: ${{ steps.accepted.outputs.json }}
+        run: |
+          test "$OUTCOMES" = "success failure success"
+          bash tests/action/check.sh "$GOOD" "$BAD" "$ACCEPTED"
+      - name: Delete the draft
+        if: always()
+        run: gh release delete "$TAG" --yes

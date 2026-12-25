@@ -39,5 +39,4 @@ jobs:
           JSON: ${{ steps.bad.outputs.json }}
         run: |
           test "$OUTCOME" = failure
-          grep -q '^LOST  gone  rsstepback$' "$RUNNER_TEMP/rsstepback/result.txt"
-          test "$(jq -r .result "$JSON")" = lost
+          test "$(jq -r '.result, .findings[0].check, .findings[0].files[0]' "$JSON" | xargs)" = "lost gone rsstepback"
