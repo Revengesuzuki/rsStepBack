@@ -389,8 +389,8 @@ before the repair, and each block also holds a real loss that must still fail:
 - A Swift library is part of macOS from 10.14.4 on.
 - A library next to another program belongs to that program, unless the folder
   is called lib. Windows also finds one next to the program that was started.
-- Compiler runtimes that nothing loads, helpers inside a framework that is still
-  there, and one of two equal copies of a library are notes.
+- Compiler runtimes that nothing loads, helpers of a framework that was itself
+  updated, and one of two equal copies of a library are notes.
 - On Windows a program for x86 replaces one for x64 or for every processor. A file
   that is named for a processor and was built for another one was a mistake.
 - An application inside another one needs no older macOS than the outer one. An
@@ -414,15 +414,22 @@ The other results of the 1516 steps are the same as before, apart from the reaso
 The second program sees nothing more that is a loss. libFuzzer with the
 sanitizers found nothing in the readers in 100 seconds each.
 
+We also damaged 220 of these releases in the old ways, with 0.3.0 and with the
+repaired rules. The first form of the framework rule hid 9 of 134 missing programs, so
+now it asks for another build of the framework. After that the one step back
+is two Swift libraries that are a note now.
+
 False alarms that stay: a program or library that was replaced by one with another
 name (5 steps), test programs, updater parts that moved into a framework, and
 libraries that only their own project can judge.
 
 ## Next
 
-1. A second set of unused releases for the repaired rules, if there is time before 20 January. The list
+1. Publish 0.3.1: the action workflow, the release, then the packages workflow
+   from the tag. README.md already names it.
+2. A second set of unused releases for the repaired rules, if there is time before 20 January. The list
    of names used so far is not in this repository.
-2. Until 20 January otherwise only bugs, unless one of the open questions is answered: the
+3. Until 20 January otherwise only bugs, unless one of the open questions is answered: the
    licence of the Windows function table, and a trial of the closest other tool.
-3. From 21 January audit and bug fixes only. Last release on 23 January, and only
+4. From 21 January audit and bug fixes only. Last release on 23 January, and only
    if something changed since the last one. Deadline 25 January.

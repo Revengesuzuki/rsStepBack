@@ -101,7 +101,9 @@ fine.
 
 A missing library is only a note when a file of the old release loaded it at
 start and no file of the new one does. That is what linking it statically or
-dropping it on purpose looks like. If something still loads it, the finding
+dropping it on purpose looks like. The same goes for the runtime of a compiler that nothing loads,
+a second copy of a library, Swift libraries that macOS has itself, and helpers of
+a framework that was updated. If something still loads it, the finding
 says which file. The system may have its own copy, and rsStepBack cannot know that.
 For .NET files the list of assemblies and native libraries they refer to counts
 in the same way.

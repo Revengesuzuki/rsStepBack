@@ -821,8 +821,8 @@ private:
             else if (!kinds.empty() && !kinds.contains(f.binary.format) &&
                      (old_.has_program(f.binary.format) || std::none_of(old_.files.begin(), old_.files.end(), [](const File& x) { return x.binary.program; })))
                 systems[f.binary.format].push_back(path);
-            else if (user_at_start == still_loaded.end() && new_.has_folder(framework(path)))
-                files.push_back(path);  // updated together with its framework
+            else if (user_at_start == still_loaded.end() && updated_framework(f))
+                files.push_back(path);
             else if (part_of_windows_10(lower(base_name(path))))
                 runtime.push_back(path), runtime_loaded |= still_loaded.contains(i);
             else if (user_at_start != still_loaded.end())
@@ -861,6 +861,24 @@ private:
         return at == std::string::npos ? "\n" : path.substr(0, at + 11);
     }
 
+    // A framework brings its own helpers. Another build of it may do without one, the
+    // same build may not. Some archives hold a file twice, because they cannot store links.
+    bool updated_framework(const File& gone) const {
+        const std::string place = framework(gone.path), name = base_name(gone.path);
+        if (place == "\n") return false;
+        const std::string main = base_name(place.substr(0, place.size() - 11));
+        const auto size = [&](const Side& side) {
+            uint64_t out = 0;
+            for (const File& f : side.files)
+                if (f.path.starts_with(place) && base_name(f.path) == main && f.is_binary()) out = f.entry->size;
+            return out;
+        };
+        if (gone.binary.program && size(new_) && size(new_) != size(old_)) return true;
+        return std::any_of(new_.files.begin(), new_.files.end(), [&](const File& f) {
+            return f.path.starts_with(place) && base_name(f.path) == name && f.entry->size == gone.entry->size && f.is_binary();
+        });
+    }
+
     // When a whole folder of programs goes away, one finding says it better than fifty.
     void shorten_gone() {
         const auto group = [](const Finding& f) { return folder(f.path) + '\n' + std::to_string(static_cast<int>(f.level)) + f.before + f.now; };
@@ -882,7 +900,8 @@ private:
     bool moved(const File& old, const std::set<size_t>& taken) const {
         for (size_t i = 0; i < new_.files.size(); ++i) {
             const Binary& b = new_.files[i].binary;
-            const bool copy = !old.binary.program && lower(base_name(new_.files[i].path)) == lower(base_name(old.path));
+            // Translations for .NET have one name in every language folder.
+            const bool copy = !old.binary.program && !old.path.ends_with(".resources.dll") && lower(base_name(new_.files[i].path)) == lower(base_name(old.path));
             if ((!taken.contains(i) || copy) && b.format == old.binary.format &&
                 plain_library(new_.files[i].path) == plain_library(old.path) &&
                 (b.arch.contains("any") || std::ranges::includes(b.arch, old.binary.arch)))

@@ -139,7 +139,13 @@ static void left_over() {
     const std::string f = "T.app/Contents/Frameworks/S.framework/Versions/";
     const Data lib = mac({}, 11u << 16, 6), helper = mac({});
     CHECK(lost(run({{"T.app/Contents/MacOS/T", helper}, {f + "A/S", lib}, {f + "A/Resources/relaunch", helper}},
-                   {{"T.app/Contents/MacOS/T", helper}, {f + "B/S", lib}})) == 0);
+                   {{"T.app/Contents/MacOS/T", helper}, {f + "B/S", mac({"@rpath/libnew.dylib", "/usr/lib/libobjc.A.dylib"}, 11u << 16, 6)}})) == 0);
+    const std::vector<ZipItem> whole{{"T.app/Contents/MacOS/T", helper}, {f + "A/S", lib}, {f + "A/Resources/relaunch", helper}};
+    CHECK(find(run(whole, {whole[0], whole[1]}), Level::lost, "gone"));  // the same build needs its helper
+    CHECK(find(run(whole, {whole[0], whole[2]}), Level::lost, "gone"));
+    CHECK(lost(run({whole[0], whole[1], {f + "Current/S", lib}}, {whole[0], whole[1]})) == 0);
+    const Data words = windows_file(0x8664, 0, true);
+    CHECK(find(run({{"t.exe", exe_file}, {"de/t.resources.dll", words}, {"tr/t.resources.dll", words}}, {{"t.exe", exe_file}, {"de/t.resources.dll", words}}), Level::lost, "gone"));
     CHECK(find(run({{"T.app/Contents/MacOS/T", helper}, {f + "A/S", lib}}, {{"T.app/Contents/MacOS/T", helper}}), Level::lost, "gone"));
 
     // Python 3.6 wrote its modules down in another way than 3.9 and kept them elsewhere.
