@@ -32,6 +32,9 @@ enum class Format { none, pe, elf, macho };
 // `broken` is a signature that points outside the file. Systems treat it as none.
 enum class Signature { absent, broken, ad_hoc, present };
 
+// Ends the names of `needs` that only concern packed files not loaded at start.
+inline const std::string packed_later = " (packed)";
+
 struct Binary {
     Format format = Format::none;
     bool program = false;  // can be started, as opposed to a library
@@ -49,7 +52,7 @@ struct Binary {
     // plain form stands for a signature whose certificate could not be read.
     std::map<std::string, std::string> signers;
     std::string packed;        // what packed other files into this program, empty for most
-    bool packed_read = false;  // the system libraries those files need are part of `needs`
+    bool packed_read = false;  // `needs`, `imports` and `libraries` cover those files
 };
 
 // True when the first four bytes could start a program or library.
@@ -57,7 +60,7 @@ bool looks_like_binary(Bytes start);
 
 // Format::none for anything that is not a program or library, Damaged when it
 // is one but cannot be read to the end.
-Binary read_binary(Bytes file);
+Binary read_binary(Bytes file, bool look_inside = true);
 
 // Both are empty when the certificate cannot be found.
 std::pair<std::string, std::string> read_signer(Bytes cms, bool apple);

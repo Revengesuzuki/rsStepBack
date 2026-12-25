@@ -19,8 +19,8 @@ namespace {
 const char usage[] =
     "rsstepback <old> <new> [options]\n"
     "\n"
-    "Compares two releases, each a folder, a zip file or a tar.gz file,\n"
-    "and reports what the new one lost.\n"
+    "Compares two releases, each a folder, a zip, tar.gz or tar.xz file, an\n"
+    "AppImage or a single program, and reports what the new one lost.\n"
     "\n"
     "  --main <file>           program whose version number must rise, when it is not the\n"
     "                          only one and is not called like the release\n"

@@ -40,7 +40,7 @@ std::vector<uint8_t> gunzip(Bytes file, uint64_t limit) {
         if (out.empty())
             out = std::move(part);
         else
-            out.insert(out.end(), part.begin(), part.end());
+            for (const uint8_t b : part) out.push_back(b);
     }
     return out;
 }
@@ -55,10 +55,10 @@ struct Item {
 class Tar : public Release {
 public:
     Tar(std::vector<uint8_t> data, uint64_t limit) : data_(std::move(data)), file_(data_), limit_(limit) {
-        if (file_.size() < block || !checksum_fits(0)) throw Damaged("the gzip file does not contain a tar archive");
+        if (file_.size() < block || !checksum_fits(0)) throw Damaged("the packed file does not contain a tar archive");
         uint64_t at = 0;
-        // Zeros mark the end. Some writers leave them out, and the gzip
-        // checksum has already shown that nothing was cut off.
+        // Zeros mark the end. Some writers leave them out, and the
+        // checksum of the packed file has already shown that nothing was cut off.
         while (at < file_.size() && !zeros(at)) at = header(at);
     }
 
@@ -309,8 +309,11 @@ private:
 
 }  // namespace
 
-std::unique_ptr<Release> open_tar_gz(const std::vector<uint8_t>& data, uint64_t limit) {
-    return std::make_unique<Tar>(gunzip(Bytes(data), limit), limit);
+bool packed_tar(Bytes start) { return start.has(0, 2) && (start.u16(0) == 0x8b1f || start.u16(0) == 0x37fd); }
+
+std::unique_ptr<Release> open_tar(const std::vector<uint8_t>& data, uint64_t limit) {
+    const Bytes file(data);
+    return std::make_unique<Tar>(file.u8(0) == 0xfd ? unxz(file, limit) : gunzip(file, limit), limit);
 }
 
 }  // namespace rsb

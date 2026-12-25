@@ -46,7 +46,7 @@ bool looks_like_binary(Bytes b) {
     return (magic & 0xffff) == 0x5a4d || magic == 0x464c457f || is_macho(magic) || is_fat(b.u32(0, true));
 }
 
-Binary read_binary(Bytes file) {
+Binary read_binary(Bytes file, bool look_inside) {
     Binary out;
     if (!looks_like_binary(file)) return out;
     const uint32_t magic = file.u32(0);
@@ -65,7 +65,7 @@ Binary read_binary(Bytes file) {
     } else {
         read_macho(file, out);
     }
-    if (out.format != Format::none) read_packed(file, out);
+    if (look_inside && out.format != Format::none) read_packed(file, out);
     return out;
 }
 
