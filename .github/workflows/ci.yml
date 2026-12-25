@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DRSB_SANITIZE=ON
       - run: cmake --build build -j 4
       - run: ctest --test-dir build --output-on-failure
