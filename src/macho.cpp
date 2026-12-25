@@ -55,6 +55,8 @@ bool read_slice(Bytes f, Binary& out, Signature& signature) {
         const uint32_t command = f.u32(at, big), size = f.u32(at + 4, big);
         if (size < 8) throw Damaged("Mach-O load command too short");
         const Bytes c = f.part(at, size);
+        if (command == 0x19 && !f.has(c.u64(40, big), c.u64(48, big))) throw Damaged("cut short");
+        if (command == 1 && !f.has(c.u32(32, big), c.u32(36, big))) throw Damaged("cut short");
         std::optional<uint32_t> minimum;
         if (command == 0x32 && c.u32(8, big) == 1) minimum = c.u32(12, big);  // built for macOS
         if (command == 0x24) minimum = c.u32(8, big);

@@ -24,6 +24,8 @@ public:
             const uint64_t at = table + 40ull * i;
             sections_.push_back({file.u32(at + 12), std::max(file.u32(at + 8), file.u32(at + 16)),
                                  file.u32(at + 20), file.u32(at + 16)});
+            const Section& s = sections_.back();
+            if (s.offset && s.stored && !file.has(s.offset, s.stored)) throw Damaged("cut short");
         }
     }
 

@@ -78,16 +78,18 @@ private:
             it.flags = file_.u16(at + 8), it.method = file_.u16(at + 10), it.crc = file_.u32(at + 16);
             it.packed = file_.u32(at + 20), it.size = file_.u32(at + 24), it.header = file_.u32(at + 42);
             const unsigned name = file_.u16(at + 28), extra = file_.u16(at + 30), comment = file_.u16(at + 32);
-            const bool unix_made = file_.u8(at + 5) == 3;
+            const uint8_t maker = file_.u8(at + 5);
+            const bool unix_made = maker == 3 || maker == 19;  // 19 is macOS
             const uint32_t mode = file_.u32(at + 38) >> 16;
             const auto letters = file_.part(at + 46, name).raw();
-            Entry e{{letters.begin(), letters.end()}, 0, {}};
+            Entry e{{letters.begin(), letters.end()}, 0, {}, false};
             zip64(file_.part(at + 46 + name, extra), it);
             at += 46ull + name + extra + comment;
             it.header += base_;
             std::replace(e.path.begin(), e.path.end(), '\\', '/');
             if (e.path.empty() || e.path.back() == '/') continue;
             e.size = it.size;
+            e.executable = unix_made && (mode & 0111);
             items_.push_back(it);
             const size_t index = items_.size() - 1;
             if (unix_made && (mode & 0170000) == 0120000) {

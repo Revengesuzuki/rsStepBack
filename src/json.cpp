@@ -65,7 +65,9 @@ std::string to_json(const Report& r) {
             out += std::string(comma) + "    {\"level\": " + quoted(levels[static_cast<size_t>(f.level)]);
             out += ", \"check\": " + quoted(f.check) + ", \"files\": [" + quoted(f.path);
             for (const std::string& path : f.also) out += ", " + quoted(path);
-            out += "], \"old\": " + quoted(f.before) + ", \"new\": " + quoted(f.now) + "}";
+            out += "], \"old\": " + quoted(f.before) + ", \"new\": " + quoted(f.now);
+            if (!f.mentioned.empty()) out += ", \"mentioned\": " + quoted(f.mentioned);
+            out += "}";
             comma = ",\n";
         }
         out += r.findings.empty() ? "]" : "\n  ]";

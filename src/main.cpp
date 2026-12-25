@@ -28,6 +28,7 @@ const char usage[] =
     "  --new-version <number>  version of the new release, likewise\n"
     "  --accept <file>         changes that are intended, one per line\n"
     "  --windows-table <file>  functions and the first Windows version with them\n"
+    "  --changes <file>        release notes or commit subjects, searched for every loss\n"
     "  --json <file>           also write the result to this file as JSON\n"
     "  --version               print the version of rsStepBack\n"
     "\n"
@@ -67,6 +68,7 @@ void print(const rsb::Finding& f) {
     std::cout << names[static_cast<int>(f.level)] << "  " << f.check << "  " << clean(f.path) << '\n';
     if (!f.before.empty()) std::cout << "    old  " << clean(f.before) << '\n';
     if (!f.now.empty()) std::cout << "    new  " << clean(f.now) << '\n';
+    if (!f.mentioned.empty()) std::cout << "    said " << clean(f.mentioned) << '\n';
     if (f.also.empty()) return;
     std::cout << "    also " << clean(f.also[0]);
     for (size_t i = 1; i < f.also.size() && i < 4; ++i) std::cout << ", " << clean(f.also[i]);
@@ -96,6 +98,7 @@ void write_json(const std::string& path, const rsb::Report& report) {
 
 int run(const std::vector<std::string>& args, std::string& json, rsb::Report& report) {
     std::vector<std::string> paths;
+    std::string changes;
     rsb::Options options;
     for (size_t i = 0; i < args.size(); ++i) {
         const std::string& arg = args[i];
@@ -117,6 +120,8 @@ int run(const std::vector<std::string>& args, std::string& json, rsb::Report& re
             options.main = value;
         } else if (arg == "--json") {
             json = value;
+        } else if (arg == "--changes") {
+            changes = value;
         } else if (arg == "--old-version" || arg == "--new-version") {
             // Tags are often written v1.2.3.
             const std::string number = value.starts_with('v') ? value.substr(1) : value;
@@ -163,6 +168,11 @@ int run(const std::vector<std::string>& args, std::string& json, rsb::Report& re
 
     size_t count[4]{};
     report.findings = rsb::compare(*releases[0], *releases[1], options);
+    if (!changes.empty()) {
+        std::ifstream in(as_path(changes));
+        if (!in) throw rsb::Damaged(changes + ": cannot be opened");
+        rsb::mention(report.findings, in);
+    }
     write_json(json, report);
     for (const rsb::Finding& f : report.findings) {
         print(f);

@@ -15,6 +15,7 @@ std::string lower(std::string s) {
     return s;
 }
 
+std::string folder(const std::string& path) { return path.substr(0, path.rfind('/') + 1); }
 std::string base_name(const std::string& path) { return path.substr(path.rfind('/') + 1); }
 
 struct File {
@@ -23,6 +24,7 @@ struct File {
     Binary binary;
     std::string error;
     bool unsupported;  // what the error is about
+    bool script = false;
     bool is_binary() const { return binary.format != Format::none; }
 };
 
@@ -35,10 +37,12 @@ struct Side {
     explicit Side(const Release& release) : source(release) {
         for (size_t i = 0; i < release.entries().size(); ++i) {
             const Entry& e = release.entries()[i];
-            File f{&e, e.path, {}, {}, false};
+            File f{&e, e.path, {}, {}, false, false};
             total += e.size;
             if (e.link.empty()) try {
-                    if (looks_like_binary(Bytes(release.read(i, 4)))) {
+                    const auto start = release.read(i, 4);
+                    f.script = start.size() > 2 && start[0] == '#' && start[1] == '!';
+                    if (looks_like_binary(Bytes(start))) {
                         const auto data = release.read(i);
                         f.binary = read_binary(Bytes(data));
                     }
@@ -112,6 +116,7 @@ struct Side {
             const size_t most = std::min(a.size(), b.size());
             size_t shared = 1;
             while (shared <= most && a[shared - 1] == b[shared - 1]) ++shared;
+            if (folder(a) == folder(b)) shared = most + 2;  // next to the program comes first
             if (shared > best_shared) best = i, best_shared = shared;
         }
         return best;
@@ -170,6 +175,7 @@ public:
         pair_files();
         for (const auto& [a, b] : pairs_) same_file(old_.files[a], new_.files[b]);
         requirements();
+        applications();
         version();
         gone();
         size();
@@ -188,7 +194,7 @@ private:
                 f.also.push_back(std::move(path));
                 return;
             }
-        out_.push_back({level, std::move(check), std::move(path), std::move(before), std::move(now), {}, std::move(same)});
+        out_.push_back({level, std::move(check), std::move(path), std::move(before), std::move(now), {}, std::move(same), {}});
     }
 
     void lost(const std::string& check, const std::string& path, const std::string& accept_value,
@@ -221,10 +227,16 @@ private:
 
     void same_file(const File& a, const File& b) {
         const std::string& path = b.path;
+        const bool started = (a.binary.program && a.binary.format != Format::pe) || a.script;
+        if (started && a.entry->executable && !b.entry->executable && b.entry->link.empty() &&
+            old_.source.knows_executable() && new_.source.knows_executable())
+            lost("permission", path, path, "can be started", "not marked as executable");
         if (!a.error.empty()) {
             add(Level::unknown, "file", path, "the old copy could not be read: " + a.error, "");
             return;
         }
+        if (a.entry->size && !b.entry->size && a.entry->link.empty() && b.entry->link.empty() && !a.is_binary())
+            return lost("empty", path, path, std::to_string(a.entry->size) + " bytes", "empty");
         if (!a.is_binary()) {
             if (!b.error.empty()) add(Level::unknown, "file", path, "", "could not be read: " + b.error);
             return;
@@ -356,10 +368,31 @@ private:
             Finding f{Level::unknown, "windows", *it, "",
                       options_.windows.empty() ? "newly used, first Windows version unknown without --windows-table"
                                                : "newly used, not in the Windows table",
-                      {}, {}};
+                      {}, {}, {}};
             f.also.assign(++it, new_functions.end());
             out_.push_back(std::move(f));
         }
+    }
+
+    // The Finder refuses to open an application on an older macOS than this.
+    void applications() {
+        for (const auto& [a, b] : pairs_) {
+            const std::string& path = new_.files[b].path;
+            if (!path.ends_with(".app/Contents/Info.plist")) continue;
+            const char* const key = "LSMinimumSystemVersion";
+            const auto before = plist_number(old_.text(a), key), now = plist_number(new_.text(b), key);
+            if (!now || (before && !newer(*now, *before))) continue;
+            const Level level = !before                                   ? Level::note  // the limit may be old and only new here
+                                : options_.accepted.version("macos", *now) ? Level::accepted
+                                                                           : Level::lost;
+            add(level, "macos", path, before ? to_string(*before) + "  " + key : "not named", to_string(*now) + "  " + key);
+        }
+    }
+
+    // 11.0 is not newer than 11.
+    static bool newer(Version a, Version b) {
+        a.resize(std::max(a.size(), b.size())), b.resize(a.size());
+        return a > b;
     }
 
     // Functions and libraries from outside the release that the old one did not use.
@@ -488,8 +521,7 @@ private:
         std::set<size_t> was_loaded;
         std::map<size_t, std::string> still_loaded;
         std::map<std::string, std::string> refers;  // name -> file of the new release
-        std::set<std::string> referred;
-        std::map<std::string, std::set<Format>> shipped;
+        std::set<std::string> referred, shipped;
         std::set<Format> kinds;
         bool known = true;
         for (const File& f : old_.files) {
@@ -501,11 +533,19 @@ private:
             for (const std::string& name : f.binary.references) refers.emplace(name, f.path);
         for (const File& f : new_.files) {
             for (const std::string& name : f.binary.libraries)
-                if (!new_.ships(name))
-                    if (const auto i = old_.library(f, name)) still_loaded.emplace(*i, f.path);
+                if (const auto i = old_.library(f, name)) {
+                    const auto now = new_.library(f, name);
+                    // Windows looks next to the program and not in other folders.
+                    const bool too_far = now && f.binary.format == Format::pe && folder(old_.files[*i].path) == folder(f.path) &&
+                                         folder(new_.files[*now].path) != folder(f.path);
+                    if (!now || too_far) still_loaded.emplace(*i, f.path);
+                }
             known = known && f.binary.references_known;
-            if (f.is_binary()) shipped[plain_library(f.path)].insert(f.binary.format), kinds.insert(f.binary.format);
+            if (f.is_binary()) shipped.insert(plain_library(f.path)), kinds.insert(f.binary.format);
         }
+
+        std::set<size_t> taken;
+        for (const auto& [a, b] : pairs_) taken.insert(b);
 
         std::vector<std::string> files, unused, runtime;
         std::map<Format, std::vector<std::string>> systems;  // nothing left for these
@@ -514,21 +554,22 @@ private:
             const File& f = old_.files[i];
             if (pairs_.contains(i)) continue;
             const std::string &path = f.path, plain = plain_library(path);
-            if (!f.is_binary() || new_.ships(path))
+            const auto user_at_start = still_loaded.find(i);
+            if (!f.is_binary() || (user_at_start == still_loaded.end() && moved(f, taken)))
                 files.push_back(path);
             else if (!kinds.empty() && !kinds.contains(f.binary.format))
                 systems[f.binary.format].push_back(path);
             else if (part_of_windows_10(lower(base_name(path))))
                 runtime.push_back(path), runtime_loaded |= still_loaded.contains(i);
-            else if (const auto it = still_loaded.find(i); it != still_loaded.end())
-                lost("gone", path, path, "library", "not in the new release, but " + it->second + " loads it at start");
-            else if (shipped.contains(plain) && shipped[plain].contains(f.binary.format))
-                files.push_back(path);  // libdemo.so.2 took the place of libdemo.so.1
-            else if (shipped.contains(plain))  // the same name for another system
+            else if (user_at_start != still_loaded.end())
+                lost("gone", path, path, "library", "not in the new release, but " + user_at_start->second + " loads it at start");
+            else if (!f.binary.program && was_loaded.contains(i))
+                unused.push_back(path);
+            else if (shipped.contains(plain))  // the same name for another system or processor
                 lost("gone", path, path, f.binary.program ? "program" : "library", "not in the new release");
             else if (const auto user = refers.find(plain); user != refers.end())
                 lost("gone", path, path, "library", "not in the new release, but " + user->second + " refers to it");
-            else if (!f.binary.program && (was_loaded.contains(i) || (known && referred.contains(plain))))
+            else if (!f.binary.program && known && referred.contains(plain))
                 unused.push_back(path);
             else
                 lost("gone", path, path, f.binary.program ? "program" : "library", "not in the new release");
@@ -549,9 +590,22 @@ private:
         list("unused", unused, "no longer in the release, and nothing there loads or mentions it");
     }
 
+    // The same name in another folder or with another number, as libdemo.so.2 for
+    // libdemo.so.1, and not the counterpart of another old file. Settings and copies for other processors often share the name.
+    bool moved(const File& old, const std::set<size_t>& taken) const {
+        for (size_t i = 0; i < new_.files.size(); ++i) {
+            const Binary& b = new_.files[i].binary;
+            if (!taken.contains(i) && b.format == old.binary.format &&
+                plain_library(new_.files[i].path) == plain_library(old.path) &&
+                (b.arch.contains("any") || std::ranges::includes(b.arch, old.binary.arch)))
+                return true;
+        }
+        return false;
+    }
+
     void list(const std::string& check, const std::vector<std::string>& files, const std::string& text) {
         if (files.empty()) return;
-        out_.push_back({Level::note, check, files[0], "", text, {files.begin() + 1, files.end()}, {}});
+        out_.push_back({Level::note, check, files[0], "", text, {files.begin() + 1, files.end()}, {}, {}});
     }
 
     void size() {
@@ -625,21 +679,22 @@ std::vector<size_t> find_version(const std::string& text, const std::string& ver
     return out;
 }
 
+std::optional<Version> plist_number(const std::string& text, const std::string& key) {
+    const size_t at = text.find("<key>" + key + "</key>");
+    if (at == std::string::npos) return std::nullopt;
+    const size_t from = text.find("<string>", at), to = text.find("</string>", at);
+    if (from == std::string::npos || to == std::string::npos || to < from || from - at > key.size() + 64)
+        return std::nullopt;
+    const std::string found = text.substr(from + 8, to - from - 8);
+    std::string number = found.substr(0, found.find_first_not_of("0123456789."));
+    if (number.ends_with('.')) number.pop_back();
+    return parse_version(number);
+}
+
 std::optional<std::pair<Version, Version>> plist_version(const std::string& text) {
-    const auto value = [&](const std::string& key) -> std::optional<Version> {
-        const size_t at = text.find("<key>" + key + "</key>");
-        if (at == std::string::npos) return std::nullopt;
-        const size_t from = text.find("<string>", at), to = text.find("</string>", at);
-        if (from == std::string::npos || to == std::string::npos || to < from || from - at > key.size() + 64)
-            return std::nullopt;
-        const std::string found = text.substr(from + 8, to - from - 8);
-        std::string number = found.substr(0, found.find_first_not_of("0123456789."));
-        if (number.ends_with('.')) number.pop_back();
-        return parse_version(number);
-    };
-    const auto shown = value("CFBundleShortVersionString");
+    const auto shown = plist_number(text, "CFBundleShortVersionString");
     if (!shown) return std::nullopt;
-    return std::pair(*shown, value("CFBundleVersion").value_or(Version{}));
+    return std::pair(*shown, plist_number(text, "CFBundleVersion").value_or(Version{}));
 }
 
 WindowsTable::WindowsTable(std::istream& in) {
@@ -663,8 +718,8 @@ std::optional<Version> WindowsTable::find(const Import& f) const {
 }
 
 Accepted::Accepted(std::istream& in) {
-    static const std::set<std::string> versions{"windows", "glibc", "glibcxx", "cxxabi"};
-    static const std::set<std::string> names{"arch", "signature", "signer", "system", "gone", "version", "damaged"};
+    static const std::set<std::string> versions{"windows", "glibc", "glibcxx", "cxxabi", "macos"};
+    static const std::set<std::string> names{"arch", "signature", "signer", "system", "permission", "empty", "gone", "version", "damaged"};
     int number = 0;
     for (std::string text; std::getline(in, text);) {
         ++number;
@@ -698,6 +753,56 @@ std::vector<std::string> Accepted::unused() const {
     for (const Line& l : lines_)
         if (!l.used) out.push_back(l.check + " " + l.value);
     return out;
+}
+
+void mention(std::vector<Finding>& findings, std::istream& notes) {
+    std::vector<std::pair<std::string, std::string>> lines;  // as written, and in lower case
+    for (std::string line; std::getline(notes, line);) {
+        const size_t from = line.find_first_not_of(" \t#*-"), to = line.find_last_not_of(" \t\r");
+        if (from != std::string::npos && to >= from) lines.emplace_back(line.substr(from, to - from + 1), lower(line));
+    }
+    const auto find = [&](const std::string& word, bool leaving) -> const std::string* {
+        const auto part = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; };
+        for (const auto& [line, small] : lines) {
+            // Most lines about a file are about work on it, not about its end.
+            static const char* const ends[] = {"remov", "renam", "drop", "delet", "replac", "embed", "static", "unused", "no longer", "move"};
+            if (leaving && std::none_of(std::begin(ends), std::end(ends), [&](const char* e) { return small.find(e) != std::string::npos; }))
+                continue;
+            for (size_t at = small.find(word); at != std::string::npos; at = small.find(word, at + 1))
+                if ((at == 0 || !part(small[at - 1])) && (at + word.size() == small.size() || !part(small[at + word.size()])))
+                    return &line;
+        }
+        return nullptr;
+    };
+    for (Finding& f : findings) {
+        if (f.level != Level::lost && f.level != Level::accepted) continue;
+        std::vector<std::string> words;
+        const bool file = f.check == "gone" || f.check == "empty";
+        if (file) {
+            for (size_t i = 0; i <= f.also.size(); ++i) {
+                const std::string name = lower(base_name(i ? f.also[i - 1] : f.path));
+                words.push_back(name);
+                // Short names without an ending are too often ordinary words.
+                if (const std::string stem = name.substr(0, name.rfind('.')); stem.size() > 5) words.push_back(stem);
+            }
+        } else if (f.check == "windows" || f.check == "macos") {
+            for (const char* number : {"7", "8", "8.1", "10", "11", "12", "13", "14", "15", "26"}) words.push_back(f.check + " " + number);
+        } else if (f.check == "glibc" || f.check == "glibcxx" || f.check == "cxxabi") {
+            words = {"glibc", "libstdc++", "glibcxx"};
+        } else if (f.check == "signature" || f.check == "signer") {
+            words = {"code signing", "code signature", "authenticode", "signed", "unsigned", "certificate"};
+            if (f.check == "signer") words.push_back(lower(f.now));
+        } else if (f.check == "arch") {
+            words = {lower(f.before), "universal", "32-bit", "intel"};
+        } else if (f.check == "system") {
+            words = {lower(f.now.substr(f.now.rfind(' ') + 1))};
+        }
+        for (const std::string& word : words)
+            if (const std::string* line = word.empty() ? nullptr : find(word, file)) {
+                f.mentioned = *line;
+                break;
+            }
+    }
 }
 
 std::vector<Finding> compare(const Release& before, const Release& now, Options& options) {
