@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Cuts and corrupts every sample. The readers may refuse a file or read it, but
 // they must not crash, hang or touch memory outside it. Meant for RSB_SANITIZE.
-#include <chrono>
+#include <algorithm>
 #include <random>
 
 #include "check.hpp"

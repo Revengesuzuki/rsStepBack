@@ -1,6 +1,6 @@
 # Runs the real program and checks its exit code and output.
 function(expect code text)
-  execute_process(COMMAND ${TOOL} ${ARGN} RESULT_VARIABLE got OUTPUT_VARIABLE out ERROR_VARIABLE err)
+  execute_process(COMMAND ${RUNNER} ${TOOL} ${ARGN} RESULT_VARIABLE got OUTPUT_VARIABLE out ERROR_VARIABLE err)
   if(NOT got STREQUAL code)
     message(FATAL_ERROR "${ARGN}: exit code ${got}, expected ${code}\n${out}${err}")
   endif()
@@ -21,8 +21,12 @@ get_filename_component(name ${TOOL} NAME)
 file(WRITE ${WORK}/accept.txt "gone ${name}\n")
 execute_process(COMMAND ${CMAKE_COMMAND} -E tar cf ${WORK}/new.zip --format=zip new WORKING_DIRECTORY ${WORK})
 
-expect(0 "Nothing lost in what was checked" ${WORK}/old ${WORK}/new)
-expect(0 "Nothing lost in what was checked" ${WORK}/old ${WORK}/new.zip)
+# The same program twice has an unchanged version, so leave that check out.
+expect(0 "Nothing lost in what was checked" ${WORK}/old ${WORK}/new --main none)
+expect(0 "Nothing lost in what was checked" ${WORK}/old ${WORK}/new.zip --main none)
+if(name MATCHES "[.]exe$")
+  expect(1 "LOST  version  ${name}" ${WORK}/old ${WORK}/new)
+endif()
 expect(1 "LOST  gone  ${name}" ${WORK}/old ${WORK}/without)
 expect(0 "ACCEPTED  gone" ${WORK}/old ${WORK}/without --accept ${WORK}/accept.txt)
 expect(2 "has no files" ${WORK}/old ${WORK}/empty)

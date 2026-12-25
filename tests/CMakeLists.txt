@@ -4,4 +4,5 @@ foreach(name readers zip damage compare)
   add_test(NAME ${name} COMMAND test_${name})
 endforeach()
 add_test(NAME cli COMMAND ${CMAKE_COMMAND} -DTOOL=$<TARGET_FILE:rsstepback>
+  "-DRUNNER=${CMAKE_CROSSCOMPILING_EMULATOR}"
   -DWORK=${CMAKE_CURRENT_BINARY_DIR}/cli -P ${CMAKE_CURRENT_SOURCE_DIR}/cli.cmake)

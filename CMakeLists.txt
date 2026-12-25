@@ -9,6 +9,10 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 endif()
 
 option(RSB_SANITIZE "Build with address and undefined behaviour checks" OFF)
+option(RSB_STATIC "Put the C++ runtime inside the program" OFF)
+if(RSB_STATIC AND MSVC)
+  set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
 
 add_library(rsb STATIC
   src/binary.cpp src/compare.cpp src/elf.cpp src/inflate.cpp src/macho.cpp
@@ -27,6 +31,15 @@ endif()
 add_executable(rsstepback src/main.cpp)
 target_link_libraries(rsstepback PRIVATE rsb)
 target_compile_definitions(rsstepback PRIVATE RSB_VERSION="${PROJECT_VERSION}")
+if(WIN32)
+  enable_language(RC)
+  configure_file(src/version.rc.in version.rc @ONLY)
+  target_sources(rsstepback PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/version.rc)
+  target_link_libraries(rsstepback PRIVATE shell32)
+endif()
+if(RSB_STATIC AND NOT MSVC AND NOT APPLE)
+  target_link_options(rsstepback PRIVATE -static)
+endif()
 install(TARGETS rsstepback)
 
 include(CTest)
