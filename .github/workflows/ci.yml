@@ -36,6 +36,8 @@ jobs:
           new: try/bad
       - env:
           OUTCOME: ${{ steps.bad.outcome }}
+          JSON: ${{ steps.bad.outputs.json }}
         run: |
           test "$OUTCOME" = failure
           grep -q '^LOST  gone  rsstepback$' "$RUNNER_TEMP/rsstepback/result.txt"
+          test "$(jq -r .result "$JSON")" = lost
