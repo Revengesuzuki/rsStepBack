@@ -103,7 +103,7 @@ before the table is committed. An undocumented function is reported as unknown.
 | 28 December | Research, prototype and this plan |
 | 3 January | File readers with damaged-file tests, folder and zip input |
 | 10 January | 0.1 with all checks above, accept file, GitHub Action |
-| 20 January | Signer comparison, tar.gz input, JSON output, field test on new projects |
+| 20 January | Signer comparison, tar.gz input, JSON output (done, 0.2), field test on new projects |
 | 23 January | Audit and bug fixes only, final release ready |
 | 25 January | Deadline |
 
@@ -141,3 +141,23 @@ be wrong about the files, the check responsible moves to "shown without failing"
   so we look for the number the release name promises. The text in front of it
   must match too, because libraries inside a program have versions of their own.
 - Our own packages are compared with the last release before they are published.
+
+25 December 2026, for 0.2:
+
+- A tar.gz file is unpacked in memory, up to 2 GB, because it has no list of its
+  files. Sparse files are listed as "not checked".
+- A tar archive without its closing zeros is accepted. The gzip checksum already
+  shows that nothing was cut off.
+- A changed signer fails the run for programs and is a note for libraries. The
+  name in the certificate decides, not the certificate, because those are renewed
+  every few years.
+- One certificate issuer writes "Open Source Developer" as the organisation of
+  every single developer. There the personal name is compared.
+- A signature that points outside the file is reported as a lost signature. The
+  program is still read, because it can still start.
+- A missing library that nothing loads at start any more is a note. In the first
+  153 pairs of the field test this cut the failing `gone` results from 89 to 17.
+- .NET files that run on every processor have the type "any". They say x86 in the
+  header, and the first field test reported two of them wrongly.
+- The JSON file is also written when the comparison did not finish. Otherwise the
+  file of an earlier run could pass for the new result.

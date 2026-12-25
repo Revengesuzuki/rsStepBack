@@ -45,7 +45,8 @@ options=()
 [ -z "$ACCEPT" ] || options+=(--accept "$ACCEPT")
 [ -z "$WINDOWS_TABLE" ] || options+=(--windows-table "$WINDOWS_TABLE")
 
-"$work/bin/rsstepback" "$OLD" "$NEW" ${options[@]+"${options[@]}"} 2>&1 | tee "$work/result.txt"
+echo "json=$work/result.json" >> "$GITHUB_OUTPUT"
+"$work/bin/rsstepback" "$OLD" "$NEW" --json "$work/result.json" ${options[@]+"${options[@]}"} 2>&1 | tee "$work/result.txt"
 code=${PIPESTATUS[0]}
 
 {

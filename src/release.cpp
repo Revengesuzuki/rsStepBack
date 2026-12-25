@@ -53,7 +53,9 @@ private:
 std::unique_ptr<Release> open_release(const fs::path& path) {
     if (fs::is_directory(path)) return std::make_unique<Folder>(path);
     if (!fs::exists(path)) throw Damaged("does not exist");
-    return open_zip(read_file(path, UINT64_MAX));
+    auto data = read_file(path, UINT64_MAX);
+    if (data.size() > 1 && data[0] == 0x1f && data[1] == 0x8b) return open_tar_gz(data);
+    return open_zip(std::move(data));
 }
 
 }  // namespace rsb

@@ -1,0 +1,242 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Gzip as described in RFC 1952, and the tar headers of POSIX pax and GNU tar.
+#include <algorithm>
+#include <map>
+#include <optional>
+
+#include "inflate.hpp"
+#include "release.hpp"
+
+namespace rsb {
+namespace {
+
+std::vector<uint8_t> gunzip(Bytes file, uint64_t limit) {
+    std::vector<uint8_t> out;
+    for (uint64_t at = 0; at < file.size();) {
+        if (at) {  // several parts in a row are one file, and so is zero padding
+            const auto rest = file.part(at, file.size() - at).raw();
+            if (std::all_of(rest.begin(), rest.end(), [](uint8_t b) { return b == 0; })) break;
+        }
+        if (file.u16(at) != 0x8b1f) throw Damaged("unknown data after the gzip end");
+        const unsigned flags = file.u8(at + 3);
+        if (file.u8(at + 2) != 8 || flags & 0xe0) throw Damaged("unknown kind of gzip file");
+        at += 10;
+        if (flags & 4) at += 2ull + file.u16(at);
+        for (const unsigned text : {8u, 16u})  // name and comment
+            if (flags & text)
+                while (file.u8(at++)) {}
+        if (flags & 2) at += 2;
+        if (at > file.size()) throw Damaged("ends too early");
+
+        uint64_t used = 0;
+        const uint64_t room = limit - out.size();
+        auto part = inflate(file.part(at, file.size() - at), room + 1, &used);
+        if (part.size() > room) throw Damaged("unpacks to more than " + std::to_string(limit >> 20) + " MB");
+        at += used;
+        if (file.u32(at) != crc32(part)) throw Damaged("gzip checksum does not match");
+        if (file.u32(at + 4) != static_cast<uint32_t>(part.size())) throw Damaged("gzip size does not match");
+        at += 8;
+        if (out.empty())
+            out = std::move(part);
+        else
+            out.insert(out.end(), part.begin(), part.end());
+    }
+    return out;
+}
+
+struct Item {
+    uint64_t start = 0, size = 0;
+    std::string problem;  // why the content cannot be read
+};
+
+class Tar : public Release {
+public:
+    explicit Tar(std::vector<uint8_t> data) : data_(std::move(data)), file_(data_) {
+        if (file_.size() < block || !checksum_fits(0)) throw Damaged("the gzip file does not contain a tar archive");
+        uint64_t at = 0;
+        // Zeros mark the end. Some writers leave them out, and the gzip
+        // checksum has already shown that nothing was cut off.
+        while (at < file_.size() && !zeros(at)) at = header(at);
+    }
+
+    std::vector<uint8_t> read(size_t index, uint64_t limit) const override {
+        const Item& it = items_.at(index);
+        if (!it.problem.empty()) throw Damaged(it.problem);
+        const auto raw = file_.part(it.start, std::min(limit, it.size)).raw();
+        return {raw.begin(), raw.end()};
+    }
+
+private:
+    static constexpr uint64_t block = 512;
+    using Extra = std::map<std::string, std::string>;
+
+    bool zeros(uint64_t at) const {
+        const auto raw = file_.part(at, std::min(block, file_.size() - at)).raw();
+        return std::all_of(raw.begin(), raw.end(), [](uint8_t b) { return b == 0; });
+    }
+
+    bool checksum_fits(uint64_t at) const {
+        const auto raw = file_.part(at, block).raw();
+        uint32_t plain = 0;
+        int32_t with_sign = 0;  // written by some very old programs
+        for (size_t i = 0; i < block; ++i) {
+            const uint8_t b = i >= 148 && i < 156 ? uint8_t{' '} : raw[i];
+            plain += b, with_sign += static_cast<int8_t>(b);
+        }
+        try {
+            const uint64_t said = number(at + 148, 8);
+            return said == plain || (with_sign >= 0 && said == static_cast<uint32_t>(with_sign));
+        } catch (const Damaged&) {
+            return false;
+        }
+    }
+
+    // Octal text, or a binary number when the first bit is set.
+    uint64_t number(uint64_t at, unsigned count) const {
+        uint64_t v = 0;
+        if (file_.u8(at) & 0x80) {
+            if (file_.u8(at) != 0x80) throw Damaged("impossible number in the tar archive");
+            for (unsigned i = 1; i < count; ++i) {
+                if (v >> 56) throw Damaged("impossible number in the tar archive");
+                v = v << 8 | file_.u8(at + i);
+            }
+            return v;
+        }
+        const std::string text = field(at, count);
+        for (size_t i = text.find_first_not_of(' '); i < text.size() && text[i] != ' '; ++i) {
+            if (text[i] < '0' || text[i] > '7') throw Damaged("impossible number in the tar archive");
+            v = v << 3 | static_cast<unsigned>(text[i] - '0');
+        }
+        return v;
+    }
+
+    // Text that may fill its whole field and then has no zero at the end.
+    std::string field(uint64_t at, uint64_t count) const {
+        const auto raw = file_.part(at, count).raw();
+        return {raw.begin(), std::find(raw.begin(), raw.end(), 0)};
+    }
+
+    // Lines of "length key=value".
+    static void records(Bytes text, Extra& out) {
+        const auto raw = text.raw();
+        for (size_t at = 0; at < raw.size();) {
+            size_t length = 0, i = at;
+            for (; i < raw.size() && raw[i] >= '0' && raw[i] <= '9' && length < raw.size(); ++i)
+                length = length * 10 + raw[i] - '0';
+            if (i == raw.size() || raw[i] != ' ' || length > raw.size() - at || at + length < i + 2 ||
+                raw[at + length - 1] != '\n')
+                throw Damaged("unreadable extended tar header");
+            const std::string line(raw.begin() + static_cast<std::ptrdiff_t>(i) + 1,
+                                   raw.begin() + static_cast<std::ptrdiff_t>(at + length) - 1);
+            const size_t equals = line.find('=');
+            if (equals == std::string::npos) throw Damaged("unreadable extended tar header");
+            out[line.substr(0, equals)] = line.substr(equals + 1);
+            at += length;
+        }
+    }
+
+    // An empty value takes an earlier one back.
+    std::optional<std::string> extra(const std::string& key) const {
+        for (const Extra* from : {&next_, &all_})
+            if (const auto it = from->find(key); it != from->end())
+                return it->second.empty() ? std::nullopt : std::optional(it->second);
+        return std::nullopt;
+    }
+
+    static std::string tidy(const std::string& path) {
+        std::string out;
+        for (size_t at = 0; at <= path.size();) {
+            const size_t end = std::min(path.find('/', at), path.size());
+            const std::string piece = path.substr(at, end - at);
+            if (!piece.empty() && piece != ".") out += (out.empty() ? "" : "/") + piece;
+            at = end + 1;
+        }
+        return out;
+    }
+
+    // Reads one header with its content and returns the place of the next one.
+    uint64_t header(uint64_t at) {
+        if (!checksum_fits(at)) throw Damaged("tar header checksum does not match");
+        const char kind = static_cast<char>(file_.u8(at + 156));
+        const bool described = kind != 'x' && kind != 'g' && kind != 'L' && kind != 'K';
+        uint64_t size = number(at + 124, 12);
+        if (const auto said = extra("size"); described && said) {
+            size = 0;
+            for (const char c : *said) {
+                if (c < '0' || c > '9' || size > UINT64_MAX / 10 - 1) throw Damaged("impossible number in the tar archive");
+                size = size * 10 + static_cast<unsigned>(c - '0');
+            }
+        }
+        // Links, devices and folders have no content, whatever the size says.
+        if (kind >= '1' && kind <= '6') size = 0;
+        uint64_t start = at + block;
+        if (kind == 'S')  // the list of holes may go on in more blocks
+            for (uint64_t more = at + 482; file_.u8(more); more = start - block + 504) start += block;
+        if (!file_.has(start, size)) throw Damaged("ends too early");
+        const uint64_t next = std::min(start + (size + block - 1) / block * block, file_.size());
+
+        switch (kind) {
+            case 'x': records(file_.part(start, size), next_); return next;
+            case 'g': records(file_.part(start, size), all_); return next;
+            case 'L': next_["path"] = field(start, size); return next;
+            case 'K': next_["linkpath"] = field(start, size); return next;
+            default: break;
+        }
+        std::string path = field(at, 100), link = field(at + 157, 100);
+        const auto magic = file_.part(at + 257, 6).raw();
+        if (std::string(magic.begin(), magic.end()) == std::string("ustar\0", 6))
+            if (const std::string folder = field(at + 345, 155); !folder.empty()) path = folder + "/" + path;
+        path = extra("path").value_or(path);
+        link = extra("linkpath").value_or(link);
+        Item it{start, size, {}};
+        if (kind == 'S' || extra("GNU.sparse.major") || extra("GNU.sparse.map")) {
+            path = extra("GNU.sparse.name").value_or(path);
+            it.problem = "stored as a sparse file, which is not supported";
+        }
+        next_.clear();
+
+        const bool folder = kind == '5' || (!path.empty() && path.back() == '/');
+        path = tidy(path);
+        // Folders, devices, and the notes GNU tar keeps about a backup.
+        if (folder || path.empty() || kind == '3' || kind == '4' || kind == '6' || kind == 'V' || kind == 'D')
+            return next;
+        if (kind == 'M') throw Damaged("is one part of a larger tar archive");
+        Entry e{path, size, {}};
+        if (kind == '2') {
+            if (link.empty()) throw Damaged("tar link without a target");
+            e.link = link;
+        }
+        if (kind == '1') {  // a second name for an earlier file
+            const auto first = known_.find(tidy(link));
+            if (first == known_.end()) {
+                it.problem = "a hard link to " + link + ", which is not in the archive";
+            } else {
+                it = items_[first->second];
+                e.size = entries_[first->second].size, e.link = entries_[first->second].link;
+            }
+        }
+        // The last of two equal names wins, as when unpacking.
+        if (const auto [old, added] = known_.emplace(path, items_.size()); !added) {
+            entries_[old->second] = std::move(e);
+            items_[old->second] = std::move(it);
+        } else {
+            entries_.push_back(std::move(e));
+            items_.push_back(std::move(it));
+        }
+        return next;
+    }
+
+    std::vector<uint8_t> data_;
+    Bytes file_;
+    std::vector<Item> items_;
+    std::map<std::string, size_t> known_;
+    Extra next_, all_;  // pax records for the next file and for all that follow
+};
+
+}  // namespace
+
+std::unique_ptr<Release> open_tar_gz(const std::vector<uint8_t>& data, uint64_t limit) {
+    return std::make_unique<Tar>(gunzip(Bytes(data), limit));
+}
+
+}  // namespace rsb

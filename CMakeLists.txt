@@ -15,8 +15,9 @@ if(RSB_STATIC AND MSVC)
 endif()
 
 add_library(rsb STATIC
-  src/binary.cpp src/compare.cpp src/elf.cpp src/inflate.cpp src/macho.cpp
-  src/pe.cpp src/release.cpp src/zip.cpp)
+  src/binary.cpp src/compare.cpp src/elf.cpp src/inflate.cpp src/json.cpp
+  src/macho.cpp src/pe.cpp src/release.cpp src/signer.cpp src/tar.cpp
+  src/zip.cpp)
 target_include_directories(rsb PUBLIC src)
 if(MSVC)
   target_compile_options(rsb PUBLIC /W4 /utf-8)

@@ -23,9 +23,10 @@ static void program(const Data& d) {
     }
 }
 
-static void archive(const Data& d) {
+template <class Open>
+static void archive(Open&& open) {
     try {
-        const auto r = open_zip(d);
+        const auto r = open();
         for (size_t i = 0; i < r->entries().size(); ++i) (void)r->read(i);
         Options options;
         (void)compare(*r, *r, options);
@@ -36,10 +37,10 @@ static void archive(const Data& d) {
 }
 
 template <class F>
-static void damage(const Data& good, F&& use, std::mt19937& random, int rounds) {
-    for (size_t n = 0; n < good.size(); ++n) use(Data(good.begin(), good.begin() + static_cast<long>(n)));
+static void damage(const Data& good, F&& use, std::mt19937& random, int rounds, size_t step = 1) {
+    for (size_t n = 0; n < good.size(); n += step) use(Data(good.begin(), good.begin() + static_cast<long>(n)));
     static constexpr uint8_t nasty[] = {0, 1, 0x7f, 0x80, 0xff};
-    for (size_t at = 0; at < good.size(); ++at)
+    for (size_t at = 0; at < good.size(); at += step)
         for (const uint8_t v : nasty) {
             Data d = good;
             d[at] = v;
@@ -75,15 +76,36 @@ static void expensive() {
 int main() {
     std::mt19937 random(20261225);
     std::vector<Data> programs{make_pe(), make_elf(), make_macho(), make_fat({make_macho(), make_macho()})};
+    MachOptions apple;
+    apple.certificate = make_cms({"Demo", "", "AB12", 0x0c, true});
+    programs.push_back(make_macho(apple));
     PeOptions narrow;
-    narrow.wide = false, narrow.is_signed = true;
+    narrow.wide = false, narrow.is_signed = true, narrow.certificate = make_cms({"Demo", "Demo Inc.", ""});
     programs.push_back(make_pe(narrow));
     ElfOptions old;
     old.wide = false, old.big = true, old.versions.push_back({"GLIBC_2.30", true, "x"});
     programs.push_back(make_elf(old));
 
     for (const Data& d : programs) damage(d, program, random, 20000);
-    damage(make_zip({{"a/tool.exe", make_pe()}, {"a/link", {'t'}, 0120777}, {"a/text", {'h', 'i'}}}), archive, random, 20000);
+    const auto zip = [](const Data& d) { archive([&] { return open_zip(d); }); };
+    damage(make_zip({{"a/tool.exe", make_pe()}, {"a/link", {'t'}, 0120777}, {"a/text", {'h', 'i'}}}), zip, random, 20000);
+
+    // Once around the gzip data, once inside it, where the checksum cannot help.
+    const std::string path = "22 path=a/long-name.so\n";
+    const Data tar = make_tar({{"a/tool", make_elf()}, {"pax", {path.begin(), path.end()}, 'x'}, {"short", {'x'}},
+                               {"a/hard", {}, '1', "a/tool"}, {"a/soft", {}, '2', "tool"}, {"a/text", {'h', 'i'}}});
+    const auto gz = [](const Data& d) { archive([&] { return open_tar_gz(d); }); };
+    damage(make_gz(tar), gz, random, 2000, 11);
+    damage(tar, [&](const Data& d) { gz(make_gz(d)); }, random, 2000, 11);
+    // Any header field with a checksum that fits again.
+    for (size_t at = 0; at < 512; ++at)
+        for (const int v : {0, 0x31, 0x80, 0xff})
+            for (const size_t header : {size_t{0}, tar.size() - 1024 - 1024 - 512}) {
+                Data d = tar;
+                d[header + at] = static_cast<uint8_t>(v);
+                seal_tar(d, header);
+                gz(make_gz(d));
+            }
     expensive();
 
     CHECK(refused > 1000);

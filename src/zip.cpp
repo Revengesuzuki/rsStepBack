@@ -57,11 +57,11 @@ public:
 
 private:
     uint64_t find_end() const {
-        if (file_.size() < 22) throw Damaged("not a folder or a zip file");
+        if (file_.size() < 22) throw Damaged("not a folder, a zip file or a tar.gz file");
         const uint64_t last = file_.size() - 22, first = last > 65535 ? last - 65535 : 0;
         for (uint64_t at = last;; --at) {
             if (file_.u32(at) == 0x06054b50 && at + 22 + file_.u16(at + 20) == file_.size()) return at;
-            if (at == first) throw Damaged("not a folder or a complete zip file");
+            if (at == first) throw Damaged("not a folder, a complete zip file or a tar.gz file");
         }
     }
 

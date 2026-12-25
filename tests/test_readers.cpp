@@ -81,6 +81,12 @@ static void others() {
     CHECK(read({}).format == Format::none);
     CHECK(read({'M', 'Z', 0}).format == Format::none);
     CHECK(read({'#', '!', '/', 'b', 'i', 'n', '/', 's', 'h'}).format == Format::none);
+    // A DOS program, and a Windows program that was cut off.
+    Data dos(64, 0xff);
+    dos[0] = 'M', dos[1] = 'Z', dos[0x18] = 0x1e, dos[0x19] = 0;
+    CHECK(read(dos).format == Format::none);
+    dos[0x18] = 0x40;
+    DAMAGED("readable PE header", read(dos));
     // Java 17 class file: same start as a universal macOS file.
     CHECK(read({0xca, 0xfe, 0xba, 0xbe, 0, 0, 0, 61, 0, 1, 2, 3}).format == Format::none);
 
