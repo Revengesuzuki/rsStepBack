@@ -60,8 +60,11 @@ bool read_slice(Bytes f, Binary& out, Signature& signature) {
         std::optional<uint32_t> minimum;
         if (command == 0x32 && c.u32(8, big) == 1) minimum = c.u32(12, big);  // built for macOS
         if (command == 0x24) minimum = c.u32(8, big);
-        if (minimum)
-            out.needs["macOS " + arch] = {{*minimum >> 16, (*minimum >> 8) & 255}, "declared in the " + arch + " part", {}};
+        if (minimum) {
+            Version version{*minimum >> 16, (*minimum >> 8) & 255};
+            if (*minimum & 255) version.push_back(*minimum & 255);
+            out.needs["macOS " + arch] = {std::move(version), "declared in the " + arch + " part", {}};
+        }
         if (command == 0x0c || command == 0x8000001f || command == 0x80000023)
             out.libraries.insert(c.text(c.u32(8, big)));
         if (command == 0x1d) signature = signature_kind(f.part(c.u32(8, big), c.u32(12, big)), out);

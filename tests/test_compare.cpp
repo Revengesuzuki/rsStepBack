@@ -1,39 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include <algorithm>
-#include <sstream>
-
-#include "check.hpp"
+#include "compare_run.hpp"
 #include "json.hpp"
-#include "samples.hpp"
-
-using namespace rsb;
-
-static std::vector<Finding> run(const std::vector<ZipItem>& a, const std::vector<ZipItem>& b, Options o = {}) {
-    return compare(*release(a), *release(b), o);
-}
-static const Finding* find(const std::vector<Finding>& all, Level level, const std::string& check) {
-    const auto it = std::find_if(all.begin(), all.end(), [&](const Finding& f) { return f.level == level && f.check == check; });
-    return it == all.end() ? nullptr : &*it;
-}
-static int lost(const std::vector<Finding>& all) {
-    return static_cast<int>(std::count_if(all.begin(), all.end(), [](const Finding& f) { return f.level == Level::lost; }));
-}
-static Accepted accept(const std::string& text) {
-    std::istringstream in(text);
-    return Accepted(in);
-}
-static Data exe(uint32_t build, std::vector<std::string> functions = {"ExitProcess"}, uint16_t major = 6) {
-    PeOptions o;
-    o.version = {1, 0, build, 0}, o.major = major;
-    o.imports = {{"KERNEL32.dll", std::move(functions)}};
-    return make_pe(o);
-}
-static Data elf(const std::string& version, bool program = true, const std::string& needs = "libc.so.6",
-                std::vector<std::string> more = {}) {
-    ElfOptions o;
-    o.program = program, o.library = needs, o.versions = {{version, false, "f"}}, o.more_libraries = std::move(more);
-    return make_elf(o);
-}
 
 static void windows() {
     auto r = run({{"a.exe", exe(1)}}, {{"a.exe", exe(2)}});
@@ -358,7 +325,7 @@ static void files() {
     Options up;
     up.accepted = accept("macos 14.0");
     CHECK(lost(run({{"a", make_macho()}}, {{"a", make_macho(newer)}}, up)) == 0);
-    r = run({{"T.app/Contents/MacOS/a", make_macho()}}, {{"T.app/Contents/MacOS/a", make_macho(newer)}});
+    r = run({{"T.app/Contents/Resources/a", make_macho()}}, {{"T.app/Contents/Resources/a", make_macho(newer)}});
     CHECK(lost(r) == 0);
     CHECK(find(r, Level::note, "macos"));
 

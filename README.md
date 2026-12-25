@@ -40,13 +40,13 @@ To build it, you need a C++20 compiler and CMake 3.20 or newer:
 
 Run it after your build and before you publish:
 
-    - uses: Revengesuzuki/rsStepBack@v0.3.0
+    - uses: Revengesuzuki/rsStepBack@v0.3.1
       with:
         old: downloads/tool-1.4.zip
         new: dist/tool-1.5.zip
 
-The step fails when something was lost and writes the full list to the run
-summary. `main`, `accept` and `windows-table` are the options described below.
+The step fails when something was lost and writes the result to the run
+summary, with up to five files per finding. `main`, `accept` and `windows-table` are the options described below.
 The output `json` holds the path of the [result as JSON](#json). The action
 builds rsStepBack from source, which takes a few seconds. A job can use it
 several times, once for each package.
@@ -54,7 +54,7 @@ several times, once for each package.
 If the last release is on GitHub, the action can fetch it. Give the name of one
 file in it, with `*` for the parts that change:
 
-    - uses: Revengesuzuki/rsStepBack@v0.3.0
+    - uses: Revengesuzuki/rsStepBack@v0.3.1
       with:
         old-asset: tool-*-linux.zip
         new: dist/tool-1.5-linux.zip
@@ -108,6 +108,10 @@ in the same way.
 
 More than five programs or libraries missing from the same folder are one finding.
 
+When the only program of a release has a new name, it is compared with the old
+one, and the name is a note. A Windows program for x86 can take the place of one for x64,
+because every Windows for x64 starts it.
+
 An Intel program for macOS that loses a signature without a certificate is also
 a note, because only Apple's own processors insist on one.
 
@@ -121,11 +125,13 @@ release has several programs, the one called like the release is checked, such a
 `tool.exe` in `tool-1.5-windows.zip`. Use `--main tool` to name another one.
 
 A Windows program has a version field and a macOS application has an
-`Info.plist` in XML form; there the number must rise. A field that stays the same
-and never matched the number of the release is ignored. Other programs are
+`Info.plist` in XML form; there the number must rise. A number that stays the same
+and never matched the one of the release is ignored. Other programs are
 searched for the number as text. The numbers to look for come from the names, such as
 `tool-1.4.0.zip`, or from `--old-version` and `--new-version`. If the old
 number is still in its old place and the new one is nowhere, that is a loss.
+An Electron application for Linux is listed as `NOT CHECKED`, because its number
+is in another file.
 
 We tried this on 193 steps between real releases. It confirmed 161 and said
 `NOT CHECKED` for 32, with no false loss. When the same old build was
@@ -215,7 +221,7 @@ No table is included at the moment.
 
     {
       "format": 1,
-      "rsstepback": "0.3.0",
+      "rsstepback": "0.3.1",
       "result": "lost",
       "old": "tool-1.4.zip",
       "new": "tool-1.5.zip",
@@ -232,7 +238,16 @@ it. `format` goes up when a field changes its meaning or disappears.
 
 ## How often it is wrong
 
-We ran it on 752 steps between real releases that we had not used while writing
+Expect about one false alarm in five failing runs from version 0.3.0. We
+took 1516 steps between releases of 330 projects by lot, none of which we had used before. 126 steps failed.
+In 25 of them nobody loses anything, for example because a program only got a new
+name or macOS now brings the library itself. 15 of the 214 single results were
+wrong. We wrote the limits down before the test, and both were missed.
+
+Version 0.3.1 knows 16 of those 25 cases. We have not tested it on new releases
+yet, so we cannot say how often it is wrong now.
+
+An earlier test looked better: 752 steps that we had not used while writing
 the rules. 35 of them failed. We repeated the 105 results behind those with other
 tools. One was wrong: a tar.gz file stored its programs with holes, which
 rsStepBack could not read then and can now. We do not know which of the other
@@ -303,9 +318,8 @@ Neither test covers what rsStepBack does not look for: processor instructions
 such as AVX2, functions looked up while running, features left out of a build, and
 newly used Windows functions, which are listed as `NOT CHECKED` without a table.
 
-`NOT CHECKED` is common. In the 752 steps mentioned above the version was
-not checked in 154, mostly because the release had several programs, and 102
-listed new Windows functions.
+`NOT CHECKED` is common. In the 1516 steps mentioned above the version was
+not checked in 244, and 220 listed new Windows functions.
 
 ## Limits
 

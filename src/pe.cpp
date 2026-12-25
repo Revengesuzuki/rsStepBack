@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include <algorithm>
 #include <utility>
 
 #include "binary.hpp"
@@ -8,7 +7,7 @@ namespace rsb {
 namespace {
 
 struct Section {
-    uint32_t address, span, offset, stored;
+    uint32_t address, size, offset, stored;
 };
 
 class Pe {
@@ -22,8 +21,7 @@ public:
         const uint64_t table = optional_ + file.u16(header + 20ull);
         for (unsigned i = 0; i < file.u16(header + 6ull); ++i) {
             const uint64_t at = table + 40ull * i;
-            sections_.push_back({file.u32(at + 12), std::max(file.u32(at + 8), file.u32(at + 16)),
-                                 file.u32(at + 20), file.u32(at + 16)});
+            sections_.push_back({file.u32(at + 12), file.u32(at + 8), file.u32(at + 20), file.u32(at + 16)});
             const Section& s = sections_.back();
             if (s.offset && s.stored && !file.has(s.offset, s.stored)) throw Damaged("cut short");
         }
@@ -37,11 +35,12 @@ public:
 
     // Loaded address to place in the file.
     uint64_t place(uint64_t address) const {
-        for (const Section& s : sections_) {
-            if (address < s.address || address - s.address >= s.span) continue;
-            if (address - s.address >= s.stored) break;
-            return address - s.address + s.offset;
-        }
+        // Some sections store more than their size. Godot puts a whole game into one
+        // of 8 bytes, so the sections that really have the address come first.
+        for (const bool strict : {true, false})
+            for (const Section& s : sections_)
+                if (address >= s.address && address - s.address < s.stored && (!strict || address - s.address < s.size))
+                    return address - s.address + s.offset;
         throw Damaged("PE address outside every section");
     }
 

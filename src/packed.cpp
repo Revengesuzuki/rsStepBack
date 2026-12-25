@@ -100,9 +100,12 @@ void read_packed(Bytes file, Binary& out) {
     out.packed = "PyInstaller";
     try {
         auto inner = read_members(pyinstaller_members(file, *end));
-        mark_start(inner, Bytes(file.part(*end + 24, 64)).text(0, 64));
+        const std::string python = Bytes(file.part(*end + 24, 64)).text(0, 64);
+        mark_start(inner, python);
         std::set<std::string> brought;
         for (const Inner& i : inner) brought.insert(file_name(i.name));
+        // Without "one file" the Python library lies next to the program.
+        if (!python.empty() && !brought.contains(file_name(python))) out.libraries.insert(python);
 
         // What the files inside need from the system, the program needs too.
         for (const Inner& i : inner) {
