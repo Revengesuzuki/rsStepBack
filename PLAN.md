@@ -321,6 +321,44 @@ and compared with 0.2.0 nothing was lost.
   program against a folder with one text file. The tests in the repository
   missed a mistake there, and the workflow found it after the merge.
 
+## A test on unused releases, 26 December 2026
+
+This part was written before the first comparison. README.md says that the last
+field test shared releases with the rules, so 0.3.0 gets a set that no rule has seen.
+
+The set: 1516 steps between releases of 330 projects. They come from four public
+lists of downloadable programs: command line tools for all systems, programs for Windows,
+applications for macOS, and AppImages. We removed every project whose name occurs anywhere
+in our earlier work, including the 686 whose commits we searched. Then a script
+shuffled each list with a fixed seed and took the first projects that had at least two of
+the newest releases for download, with files up to 120 MB. Per file it takes the newest five plain version numbers.
+
+| List | Projects | Steps |
+| --- | ---: | ---: |
+| Command line tools | 60 | 556 |
+| Windows | 160 | 580 |
+| macOS | 80 | 277 |
+| AppImage | 30 | 103 |
+
+We do not name projects here. The list of all download addresses has the SHA-256
+`8a6877c0111593aa2033e2e1d803ed8785c28b1ca00133cb4ba40982bb3dd64f`.
+
+How it is measured:
+
+- The program is the Linux package of 0.3.0. It gets the two files and the two
+  version numbers from the tags, as in the action, and nothing else.
+- A result is wrong when other tools read something else in the files.
+- A failing step is a false alarm when the files are as we say, but everyone who
+  could use the old release can use the new one in the same way. Examples are a
+  program that only moved or has a new name. A newer system, a missing processor
+  or a missing signature is never a false alarm, even if it was meant.
+- A loss is missed when the second program, the one of the 1306 steps, sees it
+  and our output does not.
+
+Limits: at most 1 in 20 results wrong and at most 1 in 10 failing steps a false
+alarm. The numbers of the first run go into README.md. Repairs come after it,
+each one with a test that fails first, and do not change those numbers.
+
 ## Next
 
 1. Until 20 January only bugs, unless one of the open questions is answered: the
