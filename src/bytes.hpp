@@ -14,6 +14,11 @@ struct Damaged : std::runtime_error {
     using std::runtime_error::runtime_error;
 };
 
+// Nothing wrong with the file, but this program cannot read it.
+struct Unsupported : Damaged {
+    using Damaged::Damaged;
+};
+
 // Read-only view of a file. Every read is checked against the end.
 class Bytes {
 public:

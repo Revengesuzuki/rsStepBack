@@ -38,6 +38,9 @@ struct Binary {
     std::set<std::string> arch;  // "any" for .NET code without a fixed processor
     std::set<std::string> libraries;  // loaded at start
     std::vector<Import> imports;      // PE only, resolved at start
+    // Files that .NET code refers to, see plain_library. Loaded when first used.
+    std::set<std::string> references;
+    bool references_known = true;
     std::map<std::string, Need> needs;  // "GLIBC", "GLIBCXX", "CXXABI", "macOS x86_64"...
     std::optional<Version> subsystem;
     std::optional<Version> file_version;
@@ -56,6 +59,10 @@ Binary read_binary(Bytes file);
 
 // Both are empty when the certificate cannot be found.
 std::pair<std::string, std::string> read_signer(Bytes cms, bool apple);
+
+// "Demo.Core.dll", "libdemo.so.1" -> "demo.core", "demo". .NET code leaves such parts out.
+std::string plain_library(const std::string& name);
+void read_net(Bytes metadata, std::set<std::string>& references);
 
 void read_pe(Bytes file, uint32_t header, Binary& out);
 void read_elf(Bytes file, Binary& out);

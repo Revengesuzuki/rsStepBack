@@ -74,10 +74,39 @@ inline Data make_cms(const SignerOptions& o) {
     return tagged(0x30, {{6, 9, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 1, 7, 2}, tagged(0xa0, {signed_data}, o.open_end)}, o.open_end);
 }
 
+// Tables of a .NET file: one method, one native library when the first name
+// ends in .dll, and the other names as assemblies.
+inline Data make_net(const std::vector<std::string>& names) {
+    std::string strings(1, '\0');
+    std::vector<size_t> native, managed;
+    for (const std::string& n : names) {
+        (n.ends_with(".dll") ? native : managed).push_back(strings.size());
+        strings += n + '\0';
+    }
+    Maker t;
+    t.put(4, 2, 1), t.put(6, 0, 1);
+    t.put(8, uint64_t{1} | uint64_t{1} << 6 | uint64_t{1} << 0x1a | uint64_t{1} << 0x23, 8), t.put(16, 0, 8);
+    t.put(24, 1, 4), t.put(28, 1, 4), t.put(32, native.size(), 4), t.put(36, managed.size(), 4);
+    size_t at = 40 + 10 + 14;  // after the module and the method
+    t.put(at, 0, 2);
+    for (const size_t n : native) t.put(at, n, 2), at += 2;
+    for (const size_t n : managed) t.put(at + 14, n, 2), t.put(at + 18, 0, 2), at += 20;
+    Maker m;
+    m.put(0, 0x424a5342, 4), m.put(12, 4, 4), m.text(16, "v4"), m.put(20, 0, 2), m.put(22, 2, 2);
+    const size_t first = 24 + 12 + 20, second = first + t.data.size();
+    m.put(24, first, 4), m.put(28, t.data.size(), 4), m.text(32, "#~");
+    m.put(36, second, 4), m.put(40, strings.size(), 4), m.text(44, "#Strings");
+    m.put(first - 1, 0, 1);
+    m.data.insert(m.data.end(), t.data.begin(), t.data.end());
+    m.data.insert(m.data.end(), strings.begin(), strings.end());
+    return m.data;
+}
+
 struct PeOptions {
     bool wide = true, library = false, is_signed = false;
     Data certificate;  // CMS message for a signed file
     uint32_t net = 0;  // flags of a .NET file
+    std::vector<std::string> references;
     uint16_t machine = 0x8664;
     uint16_t major = 6, minor = 0;
     std::vector<std::pair<std::string, std::vector<std::string>>> imports{{"KERNEL32.dll", {"ExitProcess"}}};
@@ -128,7 +157,10 @@ inline Data make_pe(const PeOptions& o = {}) {
     if (o.net) {
         const size_t at = (free + 7) / 8 * 8;
         m.put(dirs + 112, at + shift, 4), m.put(dirs + 116, 72, 4), m.put(at + 16, o.net, 4), m.put(at + 71, 0, 1);
-        free = at + 72;
+        const Data metadata = make_net(o.references);
+        m.put(at + 8, at + 72 + shift, 4), m.put(at + 12, metadata.size(), 4);
+        m.data.insert(m.data.end(), metadata.begin(), metadata.end());
+        free = m.data.size();
     }
     if (!o.version.empty()) {
         const size_t rs = (free + 15) / 16 * 16;

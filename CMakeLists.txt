@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(rsStepBack VERSION 0.2.0 LANGUAGES CXX)
+project(rsStepBack VERSION 0.3.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -16,7 +16,7 @@ endif()
 
 add_library(rsb STATIC
   src/binary.cpp src/compare.cpp src/elf.cpp src/inflate.cpp src/json.cpp
-  src/macho.cpp src/pe.cpp src/release.cpp src/signer.cpp src/tar.cpp
+  src/macho.cpp src/net.cpp src/pe.cpp src/release.cpp src/signer.cpp src/tar.cpp
   src/zip.cpp)
 target_include_directories(rsb PUBLIC src)
 if(MSVC)
