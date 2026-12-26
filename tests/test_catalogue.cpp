@@ -495,6 +495,9 @@ static void zeros_at_the_end() {
     CHECK(find(run(tool("1.9.6"), tool("1.9.6"), numbers("1.9.6", "1.9.7.0", "tool.zip")), Level::lost, "version"));
     // The two differ only in the zero.
     CHECK(find(run(tool("1.9.6"), tool("1.9.6"), numbers("1.9.6", "1.9.6.0", "tool.zip")), Level::lost, "version"));
+    // A program that leaves out the last number says the same in 1.9.7.1.
+    CHECK(lost(run(tool("1.9.7"), tool("1.9.7"), numbers("1.9.7.0", "1.9.7.1", "tool.zip"))) == 0);
+    CHECK(find(run(tool("1.9.7.0"), tool("1.9.7.0"), numbers("1.9.7.0", "1.9.7.1", "tool.zip")), Level::lost, "version"));
 }
 
 // Modules of Python and examples are often marked as programs, and nobody can start one in an AppImage.
@@ -511,8 +514,103 @@ static void modules_marked() {
         CHECK(lost(images({tool, package, script(name, 0100755)}, {tool, package, script(name, 0100644)})) == 1);
 }
 
+static ZipItem linked(const std::string& name, const std::string& to) { return {name, text(to), 0120777}; }
+static std::vector<Finding> archives(const std::vector<std::pair<std::string, std::vector<ZipItem>>>& a, const std::vector<std::pair<std::string, std::vector<ZipItem>>>& b) {
+    Options o = numbers("", "");
+    return compare(Several(a), Several(b), o);
+}
+
+// A library or program that one AppImage lost came into another one at the same time.
+static void changed_sides() {
+    const ZipItem one{"usr/bin/one", elf("GLIBC_2.17", true, "libc.so.6", {"libshape.so.3"})}, two{"usr/bin/two", elf("GLIBC_2.17")};
+    const ZipItem shape{"usr/lib/libshape.so.3", elf("GLIBC_2.17", false)}, helper{"usr/libexec/helper", texts(true, 0, 40)};
+    for (const std::string number : {"1.4", "1.5"}) {
+        const std::string first = "one-" + number + ".AppImage", second = "two-" + number + ".AppImage";
+        CHECK(find(archives({{"one-1.4.AppImage", {one, shape}}, {"two-1.4.AppImage", {two}}}, {{first, {one}}, {second, {two, shape}}}), Level::lost, "gone"));
+        const auto r = archives({{"one-1.4.AppImage", {two, helper}}, {"two-1.4.AppImage", {two}}}, {{first, {two}}, {second, {two, helper}}});
+        CHECK(missing(r) == 1 && !find(r, Level::note, "renamed"));
+    }
+    // The only program of the last release is gone, and the only new one is in the other AppImage.
+    const ZipItem read_me{"read.me", text("#")};
+    CHECK(missing(archives({{"one.AppImage", {read_me, helper}}, {"two.AppImage", {read_me}}}, {{"one.AppImage", {read_me}}, {"two.AppImage", {read_me, two}}})) == 1);
+    // Both have a new folder for the same program.
+    const auto in = [](const std::string& name, const std::string& place, const std::string& glibc) { return std::pair(name, std::vector<ZipItem>{{place + "tool", elf(glibc)}}); };
+    CHECK(find(archives({in("tool-a.AppImage", "usr/bin/", "GLIBC_2.17"), in("tool-b.AppImage", "usr/bin/", "GLIBC_2.17")},
+                        {in("tool-a.AppImage", "opt/tool/", "GLIBC_2.38"), in("tool-b.AppImage", "opt/tool/", "GLIBC_2.38")}), Level::lost, "glibc"));
+}
+
+// Two programs with one name. Only one of them can have moved to the new place.
+static void one_place_for_two() {
+    const ZipItem tool{"tool", elf("GLIBC_2.17")}, first{"bin/helper", elf("GLIBC_2.17")}, second{"lib/helper", elf("GLIBC_2.16")}, moved{"libexec/helper", elf("GLIBC_2.15")};
+    CHECK(lost(run({tool, first}, {tool, moved}, numbers("", ""))) == 0);
+    CHECK(lost(run({tool, first, second}, {tool, moved}, numbers("", ""))) == 1);
+    CHECK(lost(run({tool, first, second}, {tool, moved, {"share/helper", second.data}}, numbers("", ""))) == 0);
+}
+
+// The library lies in the folder of the program, and the name of a folder above it has the number of the release.
+static void beside_the_program() {
+    const ZipItem user{"usr/bin/one", elf("GLIBC_2.17", true, "libc.so.6", {"libshape.so.3"})}, shape{"usr/bin/libshape.so.3", elf("GLIBC_2.17", false)};
+    CHECK(find(archives({{"one-1.4.AppImage", {user, shape}}}, {{"one-1.5.AppImage", {user}}}), Level::lost, "gone"));
+    CHECK(find(archives({{"one-1.4.AppImage", {user, shape}}}, {{"one-1.4.AppImage", {user}}}), Level::lost, "gone"));
+    const ZipItem read_me{"read.me", text("#")};
+    CHECK(find(run({read_me, {"tool-1.4/one", user.data}, {"tool-1.4/libshape.so.3", shape.data}}, {read_me, {"tool-1.5/one", user.data}}, numbers("", "")), Level::lost, "gone"));
+    PeOptions o;
+    o.imports = {{"KERNEL32.dll", {"ExitProcess"}}, {"shape.dll", {"draw"}}};
+    const Data program = make_pe(o);
+    o.library = true, o.imports = {{"KERNEL32.dll", {"ExitProcess"}}};
+    const ZipItem update{"Update.exe", exe(1)}, dll{"app-1.4.0/shape.dll", make_pe(o)};
+    CHECK(find(run({update, {"app-1.4.0/tool.exe", program}, dll}, {update, {"app-1.5.0/tool.exe", program}}, numbers("", "")), Level::lost, "gone"));
+}
+
+// Of two AppImages one kept its name.
+static void one_renamed() {
+    const ZipItem user{"usr/bin/one", elf("GLIBC_2.17", true, "libc.so.6", {"libshape.so.3"})}, shape{"usr/lib/libshape.so.3", elf("GLIBC_2.17", false)};
+    const std::vector<ZipItem> all{user, shape};
+    const auto r = archives({{"tool.AppImage", all}, {"tool-arm.AppImage", all}}, {{"tool-intel.AppImage", {user}}, {"tool-arm.AppImage", all}});
+    CHECK(std::any_of(r.begin(), r.end(), [](const Finding& f) { return f.level == Level::lost && f.path.ends_with("libshape.so.3"); }));
+}
+
+// A link or the menu entry starts the script itself, and then the mark counts.
+static void script_by_link() {
+    const ZipItem tool{"usr/bin/tool", elf("GLIBC_2.17")}, package{"usr/share/app/__init__.py", text("#")}, menu{"app.desktop", text("[Desktop Entry]\nExec=app %f\n")};
+    const auto script = [](const std::string& name, uint32_t mode) { return ZipItem{name, text("#!/usr/bin/env python3\n"), mode}; };
+    for (const std::string name : {"usr/share/app/start.py", "usr/lib/python3/dist-packages/app/start.py"}) {
+        const auto check = [&](const std::vector<ZipItem>& more) {
+            std::vector<ZipItem> a{tool, package, script(name, 0100755)}, b{tool, package, script(name, 0100644)};
+            a.insert(a.end(), more.begin(), more.end()), b.insert(b.end(), more.begin(), more.end());
+            return lost(images(a, b));
+        };
+        CHECK(check({menu, linked("usr/bin/app", "../../" + name)}) == 1);
+        CHECK(check({linked("AppRun", name)}) == 1);
+        CHECK(check({menu, linked("usr/bin/other", "../../" + name)}) == 0);
+    }
+}
+
+// A library for another processor has the right name, but the program cannot load it.
+static void name_of_another_processor() {
+    ElfOptions o;
+    o.library = "libstdc++.so.6", o.versions = {{"GLIBCXX_3.4.30", false, "f"}};
+    const ZipItem user{"usr/bin/tool", make_elf(o)}, wide{"usr/lib/libstdc++.so.6", elf("GLIBC_2.17", false)};
+    o = {};
+    o.program = false, o.wide = false, o.machine = 3;
+    const ZipItem small{"usr/lib32/libstdc++.so.6", make_elf(o)}, link{"usr/lib32/libstdc++.so", text("libstdc++.so.6"), 0120777};
+    CHECK(find(images({user, wide, small}, {user, small}), Level::lost, "glibcxx"));
+    CHECK(!find(images({user, small}, {user, small}), Level::lost, "glibcxx"));
+    CHECK(lost(images({user, wide, small, link}, {user, wide, small, link})) == 0);
+    // The program starts to need a library, and only one for x86 is there.
+    PeOptions p;
+    const Data before = make_pe(p);
+    p.imports.push_back({"libshape.dll", {"draw"}});
+    const Data now = make_pe(p);
+    p.imports.pop_back(), p.library = true;
+    const Data right = make_pe(p);
+    p.machine = 0x14c, p.wide = false;
+    CHECK(lost(run({{"tool.exe", before}}, {{"tool.exe", now}, {"libshape.dll", right}}, numbers("", ""))) == 0);
+    CHECK(find(run({{"tool.exe", before}}, {{"tool.exe", now}, {"libshape.dll", make_pe(p)}}, numbers("", "")), Level::lost, "library"));
+}
+
 int main() {
-    for (const auto block : {one_library, zeros_at_the_end, modules_marked, several, started_by_link, of_the_desktop_by_link, menu_version, other_processor, asked_in_other_ways, warnings, first_program, of_the_desktop, unreachable, linked_in, joined, packages_of_electron, image_is_for_linux, weak_libraries, companies, versions, runtimes, lists_of_net, python})
+    for (const auto block : {changed_sides, one_place_for_two, name_of_another_processor, beside_the_program, one_renamed, script_by_link, one_library, zeros_at_the_end, modules_marked, several, started_by_link, of_the_desktop_by_link, menu_version, other_processor, asked_in_other_ways, warnings, first_program, of_the_desktop, unreachable, linked_in, joined, packages_of_electron, image_is_for_linux, weak_libraries, companies, versions, runtimes, lists_of_net, python})
         try {
             block();
         } catch (const std::exception& e) {
