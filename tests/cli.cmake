@@ -63,4 +63,18 @@ expect(2 "not a folder" ${WORK}/old ${WORK}/accept.txt)
 expect(2 "is not a version number" ${WORK}/old ${WORK}/new --new-version one)
 expect(2 "unknown option" ${WORK}/old ${WORK}/new --wat x)
 expect(2 "Compares two releases" ${WORK}/old)
+
+# Text files from Windows start with a mark, and PowerShell writes two bytes per letter.
+string(ASCII 239 187 191 mark)
+file(WRITE ${WORK}/marked.txt "${mark}gone ${name}\n")
+expect(0 "ACCEPTED  gone" ${WORK}/old ${WORK}/without --accept ${WORK}/marked.txt)
+string(ASCII 255 254 wide)
+file(WRITE ${WORK}/wide.txt "${wide}")
+expect(2 "save it as UTF-8" ${WORK}/old ${WORK}/without --accept ${WORK}/wide.txt)
+expect(2 "save it as UTF-8" ${WORK}/old ${WORK}/without --changes ${WORK}/wide.txt)
+foreach(option accept changes windows-table)
+  expect(2 "cannot be opened" ${WORK}/old ${WORK}/without --${option} ${WORK}/old)
+endforeach()
+# Only the last one would count.
+expect(2 "given twice" ${WORK}/old ${WORK}/without --accept ${WORK}/accept.txt --accept ${WORK}/marked.txt)
 expect(0 "Exit code" --help)

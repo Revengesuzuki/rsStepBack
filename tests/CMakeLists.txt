@@ -1,4 +1,4 @@
-foreach(name readers zip tar image damage compare unused)
+foreach(name readers zip tar image damage compare unused quiet)
   add_executable(test_${name} test_${name}.cpp)
   target_link_libraries(test_${name} PRIVATE rsb)
   add_test(NAME ${name} COMMAND test_${name})
@@ -6,3 +6,6 @@ endforeach()
 add_test(NAME cli COMMAND ${CMAKE_COMMAND} -DTOOL=$<TARGET_FILE:rsstepback> -DVERSION=${PROJECT_VERSION}
   "-DRUNNER=${CMAKE_CROSSCOMPILING_EMULATOR}"
   -DWORK=${CMAKE_CURRENT_BINARY_DIR}/cli -P ${CMAKE_CURRENT_SOURCE_DIR}/cli.cmake)
+if(UNIX)
+  add_test(NAME action COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/action/local.sh $<TARGET_FILE:rsstepback> ${CMAKE_CURRENT_BINARY_DIR}/action)
+endif()
