@@ -151,8 +151,56 @@ static void in_archives() {
     CHECK(!find(found, Level::note, "files") && lost(found) == 0 && find(found, Level::unknown, "packed"));
 }
 
+// Several AppImages whose names alone do not say which two belong together.
+static void many_in_archives() {
+    const Data app = appimage(image_zstd);
+    Data other = app;
+    const std::string mark = "DWARFS";
+    other.insert(other.end(), mark.begin(), mark.end());
+    const auto pack = [&](const std::string& x, const Data& a, const std::string& y, const Data& b) { return open_images(release({{x, a}, {y, b}})); };
+    const auto check = [&](const Release& a, const Release& b, int unread) {
+        Options o;
+        o.main = "none";
+        const auto r = compare(a, b, o);
+        CHECK(!find(r, Level::note, "files") && !find(r, Level::warning, "gone") && lost(r) == 0);
+        const Finding* f = find(r, Level::unknown, "packed");
+        CHECK(f && static_cast<int>(f->also.size()) + 1 == unread);
+    };
+    // One name in two folders.
+    check(*pack("x64/T.AppImage", app, "arm/T.AppImage", app), *pack("x64/T.AppImage", other, "arm/T.AppImage", other), 2);
+    check(*pack("x64/T.AppImage", app, "arm/T.AppImage", app), *pack("x64/T.AppImage", other, "arm/T.AppImage", app), 1);
+    check(*pack("x64-1.4/T.AppImage", other, "arm-1.4/T.AppImage", app), *pack("x64-1.5/T.AppImage", app, "arm-1.5/T.AppImage", app), 1);
+    // A date in the name.
+    check(*pack("A-20240101.AppImage", app, "B-20240101.AppImage", app), *pack("A-20250101.AppImage", other, "B-20250101.AppImage", app), 1);
+    // The files inside are at the same place, whatever the name.
+    Options o;
+    o.main = "none";
+    CHECK(!find(compare(*pack("A-20240101.AppImage", app, "a.txt", {}), *pack("A-20250101.AppImage", app, "a.txt", {}), o), Level::note, "files"));
+}
+
+// What makes an AppImage is not always in the three bytes that mark one, and they do not make one.
+static void marks() {
+    const std::string mark = "DWARFS";
+    const Data app = appimage(image_zstd);
+    const auto pack = [](const Data& d) { return open_images(release({{"helper", elf("GLIBC_2.17")}, {"T.AppImage", d}})); };
+    Options o;
+    o.main = "none";
+    // The DwarFS image follows the program at once, and nothing marks the file.
+    Data direct = appimage({mark.begin(), mark.end()});
+    direct.resize(direct.size() + 1000);
+    CHECK(find(compare(*pack(direct), *pack(direct), o), Level::unknown, "packed"));
+    direct[8] = direct[9] = direct[10] = 0;
+    CHECK(find(compare(*pack(direct), *pack(direct), o), Level::unknown, "packed"));
+    CHECK(!find(compare(*pack(app), *pack(direct), o), Level::warning, "gone"));
+    // Tools that make AppImages bring the program in front on its own.
+    const Data front = appimage({});
+    CHECK(!find(compare(*pack(front), *pack(front), o), Level::unknown, "packed"));
+}
+
 int main() {
     unpacking();
+    many_in_archives();
+    marks();
     images();
     releases();
     in_archives();

@@ -65,6 +65,8 @@ std::unique_ptr<Release> open_tar(const std::vector<uint8_t>& data, uint64_t lim
 
 // Where the file system image of an AppImage starts.
 std::optional<uint64_t> find_image(Bytes program);
+// Whether there are files behind the program, also when they are in a format that cannot be read.
+bool is_appimage(Bytes program);
 std::unique_ptr<Release> open_squashfs(std::vector<uint8_t> data, uint64_t offset);
 // Adds the files inside every AppImage, as "tool.AppImage/usr/bin/tool".
 std::unique_ptr<Release> open_images(std::unique_ptr<Release> release);

@@ -1022,10 +1022,80 @@ another file still names it would catch the 20th. It is not in, because the file
 
 One step took 31 seconds, most of it for unpacking a program of 130 MB with xz. All others took less than 20.
 
+## Audit of 0.4.1, 26 December 2026
+
+The code that came with 0.4.1: the pairs of AppImages of which only one can be read, the list of libraries that every desktop has, the
+first program of an AppImage, code in `.asar` archives and the numbers behind `.so.`. CHANGELOG.md has the faults under 0.4.2.
+Their tests are in `tests/test_catalogue.cpp`, `tests/test_image.cpp` and `tests/test_limits.cpp`, and each one failed before the repair.
+
+The worst one is older than 0.4.1. A release with two AppImages was read as one pile of files. When one of the two forgot a library that it loads at
+start and the other one still had it, the result was that nothing was lost. No set had such a release, because all of
+them compared single files.
+
+80,000 pairs of damaged AppImages, links, menu entries and `.asar` archives went through the sanitizers without a crash. None of
+40,000 releases of this kind lost something against itself.
+
+## A seventh set of unused releases, 26 December 2026
+
+This part was written before the first comparison. It asks whether a numbered library that is gone should fail the run
+again when something in the new AppImage still has its name. In the sixth set such a rule would have caught the one
+real loss that only warned.
+
+The rule in two forms:
+
+- A: a program or library of the new AppImage contains the name up to `.so`, such as `libssl`, and no letter or digit follows it.
+- B: it contains the name with the first number, such as `libssl.so.3`.
+
+Files that are another version of the same library do not count, and neither do texts such as licences.
+
+The set: AppImages between 120 and 250 MB, which no set had, because the last two ended at 120 MB. A script takes
+every name in the public catalogue of AppImages and asks SourceForge for the newest 100 files of the project of that name and of its mirror. It keeps
+projects with at least two plain version numbers as an AppImage for x64 of that size, and takes the newest five versions. Projects with
+two such versions of up to 120 MB are out, and so are those that start with the same word as an AppImage in the Arch User
+Repository. That leaves 140 projects. We read the lists of files in their AppImages, which worked for 424 steps, and the set is every step in which a
+numbered library of the last release is in no folder of the new one. These are 26 steps of 21 projects. A few of the projects may have been in the
+tests before 0.3.1, whose list we did not keep.
+The SHA-256 of the list of projects, versions, paths and sizes is
+`a287831dbdf5b3e231fd81480b858e2b54dcce2014a105e1e97f3705bc1446f7`.
+
+How it is measured: with the Linux program built from this branch, without the rule and with each form of it. Each file is compared with the
+size and MD5 that SourceForge names. Every step with a loss or a warning is judged, with the words of the sixth set.
+
+Limits, on the steps of this set:
+
+- at most 1 in 10 of the steps that fail is a false alarm,
+- at least 19 in 20 of the steps with a real loss fail. With fewer than 20 of them that means all.
+
+A comes in when it keeps both. If it does not, B comes in when it keeps both. Otherwise everything stays as it is. A form that changes no step does not come in either.
+
+### Result of the seventh set
+
+| | Without the rule | A | B | Limit |
+| --- | ---: | ---: | ---: | ---: |
+| Steps that fail | 11 of 26 | 11 | 11 | |
+| False alarms among them | 1 (9%) | 1 | 1 | 10% |
+| Steps with a real loss that fail | 10 of 10 | 10 | 10 | 95% |
+
+Both forms change one line in one step, which fails anyway: a game without its `libX11-xcb.so.1`, a library that every desktop has. So neither
+form comes in, as written before. 0.4.1 says the same as this branch in all 26 steps.
+
+6 steps only warn, and none of them has a real loss. Their files were replaced, belong to a package that is gone as a whole, or are a
+module that nothing there imports. One looked like a loss at first: a program for JavaScript was gone. The new code uses the one inside Electron.
+
+The false alarm is a rise of CXXABI from 1.3.11 to 1.3.13. The last release already needed GLIBCXX 3.4.29, and both came with GCC 11.
+One of the 10 real losses is close: a module of Python still loads `libtbb.so.12`, but its package can do without that module. By the
+words of the sixth set it counts, because the library is not on the list. Without it there would be 2 false alarms in 11, above the limit.
+
+There were 79 results. `unsquashfs` and `readelf` agreed with 74, and we looked at the other 5 by hand. One was wrong: a program that says 1.9.7 was called old, because
+the release is 1.9.7.0. In 4 steps Python modules or examples had lost their mark as executable, which is true and does not matter.
+
+0.4.2 has repairs for these three things. On the same steps 10 fail then, all with a real loss.
+
+The set is small, and it says nothing about AppImages in general, because only steps with a missing library are in it.
+
 ## Next
 
-1. Before 20 January, only if there is time: numbered libraries that something still names, on AppImages with no part in this.
-2. Until 20 January otherwise bugs, unless one of the open questions is answered: the
+1. Until 20 January bugs, unless one of the open questions is answered: the
    licence of the Windows function table, and a trial of the closest other tool.
-3. From 21 January audit and bug fixes only. Last release on 23 January, and only
+2. From 21 January audit and bug fixes only. Last release on 23 January, and only
    if something changed since the last one. Deadline 25 January.

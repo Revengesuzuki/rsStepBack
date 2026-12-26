@@ -2,6 +2,26 @@
 
 All versions so far are private releases. Dates are in UTC.
 
+## 0.4.2, 26 December 2026
+
+An audit of 0.4.1, and a test on 26 steps between AppImages that lost a numbered library. Every fault has a test that failed before.
+
+- When a release has several AppImages, a library that one of them lost was not missed as long as another one
+  had it. The same went for the C++ library, so a higher need for libstdc++ was not noticed either.
+- When one of several AppImages could not be read and the name of its file was in two folders or had a date in it, all files inside the
+  other one were called missing.
+- The data files in an AppImage with a date in its name were not compared.
+- A program that the menu entry or `AppRun` starts through a link counts as started. Its loss was only a warning.
+- Libraries that every desktop has often lie behind a link, such as `libz.so.1` for `libz.so.1.3`. Their loss failed the run.
+- The version in a menu entry is found through links with `./` or `..` too.
+- A plugin for one processor was called part of a library for another one.
+- In an `.asar` archive `require.resolve("name")` and code inside a text count as asking for a package.
+- An AppImage with a DwarFS image and without its mark is `NOT CHECKED`. The small program in front of an AppImage, shipped on its own, is not.
+- A rise of `CXXABI` is a note when the last release needed a `GLIBCXX` of the same or a newer libstdc++, and the other way round.
+- The version 1.9.7.0 is found in a program that says 1.9.7. It was called the old version.
+- In an AppImage a module of Python or an example under `share/doc` that is no longer marked as executable is a note.
+- An AppImage with 10,000 programs and many links took 16 seconds, now it is about one.
+
 ## 0.4.1, 26 December 2026
 
 0.4.0 was tested on 224 steps between AppImages of 69 projects that no rule had seen. 7 of its 26 failing steps were

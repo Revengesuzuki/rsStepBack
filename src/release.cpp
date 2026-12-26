@@ -56,9 +56,6 @@ private:
     std::vector<fs::path> files_;
 };
 
-// "AI" and the kind of AppImage. Some makers clear these bytes.
-bool marked(const std::vector<uint8_t>& program) { return program.size() > 10 && program[8] == 'A' && program[9] == 'I'; }
-
 class Single : public Release {
 public:
     Single(const std::string& name, std::vector<uint8_t> data, const std::string& problem = {}) : data_(std::move(data)) {
@@ -125,7 +122,7 @@ private:
             if (start.size() < 64 || Bytes(start).u32(0) != 0x464c457f) return nullptr;
             data = outer_->read(index);
             at = find_image(Bytes(data));
-            if (!at && marked(data)) e.problem = "not a squashfs image";
+            if (!at && is_appimage(Bytes(data))) e.problem = "not a squashfs image";
         } catch (const Damaged&) {  // the file itself is listed as not checked
         }
         if (at) try {
@@ -171,7 +168,7 @@ std::unique_ptr<Release> open_release(const fs::path& path) {
     if (!fs::exists(path)) throw Damaged("does not exist");
     if (!fs::is_regular_file(path)) throw Damaged("neither a folder nor a regular file");
     auto data = read_file(path, UINT64_MAX);
-    std::string problem = marked(data) ? "not a squashfs image" : "";
+    std::string problem = is_appimage(Bytes(data)) ? "not a squashfs image" : "";
     if (const auto at = find_image(Bytes(data))) {
         std::vector<uint8_t> start(data.begin(), data.begin() + static_cast<std::ptrdiff_t>(*at));
         try {
