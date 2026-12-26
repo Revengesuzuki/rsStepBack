@@ -929,9 +929,68 @@ With the two formats repaired 31 steps fail, 2 of them false alarms. The step wi
 The margin is small, one more real loss below the limit would have kept it out, and the numbers come from the steps
 that led to the decision. A plugin forgotten in an AppImage no longer stops a release. README.md says so under "Limits".
 
+## Audit of 0.4.0, 26 December 2026
+
+The code that came with 0.4.0: the rules for missing files in AppImages, the archive of Electron, the DwarFS
+images and the comparison of programs in front. Every fault has a test that failed before the repair, in `tests/test_image.cpp`,
+`tests/test_catalogue.cpp` and `tests/test_limits.cpp`.
+
+- 0.4.0 compares only the programs in front when one of two AppImages cannot be read. That worked for a single AppImage,
+  not for one in a zip file or a folder. There every file inside was called missing, or the run said nothing
+  about the last release, which nobody could read.
+- An AppImage in an archive that is cut off was `NOT CHECKED`. It is `damaged` when the last one could be read.
+- Some makers clear the three bytes that mark an AppImage. When its image could not be read either, nothing said so.
+- An `AppRun` that is a link to the program did not count as starting it, and a link such as
+  `./usr/share/applications/tool.desktop` was not followed. The loss of such a program was only a warning.
+- An impossible size in the image made rsStepBack look for the mark of DwarFS in the program in front.
+- Two rules took far too long. On a machine with two cores 500 missing plugins and 500 new ones needed 20 seconds, 40 missing packages with an
+  `.asar` archive of 20 MB needed 27. Together they need less than 4 now. Half of the first time was in the older
+  rule for new names.
+
+120,000 pairs of damaged AppImages, archives of Electron, links and menu entries went through the sanitizers without a crash.
+
+## A sixth set of unused releases, 26 December 2026
+
+This part was written before the first comparison. It asks whether the warnings of 0.4.0 keep on AppImages that
+had no part in the decision what they promised on the fifth set.
+
+The set: 224 steps between AppImages of 69 projects on SourceForge, chosen by the same script as the fifth set. It takes
+every name in the public catalogue, the newest 100 files of that project, and projects with at least two plain version
+numbers as an AppImage for x64 of up to 120 MB. Of these it takes the newest five versions. 242 projects were left after that.
+
+We kept only the hash of the list of the fifth set, not the list. So the lot of that set was drawn again under four spellings of
+every name, and the first 90 of each drawing are out, where the set had 60. That took 167 projects, among them many that were never used.
+Projects that start with the same word as an AppImage in the Arch User Repository are out as before. All 69 others are the set.
+The SHA-256 of the list of projects, versions, paths and sizes is
+`6e3e8b21387c9a1ee529a168acb92cec8d2c8d2db3b67a5000787cc1be74ed5a`. Each file is compared with the size and MD5 that SourceForge names.
+
+How it is measured: with the Linux program built from this branch, and with 0.4.0 for comparison. Every step with a loss or a warning is
+judged, and every result is checked with `unsquashfs` and `readelf`. These are the words for it, as in the sets before:
+
+- A real loss is a step in which somebody can do less than before or needs a newer system.
+- In a false alarm nobody loses anything: another file does the job now, nothing in the new release can use the
+  file, every desktop has it, or only developers and other systems need it.
+- A step is undecided when the files do not say which of the two it is.
+
+Limits:
+
+- at most 1 in 10 of the steps that fail is a false alarm,
+- at least 19 in 20 of the steps with a real loss fail, and do not only warn,
+- at most 1 in 20 results is wrong.
+
+Undecided steps count for neither of the first two. If they would change the answer, README.md says so.
+
+What follows from it:
+
+- When too few real losses fail, a narrower rule for warnings comes in if it keeps both limits on this set and the fifth one. If
+  there is none, a missing file in an AppImage fails the run again.
+- When too many failing steps are false alarms, giving up the warnings cannot repair that, because every step that fails now would still fail. Then
+  README.md gets the number and says that this limit is broken.
+- The numbers of the first run go into README.md, and repairs do not change them.
+
 ## Next
 
-1. If there is time before 20 January: the "unloaded" warnings on AppImages that had no part in the decision.
+1. The sixth set above.
 2. Until 20 January otherwise bugs, unless one of the open questions is answered: the
    licence of the Windows function table, and a trial of the closest other tool.
 3. From 21 January audit and bug fixes only. Last release on 23 January, and only
