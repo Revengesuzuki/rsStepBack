@@ -69,6 +69,50 @@ static void warnings() {
     CHECK(to_json(report).find("\"result\": \"warning\"") != std::string::npos && to_json(report).find("{\"lost\": 0, \"warning\": 1,") != std::string::npos);
 }
 
+// Nobody can use the programs of an AppImage on a system that is too old for the one it starts.
+static void first_program() {
+    const auto program = [](const std::string& name, const std::string& glibc) { return ZipItem{name, elf(glibc)}; };
+    const ZipItem menu{"tool.desktop", text("[Desktop Entry]\nExec=tool %f\n")}, tool = program("usr/bin/tool", "GLIBC_2.28");
+    const auto helper = [&](const std::string& glibc) { return program("usr/bin/helper", glibc); };
+    const auto r = images({menu, tool, helper("GLIBC_2.18")}, {menu, tool, helper("GLIBC_2.28")});
+    CHECK(lost(r) == 0 && find(r, Level::note, "glibc") && find(r, Level::note, "glibc")->path == "usr/bin/helper");
+    // It needs more than the first one did, or the first one itself needs more.
+    CHECK(lost(images({menu, tool, helper("GLIBC_2.18")}, {menu, tool, helper("GLIBC_2.29")})) == 1);
+    CHECK(lost(images({menu, tool, helper("GLIBC_2.18")}, {menu, program("usr/bin/tool", "GLIBC_2.30"), helper("GLIBC_2.30")})) == 2);
+    // The AppImage starts either of the two, or nothing says which one, or it is no AppImage.
+    const ZipItem both{"AppRun", text("#!/bin/sh\nexec $HERE/usr/bin/helper || exec $HERE/usr/bin/tool\n")};
+    CHECK(lost(images({both, tool, helper("GLIBC_2.18")}, {both, tool, helper("GLIBC_2.28")})) == 1);
+    CHECK(lost(images({tool, helper("GLIBC_2.18")}, {tool, helper("GLIBC_2.28")})) == 1);
+    CHECK(lost(run({menu, tool, helper("GLIBC_2.18")}, {menu, tool, helper("GLIBC_2.28")}, numbers("", ""))) == 1);
+    // A small program called AppRun starts the one in the menu entry.
+    CHECK(lost(images({program("AppRun", "GLIBC_2.3"), menu, tool, helper("GLIBC_2.18")}, {program("AppRun", "GLIBC_2.3"), menu, tool, helper("GLIBC_2.28")})) == 0);
+    // The program in front of the files is older than both here.
+    struct Newer : Release {
+        explicit Newer(const std::vector<ZipItem>& items) : inner(items) { entries_ = inner.entries(); }
+        std::vector<uint8_t> read(size_t i, uint64_t limit) const override { return i ? inner.read(i, limit) : elf("GLIBC_2.14"); }
+        Image inner;
+    };
+    Options o = numbers("", "");
+    o.name = "Tool-1.5.AppImage";
+    CHECK(lost(compare(Image({menu, tool}), Newer({menu, tool}), o)) == 0);
+    const ZipItem old = program("usr/bin/tool", "GLIBC_2.4");
+    CHECK(lost(compare(Image({menu, old}), Newer({menu, old}), o)) == 1);
+}
+
+// Every desktop has these, and the AppImage project asks to leave them out.
+static void of_the_desktop() {
+    const auto library = [](const std::string& name) { return ZipItem{"usr/lib/" + name, elf("GLIBC_2.17", false)}; };
+    const auto tool = [](const std::string& name) { return ZipItem{"usr/bin/tool", elf("GLIBC_2.17", true, "libc.so.6", {name})}; };
+    const std::string known = "libX11-xcb.so.1", other = "libdbus-1.so.3";
+    const auto r = images({tool(known), library(known)}, {tool(known)});
+    CHECK(missing(r) == 1 && find(r, Level::warning, "gone")->now.find("loads it at start") != std::string::npos);
+    CHECK(lost(images({tool(other), library(other)}, {tool(other)})) == 1);
+    CHECK(lost(run({tool(known), library(known)}, {tool(known)}, numbers("", ""))) == 1);
+    Options o = numbers("", "");
+    o.name = "Tool-1.5.AppImage", o.accepted = accept("gone usr/lib/libX11-xcb.so.1");
+    CHECK(find(compare(Image({tool(known), library(known)}), Image({tool(known)}), o), Level::accepted, "gone"));
+}
+
 static void unreachable() {
     // Only the files in an AppImage can load a library there. No one did, and no one says its name.
     const ZipItem tool{"usr/bin/tool", elf("GLIBC_2.17")}, left{"usr/lib/libshape.so.3", elf("GLIBC_2.17", false)};
@@ -315,7 +359,7 @@ static void packages_of_electron() {
 }
 
 int main() {
-    for (const auto block : {warnings, unreachable, linked_in, joined, packages_of_electron, image_is_for_linux, weak_libraries, companies, versions, runtimes, lists_of_net, python})
+    for (const auto block : {warnings, first_program, of_the_desktop, unreachable, linked_in, joined, packages_of_electron, image_is_for_linux, weak_libraries, companies, versions, runtimes, lists_of_net, python})
         try {
             block();
         } catch (const std::exception& e) {
