@@ -451,15 +451,18 @@ other releases. `tests/test_unused.cpp` has them. 12 checks failed before.
   same makers in both `Info.plist` files and for more programs in the framework than
   before. One real step of this kind failed with 8 results and passes now.
 
+0.3.2 has these rules. All tests passed on the three systems and nothing was lost against 0.3.1. The Windows
+program again wrote the same as the Linux program, this time on 22 of the steps. The Visual Studio compiler warns once,
+about a harmless mix of a number and a bool in `src/xz.cpp`. That can go with the next change to the code.
+
 Not solved: a replacement that is a different program, and libraries that nothing in the release mentions.
 README.md says so under "Limits".
 
 ## Next
 
-1. Publish 0.3.2 in the same way as 0.3.1.
-2. A second set of unused releases for the repaired rules, if there is time before 20 January. The list
-   of names used so far is not in this repository.
-3. Until 20 January otherwise only bugs, unless one of the open questions is answered: the
+1. A second set of unused releases for the repaired rules, if there is time before 20 January. The two
+   lists of names used so far are not in this repository.
+2. Until 20 January otherwise only bugs, unless one of the open questions is answered: the
    licence of the Windows function table, and a trial of the closest other tool.
-4. From 21 January audit and bug fixes only. Last release on 23 January, and only
+3. From 21 January audit and bug fixes only. Last release on 23 January, and only
    if something changed since the last one. Deadline 25 January.
