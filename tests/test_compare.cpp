@@ -502,6 +502,10 @@ static void whole_folders() {
     Options o;
     o.accepted = accept("gone tools/a\ngone tools/b");
     CHECK(lost(run(before, now, o)) == 4);
+    // The findings that follow are still put together.
+    o.accepted = accept("gone x\ngone y");
+    r = run(before, now, o);
+    CHECK(lost(r) == 1 && find(r, Level::note, "accept") && find(r, Level::note, "accept")->also.size() == 1);
     o.accepted = accept("gone tools/");
     r = run(before, now, o);
     CHECK(lost(r) == 0);
@@ -552,14 +556,15 @@ private:
 };
 
 static void menu_version() {
-    const auto check = [](const std::string& a, const std::string& b, const std::string& release = {}) {
+    const auto check = [](const std::string& a, const std::string& b, const std::string& release = {}, const std::string& accepted = {}) {
         Options o;
-        o.old_version = release;
+        o.old_version = release, o.accepted = accept(accepted);
         return lost(compare(Image("[Desktop Entry]\nX-AppImage-Version=" + a + "\nType=Application\n"),
                             Image("[Desktop Entry]\nX-AppImage-Version=" + b + "\n"), o));
     };
     CHECK(check("1.4.0", "1.5.0") == 0);
     CHECK(check("1.4.0", "1.4.0") == 1);
+    CHECK(check("1.4.0", "1.4.0", {}, "version AppImage") == 0);
     CHECK(check("1.10.0-beta", "1.9.0") == 1);
     CHECK(check("1.4.0", "1.4.0", "1.4.0") == 1);
     CHECK(check("23.11.4", "2.10.9", "2.10.0") == 0);  // never the number of the release

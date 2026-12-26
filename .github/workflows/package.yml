@@ -52,7 +52,7 @@ jobs:
           folder="rsstepback-$version-$NAME-$arch"
           cmake --install build --config Release --prefix stage
           mkdir "$folder"
-          cp stage/bin/rsstepback* README.md LICENSE NOTICE "$folder"
+          cp stage/bin/rsstepback* README.md CHANGELOG.md LICENSE NOTICE "$folder"
           cmake -E tar cf "$folder.zip" --format=zip "$folder"
           echo "PACKAGE=$folder" >> "$GITHUB_ENV"
           echo "VERSION=$version" >> "$GITHUB_ENV"

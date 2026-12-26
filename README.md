@@ -40,7 +40,7 @@ To build it, you need a C++20 compiler and CMake 3.20 or newer:
 
 Run it after your build and before you publish:
 
-    - uses: Revengesuzuki/rsStepBack@v0.3.4
+    - uses: Revengesuzuki/rsStepBack@v0.3.5
       with:
         old: downloads/tool-1.4.zip
         new: dist/tool-1.5.zip
@@ -55,7 +55,7 @@ several times, once for each package.
 If the last release is on GitHub, the action can fetch it. Give the name of one
 file in it, with `*` for the parts that change:
 
-    - uses: Revengesuzuki/rsStepBack@v0.3.4
+    - uses: Revengesuzuki/rsStepBack@v0.3.5
       with:
         old-asset: tool-*-linux.zip
         new: dist/tool-1.5-linux.zip
@@ -148,7 +148,7 @@ A Windows program has a version field and a macOS application has an
 `Info.plist` in XML form; there the number must rise. A number that stays the same
 and never matched the one of the release is ignored. Other programs are
 searched for the number as text. The numbers to look for come from the names, such as
-`tool-1.4.0.zip`, or from `--old-version` and `--new-version`. If the old
+`tool-1.4.0.zip` or a single folder `tool-1.4.0` inside, or from `--old-version` and `--new-version`. If the old
 number is still in its old place and the new one is nowhere, that is a loss.
 An Electron application for Linux is listed as `NOT CHECKED`, because its number
 is in another file.
@@ -204,6 +204,11 @@ nothing is reported, so the file does not fill up with old entries. `gone tools/
 stands for everything in that folder and `gone ucrt` for all files of the Windows
 C runtime.
 
+Every name in the table above can start a line. After `windows`, `glibc`, `glibcxx`,
+`cxxabi` and `macos` comes the highest version you accept, after `arch` the lost
+processor type, after `system` the lost system, after `signer` the new name, and after the
+others the file or library. `version AppImage` stands for the number in the menu entry.
+
 ## Was it on purpose?
 
 rsStepBack cannot know that, but the project often wrote it down. Give it the
@@ -238,11 +243,12 @@ No table is included at the moment.
 
 ## JSON
 
-`--json result.json` writes the result to a file as well:
+`--json result.json` writes the result to a file as well. It replaces an earlier
+result, but not a file that is no JSON, such as a release:
 
     {
       "format": 1,
-      "rsstepback": "0.3.4",
+      "rsstepback": "0.3.5",
       "result": "lost",
       "old": "tool-1.4.zip",
       "new": "tool-1.5.zip",
@@ -367,8 +373,11 @@ not checked in 244, and 220 listed new Windows functions.
   program. Unpack `.7z`, `.tar.zst` and installers first.
 - A tar.gz or tar.xz file is unpacked in memory and may hold up to 2 GB. In a zip file each
   file may have up to 2 GB.
-- Hard links count with their full size. All files of a tar archive or AppImage may have 16 GB
-  together.
+- Hard links count with their full size. All files of a tar archive may have 16 GB
+  together, and so may the files inside all AppImages of a release.
+- A tar archive or AppImage may hold a million files, and a name in it 4096 bytes.
+- The files behind a PyInstaller program are read up to 1 GB. Above that they are listed as
+  `NOT CHECKED`.
 - Files in a zip file that are encrypted, or packed with something other than deflate, are not checked.
 - An archive or installer inside the release is one data file for rsStepBack.
 - A program on its own has no checksum. A changed byte in it is only noticed

@@ -518,6 +518,43 @@ that files share to 16 GB. Just below that limit the comparison takes about 25 s
   nothing was found.
 - Not done: the published packages were not unpacked again by hand. The packages workflow does that before each release.
 
+## Audit of 0.3.4, 26 December 2026
+
+This time the limits, the accept file and the JSON file. We made archives just below and above every limit,
+and 1500 pairs of small zip files with odd names, accept files and change logs. `tests/test_limits.cpp` and
+`tests/cli.cmake` have what came out. Every check for something that was repaired failed before.
+
+`rsstepback old.zip --json new.zip` wrote the error message into `new.zip`. It probably
+came with the repair in 0.3.4 that always writes the JSON file. We did not run 0.3.3 again.
+
+Small files that cost too much, on a machine with two cores and 7 GB of memory. The first six are tar.gz files:
+
+| File | 0.3.4 | 0.3.5 |
+| --- | --- | --- |
+| 26 KB, a list of a million holes and 3000 hard links | more than 6 GB of memory | 43 MB |
+| 18 KB, one list of holes for all files | out of memory at 6 GB | 0.1 s |
+| 0.8 MB, a header of 800 MB | out of memory at 6 GB | refused |
+| 0.2 MB, 71 names for one AppImage of 200 MB | more than 6 GB of memory | 1.4 s |
+| 1 MB, 100,000 links that lead nowhere | 35 s | 1.2 s |
+| 115 KB, 163 names for one program, just below 16 GB | 9 s | 0.6 s |
+| AppImage of 164 KB, 163 names for one program, just below 16 GB | not done after 100 s | 1.2 s |
+| AppImage of 19 MB with 300,000 pieces in its table | 4.4 GB of memory | 0.3 GB |
+
+Memory has no check in the tests, only by hand. The checks for control characters that 0.3.4 lacked are there now, and
+they fail without its repair.
+
+The comparison got faster because files with the same content in an archive are known as such and read once. That
+is safe where the archive itself says so: hard links in a tar archive, and files of an AppImage with the same
+blocks. A small archive with 16 GB of files that all differ was not measured.
+
+- 89 comparisons of public packages from PyPI, as zip and as tar.gz with added links, gave the same text and
+  the same JSON as 0.3.4.
+- libFuzzer ran 1.9 million inputs with the sanitizers and found nothing.
+- README.md was compared with the code line by line. It lacked the limit of 1 GB for PyInstaller, the names
+  an accept file can have, and the folder inside an archive as a source for the version.
+- Not done: the packages of 0.3.4 were not unpacked by hand, and there was no test on a second set of unused releases.
+  The files for both were not at hand. The packages workflow unpacks each package before a release.
+
 ## Next
 
 1. A second set of unused releases for the repaired rules, if there is time before 20 January. The two

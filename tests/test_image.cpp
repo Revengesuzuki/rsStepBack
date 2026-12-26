@@ -36,16 +36,6 @@ static void unpacking() {
     DAMAGED("", unxz(Bytes(changed), 100000));
 }
 
-static Data appimage(const Data& image) {
-    Data d = make_elf();
-    d[8] = 'A', d[9] = 'I', d[10] = 2;
-    Maker m;
-    m.data = d;
-    m.put(40, d.size(), 8);  // an empty section table marks the end of the program
-    m.data.insert(m.data.end(), image.begin(), image.end());
-    return m.data;
-}
-
 static void images() {
     for (const auto* image : {&image_gzip, &image_xz, &image_zstd}) {
         const auto r = open_squashfs(*image, 0);

@@ -6,6 +6,7 @@
 #include <new>
 #include <set>
 #include <sstream>
+#include <utility>
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -108,6 +109,13 @@ std::string version_of(const std::string& path, const rsb::Release& release) {
     return rsb::version_in(top);
 }
 
+// A file with content that does not start like the ones written here.
+bool other_file(const std::string& path) {
+    if (path.empty() || !std::filesystem::is_regular_file(as_path(path))) return false;
+    const int first = std::ifstream(as_path(path), std::ios::binary).get();
+    return first != '{' && first != std::char_traits<char>::eof();
+}
+
 void write_json(const std::string& path, const rsb::Report& report) {
     if (path.empty()) return;
     std::ofstream out(as_path(path), std::ios::binary);
@@ -123,6 +131,8 @@ int run(const std::vector<std::string>& args, std::string& json, rsb::Report& re
     // Known before anything can go wrong, so that this file always tells about this run.
     for (size_t i = 0; i + 1 < args.size(); ++i)
         if (args[i].starts_with("--") && args[i++] == "--json") json = args[i];
+    // With the name left out, as in "old.zip --json new.zip", it would be a release.
+    if (other_file(json)) throw rsb::Damaged(std::exchange(json, {}) + ": exists and is not a JSON file, so --json does not replace it");
     for (size_t i = 0; i < args.size(); ++i) {
         const std::string& arg = args[i];
         if (arg == "--help" || arg == "-h") {

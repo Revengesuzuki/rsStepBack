@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <fstream>
+#include <map>
 
 #include "binary.hpp"
 
@@ -71,17 +72,33 @@ private:
 class Images : public Release {
 public:
     explicit Images(std::unique_ptr<Release> outer) : outer_(std::move(outer)) {
+        std::vector<size_t> here;  // where each entry of `outer` is now
+        std::map<size_t, const Release*> opened;
         for (size_t i = 0; i < outer_->entries().size(); ++i) {
-            entries_.push_back(outer_->entries()[i]);
+            Entry e = outer_->entries()[i];
+            const bool copy = e.same != no_entry;
+            if (copy) e.same = here[e.same];
+            const size_t at = entries_.size();
+            here.push_back(at);
+            entries_.push_back(e);
             places_.emplace_back(outer_.get(), i);
-            if (auto image = inside(i)) add(std::move(image), entries_.back().path + '/');
+            if (!copy) {
+                if (auto image = inside(i)) {
+                    images_.push_back(std::move(image));
+                    opened[at] = images_.back().get();
+                    add(*images_.back(), e.path + '/', at + 1);
+                }
+            } else if (const auto first = opened.find(e.same); first != opened.end()) {
+                add(*first->second, e.path + '/', e.same + 1);
+            }
         }
     }
     // An AppImage on its own. What comes before the image starts the program.
     Images(std::unique_ptr<Release> start, std::unique_ptr<Release> image) : outer_(std::move(start)) {
         entries_ = outer_->entries();
         places_.emplace_back(outer_.get(), 0);
-        add(std::move(image), "");
+        images_.push_back(std::move(image));
+        add(*images_.back(), "", 1);
     }
     std::vector<uint8_t> read(size_t index, uint64_t limit) const override {
         const auto& [release, place] = places_.at(index);
@@ -105,14 +122,22 @@ private:
             return nullptr;  // the file itself is listed as not checked
         }
     }
-    void add(std::unique_ptr<Release> image, const std::string& folder) {
+    // The files of the image that `first` and the following entries stand for, which are these
+    // or the ones of an AppImage with the same content.
+    void add(const Release& image, const std::string& folder, size_t first) {
         entries_.back().opened = true;
-        for (size_t i = 0; i < image->entries().size(); ++i) {
-            entries_.push_back(image->entries()[i]);
-            entries_.back().path.insert(0, folder);
-            places_.emplace_back(image.get(), i);
+        const bool copy = first != entries_.size();
+        for (size_t i = 0; i < image.entries().size(); ++i) {
+            Entry e = image.entries()[i];
+            e.path.insert(0, folder);
+            if (e.same != no_entry)
+                e.same += first;
+            else if (copy)
+                e.same = first + i;
+            count(e, e.link.empty() ? e.size : 0);
+            entries_.push_back(std::move(e));
+            places_.emplace_back(&image, i);
         }
-        images_.push_back(std::move(image));
     }
 
     std::unique_ptr<Release> outer_;

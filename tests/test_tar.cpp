@@ -7,12 +7,6 @@ using namespace rsb;
 
 static Data bytes(const std::string& s) { return {s.begin(), s.end()}; }
 static std::unique_ptr<Release> open(const std::vector<TarItem>& items) { return open_tar(make_gz(make_tar(items))); }
-static TarItem pax(const std::string& key, const std::string& value, char kind = 'x') {
-    const std::string line = " " + key + "=" + value + "\n";
-    size_t length = line.size() + 1;
-    while (std::to_string(length).size() + line.size() != length) ++length;
-    return {"pax", bytes(std::to_string(length) + line), kind};
-}
 
 static void gzip() {
     const Data tar = make_tar({{"a", bytes("hello")}}), gz = make_gz(tar);
@@ -185,9 +179,8 @@ static void holes() {
 
 // Small archives that claim a lot: names and contents that many files share.
 static void shared() {
-    std::vector<TarItem> links{pax("linkpath", std::string(60000, 'a'), 'g')};
-    for (int i = 0; i < 5000; ++i) links.push_back({"l" + std::to_string(i), {}, '2', "x"});
-    DAMAGED("names", open(links));
+    CHECK(open({pax("linkpath", std::string(4096, 'a'), 'g'), {"l", {}, '2', "x"}})->entries()[0].link.size() == 4096);
+    DAMAGED("name far too long", open({pax("linkpath", std::string(4097, 'a'), 'g'), {"l", {}, '2', "x"}}));
 
     const auto files = [](int count) {
         std::vector<TarItem> all{pax("GNU.sparse.size", std::to_string(1 << 30)), {"a", {}}};

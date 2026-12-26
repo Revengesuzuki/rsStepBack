@@ -1,0 +1,116 @@
+# Changes
+
+All versions so far are private releases. Dates are in UTC.
+
+## 0.3.5, 26 December 2026
+
+`--json` could overwrite a release. In `rsstepback old.zip --json new.zip` the
+name of the JSON file is missing, and 0.3.4 wrote its error message into
+`new.zip`. An existing file that does not look like JSON is left alone now, and
+the program ends with exit code 2.
+
+Small archives that filled the memory or ran for minutes:
+
+- Tar archives with more than a million holes or an extended header above 16 MB are refused,
+  and a list of holes meant for all files is ignored.
+- Hard links to an AppImage in a tar archive no longer unpack it again for each link.
+- Hard links and equal files in an AppImage are read once. The two we
+  tried just below the limit of 16 GB take about a second.
+- 100,000 links that lead nowhere take about a second.
+- A name in a tar archive or AppImage may have 4096 bytes, and one archive
+  a million files.
+
+`CHANGELOG.md` is new and part of the packages.
+
+## 0.3.4, 26 December 2026
+
+These passed without a word before:
+
+- A zip file with more files than its end record says. The others were left out.
+  It is refused now.
+- A program that became a link to a folder. It is a loss.
+- A data file or script that became a link to nothing. It is a note, like a missing one.
+
+Also changed:
+
+- One encrypted or broken link in a zip file no longer ends the comparison.
+- `macos 13` in the accept file also accepts 13.0.
+- The JSON file always tells about this run, also after a mistake in front of
+  `--json` or with a missing release.
+- Small tar archives and AppImages whose files share long names or large contents
+  are refused. The limits are 256 MB for names and 16 GB for contents.
+
+## 0.3.3, 26 December 2026
+
+These passed without a word before:
+
+- A data file with a wrong checksum in a zip file or AppImage.
+- A program that is now a link to nothing. A link is compared by the file it leads to.
+- A PyInstaller program whose files are cut off or broken.
+- A new file that cannot be read, and a release without any program or library.
+  Both are listed as not checked.
+
+Also changed:
+
+- `tool -> tool-1.0` that became a plain `tool` is no longer reported as a missing program.
+- Small files made to cost hours or all memory are refused.
+- `--accept`, `--changes` and `--windows-table` take files with a UTF-8 mark and
+  say so when they get UTF-16 or a folder. An option given twice is an error.
+- The run summary of the action stays below the limit of GitHub.
+
+## 0.3.2, 26 December 2026
+
+- A program that goes on under another name is compared with the old one, also
+  when the release has several programs. Its own texts must be in both files.
+- The same goes for a plugin with a new name, as a note.
+- A missing test program is a note.
+- A helper that moved into an updated macOS framework of the same makers is a note.
+
+## 0.3.1, 25 December 2026
+
+0.3.0 was tested on 1516 steps between releases that no rule had seen. 25 of its
+126 failing steps were false alarms. This version knows 16 of them.
+
+- A program with a new name is compared with the old one when it is the only
+  program in the release.
+- Swift libraries that macOS has itself, compiler runtimes that nothing loads,
+  helpers of an updated framework and second copies of a library are notes.
+- On Windows a program for x86 can replace one for x64.
+- A library next to another program belongs to that program.
+- A macOS application that names no macOS version in its `Info.plist` is judged by
+  its main program.
+- A library that macOS looks for by a search path and that is not in the release is a note.
+- Reads programs packed with UPX, Windows programs of Godot with the game inside,
+  and zip files with the block list of electron-builder.
+
+## 0.3.0, 25 December 2026
+
+- Reads the files inside an AppImage, and what the files inside a PyInstaller
+  program need from the system.
+- Accepts tar.xz files, an AppImage or a single program.
+- New checks: `system`, `library`, `empty`, `permission` and `macos`.
+- `--changes` looks for every loss in the release notes or commit subjects.
+- The program called like the release is the main program when there are several.
+- The files that .NET programs refer to count when a library is missing.
+- Tar archives with holes in their files are read.
+- More than five programs or libraries missing from one folder are one finding,
+  and `gone tools/` accepts a folder.
+
+## 0.2.0, 25 December 2026
+
+- Reads tar.gz files as well as folders and zip files.
+- Compares who signed a file. A program with a new signer fails the run, a library gets a note.
+- `--json` writes the result to a file, and the action has it as the output `json`.
+- Finds the version number inside Linux programs and in the `Info.plist` of macOS applications.
+- A missing library that nothing loads at start any more is a note and no longer a failure.
+- .NET files that run on every processor are no longer reported as a lost x86 version.
+- A signature that points outside the file counts as a lost signature, and the
+  rest of the file is still compared.
+
+## 0.1.0, 25 December 2026
+
+First version. Compares two releases, each a folder or a zip file, and reports
+what the new one lost: a program that needs a newer Windows, glibc, GLIBCXX or
+CXXABI, a processor type, signature, program or library that is gone, a file that
+can no longer be read, and a Windows program whose version number did not rise.
+It runs on Linux, Windows and macOS and can be used as a GitHub Action.
