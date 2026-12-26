@@ -40,7 +40,7 @@ To build it, you need a C++20 compiler and CMake 3.20 or newer:
 
 Run it after your build and before you publish:
 
-    - uses: Revengesuzuki/rsStepBack@v0.3.6
+    - uses: Revengesuzuki/rsStepBack@v0.3.7
       with:
         old: downloads/tool-1.4.zip
         new: dist/tool-1.5.zip
@@ -55,7 +55,7 @@ processors. A job can use it several times, once for each package, and builds it
 If the last release is on GitHub, the action can fetch it. Give the name of one
 file in it, with `*` for the parts that change:
 
-    - uses: Revengesuzuki/rsStepBack@v0.3.6
+    - uses: Revengesuzuki/rsStepBack@v0.3.7
       with:
         old-asset: tool-*-linux.zip
         new: dist/tool-1.5-linux.zip
@@ -100,13 +100,14 @@ have it: on Windows a name such as `libusb-1.0.dll` and the Visual Studio
 runtime, on macOS a path of Homebrew or MacPorts, or one next to the program
 where no file is. Any other one is a note. If the last release already made
 people install the Visual Studio runtime, more files of the same runtime are
-fine.
+fine. When it was another program that needed it, there is a note.
 
 A missing library is only a note when a file of the old release loaded it at
 start and no file of the new one does. That is what linking it statically or
 dropping it on purpose looks like. The same goes for the runtime of a compiler that nothing loads,
-a second copy of a library, Swift libraries that macOS has itself, and helpers of
-a framework that was updated. If something still loads it, the finding
+a second copy of a library, Swift libraries that macOS has itself, helpers of
+a framework that was updated, and a numbered library in an AppImage, such as `libshape.so.3`,
+that no other file in there loads or names. If something still loads it, the finding
 says which file. The system may have its own copy, and rsStepBack cannot know that.
 For .NET files the list of assemblies and native libraries they refer to counts
 in the same way. A library from a package is a note when the old `.deps.json` lists it and no
@@ -120,6 +121,8 @@ at least nine in ten of the texts that no other program there has are in
 both files. The second way also finds plugins with a new name. A script that starts
 the program by its old name still breaks.
 
+An empty `__init__.py` or `__init__.pyi` is a note, because these files often are.
+
 A missing test program is a note. That means a file in a folder called `test` or `tests`, or a name
 such as `test-parser` or `parser_test`. A helper that lay next to a macOS
 framework is a note when the framework now brings more programs than before and both name
@@ -129,7 +132,8 @@ A Windows program for x86 can take the place of one for x64,
 because every Windows for x64 starts it.
 
 When the name of the new release names one system, as in `tool-1.5-win32-x64.zip`, a program for
-another system in the last release was a left-over, and it is a note when it is gone. On Linux the same goes for
+another system in the last release was a left-over, and it is a note when it is gone. An AppImage
+is always for Linux. On Linux the same goes for
 a program for the other kind of processor. Both releases need a program for the named one.
 
 An Intel program for macOS that loses a signature without a certificate is also
@@ -151,7 +155,8 @@ release has several programs, the one called like the release is checked, such a
 
 A Windows program has a version field and a macOS application has an
 `Info.plist` in XML form; there the number must rise. A number that stays the same
-and never matched the one of the release is ignored. Other programs are
+and never matched the one of the release is ignored, and one that never matched and falls is a note,
+because some setup programs have the number of the tool that made them. Other programs are
 searched for the number as text. The numbers to look for come from the names, such as
 `tool-1.4.0.zip` or a single folder `tool-1.4.0` inside, or from `--old-version` and `--new-version`. If the old
 number is still in its old place and the new one is nowhere, that is a loss.
@@ -190,7 +195,8 @@ listed as `NOT CHECKED`. When a file inside is broken or all of them are cut off
 
 For Windows files rsStepBack compares the organisation in the certificate, or
 the name when there is no organisation. Case and punctuation do not count, so a
-renewed certificate for the same company passes. For macOS it compares the team
+renewed certificate for the same company passes. So does one with a new name when the
+certificates have the same number from the company register in them. For macOS it compares the team
 number and the kind of certificate, so a release signed with a development
 certificate is noticed. A changed signer of a library is a note, because shipped
 libraries often come from others.
@@ -243,7 +249,8 @@ runtime or build image, without a word about it. For the last 10 we found nothin
 ## Windows versions
 
 Without help, rsStepBack compares the version in the header of a Windows
-program and lists newly used Windows functions as not checked. With
+program and lists newly used Windows functions as not checked. A rise up to Windows Vista
+is not reported. With
 `--windows-table` it can also say which Windows version a function needs. The
 table is a text file with a function, a library and a version per line,
 separated by tabs:
@@ -259,7 +266,7 @@ result, but not a file that is no JSON, such as a release:
 
     {
       "format": 1,
-      "rsstepback": "0.3.6",
+      "rsstepback": "0.3.7",
       "result": "lost",
       "old": "tool-1.4.zip",
       "new": "tool-1.5.zip",
@@ -276,18 +283,19 @@ it. `format` goes up when a field changes its meaning or disappears.
 
 ## How often it is wrong
 
-That depends on the kind of release. Twice we took steps between releases by lot,
+That depends on the kind of release. Three times we took steps between releases by lot,
 and wrote down before that at most 1 in 20 results may be wrong and at
-most 1 in 10 failing steps a false alarm. Both tests missed both limits.
+most 1 in 10 failing steps a false alarm. The first two tests missed both limits, the
+third one only the one for false alarms.
 
-| | 0.3.0 | 0.3.5 |
-| --- | ---: | ---: |
-| Releases | programs to download | mostly packages of registries |
-| Projects | 330 | 222 |
-| Steps | 1516 | 771 |
-| Steps that failed | 126 | 39 |
-| False alarms among them | 25 (20%) | 18 (46%) |
-| Wrong results | 15 of 214 (7%) | 35 of 154 (23%) |
+| | 0.3.0 | 0.3.5 | 0.3.6 |
+| --- | ---: | ---: | ---: |
+| Releases | programs to download | mostly packages of registries | macOS applications, AppImages, Linux archives, Windows programs |
+| Projects | 330 | 222 | 216 |
+| Steps | 1516 | 771 | 621 |
+| Steps that failed | 126 | 39 | 92 |
+| False alarms among them | 25 (20%) | 18 (46%) | 21 (23%) |
+| Wrong results | 15 of 214 (7%) | 35 of 154 (23%) | 1 of 216 (0.5%) |
 
 A false alarm is a step in which nobody loses anything, for example because a program only
 got a new name or macOS now brings the library itself. A wrong result says
@@ -300,8 +308,14 @@ Most of the other false alarms were clean-ups: programs for
 another system that had been left in a package, and libraries the application
 no longer needed.
 
-Version 0.3.6 has rules for these. On the same steps 21 fail, four of them false alarms, and no
-result is wrong. The rules were made on these steps, so expect more elsewhere.
+Version 0.3.6 got rules for these. On the same steps 21 fail then, four of them false alarms, and no
+result is wrong.
+
+The third set came from vendors with a server of their own. macOS applications did best, with 3 false alarms
+in 49 failing steps, and AppImages worst, with 10 in 21. Most of the false alarms were
+libraries that the application no longer needs. Version 0.3.7 has rules for 11 of the 21. On the
+same steps 81 fail, 10 of them false alarms. The rules were made on these steps, so
+expect more elsewhere.
 
 After the first test 0.3.1 and 0.3.2 got rules for its false alarms in the same way.
 

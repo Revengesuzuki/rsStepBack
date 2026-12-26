@@ -2,6 +2,26 @@
 
 All versions so far are private releases. Dates are in UTC.
 
+## 0.3.7, 26 December 2026
+
+0.3.6 was tested on 621 steps between macOS applications, AppImages, Linux archives and
+Windows programs that no rule had seen. 21 of its 92 failing steps were false alarms. This
+version knows 11 of them.
+
+- A Windows program that needs the Visual Studio runtime is a note when another program of the
+  last release already needed it. 0.3.6 said "not needed" there, which was wrong.
+- A version with a date and a time, such as 2.3.202505282324, is a version now. Before, the
+  comparison stopped with exit code 2.
+- A numbered library in an AppImage that no other file in there loads or names is a note.
+- An AppImage is for Linux, so programs for other systems in it were left-overs.
+- A library a macOS program can do without counts as used by it. When both changed, it is a note.
+- Several .NET applications in one folder: all their `.deps.json` files are read, not only the first.
+- A company that changed its name but has the same number in its certificate is the same signer.
+- A version field that was never the one of the release and falls is a note.
+- Modules of PyPy are found again under the number of the next PyPy.
+- An `__init__.py` that is empty now is a note.
+- The action builds with four compilers at a time.
+
 ## 0.3.6, 26 December 2026
 
 0.3.5 was tested on 771 steps between releases that no rule had seen, mostly packages

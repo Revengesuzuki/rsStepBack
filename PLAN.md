@@ -703,10 +703,58 @@ losses that rsStepBack did not report.
 Limits, as before: at most 1 in 20 results wrong and at most 1 in 10 failing steps a false alarm. The numbers of the
 first run go into README.md, and repairs do not change them.
 
+### Result of 0.3.6
+
+92 of the 621 steps failed, in 68 projects, with 216 results. One step did not finish, because 0.3.6 took a version with
+a date and a time for no version. All 216 results were checked with pefile, pyelftools, a reader for Mach-O in Python,
+`osslsigncode`, `openssl` and `unsquashfs`.
+
+| | Found | Limit |
+| --- | ---: | ---: |
+| Wrong results | 1 of 216 (0.5%) | 5% |
+| Failing steps that are a false alarm | 21 of 92 (23%) | 10% |
+
+One more step stayed undecided: a program for a network tunnel is gone, and the application may have it inside now.
+
+| List | Steps that failed | False alarms |
+| --- | ---: | ---: |
+| macOS applications | 49 | 3 |
+| AppImages | 21 | 10 |
+| Linux archives | 8 | 2 |
+| Windows zip files and single programs | 14 | 6 |
+
+Wrong was a Visual Studio runtime that the last release did "not need". Other programs in it did.
+
+The false alarms:
+
+- 10 steps with libraries or helpers that the application no longer needs or replaced by others.
+- 3 steps with libraries in an AppImage that nothing in there used, or a program for another system.
+- 2 signers that are the same company under a changed name. We had not written down before how to count signers. Another
+  company counts as a real change here, even when both belong together, as at one more step.
+- 1 step each: a library that two .NET applications in one folder share, a codec that was loaded only if present,
+  empty `__init__.pyi` files, modules of PyPy with the next number, the version of the tool that made a setup program,
+  and the wrong result above.
+
+The second program compared processors, needs from the system, signatures, permissions and missing files in all steps. It saw
+no loss that rsStepBack had not reported at least as a note, apart from Windows XP: a program that now needs
+Windows Vista is not reported. README.md says so now.
+
+What changed after it. `tests/test_catalogue.cpp` has the cases, 16 checks failed before the repair, and each block
+also holds a real loss that must still fail. CHANGELOG.md lists the rules.
+
+The rule for libraries that nothing in an AppImage names could hide a real loss. So we looked at the newest
+AppImage of each of the 26 projects. Of their 1971 libraries with a number in the name, 109 are neither loaded nor named. One of
+these, in two of the packages, belongs to a database layer that puts the name together while running. It lies there
+without a number too, and a name without a number is still reported.
+
+On the same steps 81 fail now, with 195 results, none of them wrong. 10 are a false alarm. 605 of the steps say exactly the same as before.
+
+The version check was also tried on each old build under the new number. 395 of the 621 were reported, 191 were
+`NOT CHECKED`, and the others have no program to check.
+
 ## Next
 
-1. The comparisons of the third set, and tests and repairs for what they show.
-2. Until 20 January otherwise only bugs, unless one of the open questions is answered: the
+1. Until 20 January only bugs, unless one of the open questions is answered: the
    licence of the Windows function table, and a trial of the closest other tool.
-3. From 21 January audit and bug fixes only. Last release on 23 January, and only
+2. From 21 January audit and bug fixes only. Last release on 23 January, and only
    if something changed since the last one. Deadline 25 January.
