@@ -793,9 +793,51 @@ For both we count the false alarms that go away and the real losses that would p
 releases that name them, one at a time. A rule comes in only when it hides no real loss of this set and
 at most 1 in 20 of the libraries taken out.
 
+### Result of 0.3.7
+
+102 of the 567 steps failed, with 194 results. All were checked with the tools of the third set.
+
+| | Found | Limit |
+| --- | ---: | ---: |
+| Wrong results | 0 of 194 | 5% |
+| Failing steps that are a false alarm | 18 of 102 (18%) | 10% |
+
+| List | Steps that failed | False alarms | Undecided |
+| --- | ---: | ---: | ---: |
+| macOS applications | 56 | 4 | |
+| AppImages | 24 | 12 | 5 |
+| Linux archives | 15 | 2 | |
+| Windows zip files and single programs | 7 | | |
+
+The limit for false alarms is broken again. If all undecided steps count as false alarms too, it is 23 of 102.
+
+- 4 applications with a newer Electron, which has two of its libraries inside the program now.
+- 12 steps with libraries or helpers that were replaced or are not needed any more, one of them a rewrite of the whole application.
+- 1 updater whose helper went away with the old framework, and 1 script of the makers that lost its permission.
+- Undecided are plugins of large programs for pictures, film and music. The files are gone, but we cannot tell whether anyone used them.
+
+The server refused some downloads because there were too many, and wrote that into the first bytes of the file. 7 steps did
+not finish and 1 failed because of it. We fetched these files again and repeated all steps of their projects.
+
+### Notes instead of losses
+
+| | 0.3.7 | narrow | wide |
+| --- | ---: | ---: | ---: |
+| False alarms of the 18 that go away | | 0 | 12 |
+| Undecided steps that would pass | | 0 | 3 |
+| Libraries taken out that are still reported | 43 of 43 | 43 of 43 | 0 of 43 |
+
+The 43 libraries came from 18 releases of this set, at most three from each. A program or library there names them, and
+nothing loads them at start. The wide rule hides every one, so it is out. The narrow rule hides none but does not turn a
+single step, so it is not worth its code. Libraries that nobody loads at start stay losses.
+
+What came in is a rule for a library that moved into a program next to it. `tests/test_catalogue.cpp` has the case, which
+failed before, and the real losses beside it. With it 98 of the steps fail, 14 of them false alarms, and all 43 libraries are still reported.
+
 ## Next
 
-1. The comparisons of the fourth set, and what follows from them.
+1. AppImages: what they lose is mostly plugins and libraries of others. Look for facts in the files that tell
+   a dropped one from a forgotten one, and try them on the 43 libraries first.
 2. Until 20 January otherwise bugs, unless one of the open questions is answered: the
    licence of the Windows function table, and a trial of the closest other tool.
 3. From 21 January audit and bug fixes only. Last release on 23 January, and only

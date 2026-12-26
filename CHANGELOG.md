@@ -2,6 +2,14 @@
 
 All versions so far are private releases. Dates are in UTC.
 
+## 0.3.8, 26 December 2026
+
+0.3.7 was tested on 567 steps between releases that no rule had seen. 18 of its 102 failing
+steps were false alarms, and none of the 194 results was wrong. This version knows 4 of the 18.
+
+- A library that a program next to it contains now is a note. Newer versions of Electron have
+  `libGLESv2` and `libEGL` inside, and four applications had lost both files that way.
+
 ## 0.3.7, 26 December 2026
 
 0.3.6 was tested on 621 steps between macOS applications, AppImages, Linux archives and

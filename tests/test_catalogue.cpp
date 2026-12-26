@@ -43,7 +43,7 @@ static void unreachable() {
         d.insert(d.end(), name.begin(), name.end());
         return ZipItem{"usr/bin/tool", d};
     };
-    CHECK(lost(images({saying("libshape.so.3"), left}, {tool})) == 1);
+    CHECK(lost(images({saying("libshape.so.3"), left}, {saying("libshape.so.3")})) == 1);
     CHECK(lost(images({saying("circle shape square"), left}, {tool})) == 0);
     // glibc loads this one, and puts the name together.
     CHECK(lost(images({tool, {"usr/lib/libnss_shape.so.2", left.data}}, {tool})) == 1);
@@ -53,6 +53,31 @@ static void unreachable() {
     // Something still loads it.
     const ZipItem user{"usr/bin/tool", elf("GLIBC_2.17", true, "libshape.so.3")};
     CHECK(lost(images({user, left}, {user})) == 1);
+}
+
+static void linked_in() {
+    // A program has the library inside now, in another version.
+    const auto with = [](bool program, int from, int to, const std::string& more = {}) {
+        Data d = elf("GLIBC_2.17", program);
+        for (int i = from; i < to; ++i) {
+            const std::string s = '\0' + ("a text of the library, number " + std::to_string(i)) + '\0';
+            d.insert(d.end(), s.begin(), s.end());
+        }
+        d.insert(d.end(), more.begin(), more.end());
+        return d;
+    };
+    const ZipItem large{"libdraw.so", with(false, 0, 200)}, front{"libfront.so", with(false, 900, 905, "lib/libdraw")};
+    const ZipItem before{"tool", with(true, 500, 510, "libdraw.so")}, now{"tool", with(true, 100, 510, "libdraw.so")};
+    const auto o = numbers("", "");
+    const auto r = run({before, large, front}, {now}, o);
+    CHECK(lost(r) == 0 && find(r, Level::note, "unused") && find(r, Level::note, "unused")->also.size() == 1);
+    // Forgotten: the program is as before, or had these texts all the time, or has too few of them.
+    CHECK(lost(run({before, large, front}, {before}, o)) == 2);
+    CHECK(lost(run({now, large}, {now}, o)) == 1);
+    CHECK(lost(run({before, large}, {{"tool", with(true, 150, 510)}}, o)) == 1);
+    // The one that names it was forgotten alone, and one that names nothing is another matter.
+    CHECK(lost(run({before, large, front}, {before, large}, o)) == 1);
+    CHECK(lost(run({before, large, {"libother.so", with(false, 900, 905)}}, {now}, o)) == 1);
 }
 
 static void image_is_for_linux() {
@@ -178,7 +203,7 @@ static void python() {
 }
 
 int main() {
-    for (const auto block : {unreachable, image_is_for_linux, weak_libraries, companies, versions, runtimes, lists_of_net, python})
+    for (const auto block : {unreachable, linked_in, image_is_for_linux, weak_libraries, companies, versions, runtimes, lists_of_net, python})
         try {
             block();
         } catch (const std::exception& e) {
