@@ -452,11 +452,42 @@ other releases. `tests/test_unused.cpp` has them. 12 checks failed before.
   before. One real step of this kind failed with 8 results and passes now.
 
 0.3.2 has these rules. All tests passed on the three systems and nothing was lost against 0.3.1. The Windows
-program again wrote the same as the Linux program, this time on 22 of the steps. The Visual Studio compiler warns once,
-about a harmless mix of a number and a bool in `src/xz.cpp`. That can go with the next change to the code.
+program again wrote the same as the Linux program, this time on 22 of the steps.
 
 Not solved: a replacement that is a different program, and libraries that nothing in the release mentions.
 README.md says so under "Limits".
+
+## Audit of 0.3.2, 26 December 2026
+
+We read all code and every sentence of README.md, and damaged real packages: zip, tar.gz, tar.xz,
+AppImages with three kinds of compression, a PyInstaller program and a macOS application.
+Each file was cut at about 40 places, and about 180 times a bit or a piece in it was changed.
+`tests/test_quiet.cpp` has what came out, and 22 of its checks failed before the repair.
+
+Passed without a word in 0.3.2:
+
+- a data file with a wrong checksum in a zip file or AppImage
+- a program that became a link to nothing, or a link to a program with higher needs
+- a PyInstaller program without the files behind it, or with broken ones. 35 of 43 cut copies passed
+- a file that is new in the release and cannot be read
+- a release without any program or library. It said "nothing lost", now it adds that nothing was compared
+
+Reported wrongly: a program as gone when `tool -> tool-1.0` became a plain `tool`.
+
+Kept it busy or could fill the memory, each with a small file made for it: empty deflate blocks (2 MB took
+three minutes), many signature commands in a macOS program, one long name for a whole tar
+archive, and folders or files of an AppImage that share one list.
+
+On the command line a folder given as `--accept` was read as an empty file, an accept file with a UTF-8 mark was
+refused, one in UTF-16 was not understood, and the second of two `--accept` won in silence.
+The run summary of the action could get larger than GitHub accepts.
+
+- `tests/action/local.sh` tries the action script without GitHub, with a stand-in for `gh`.
+- The version check, the needs and the results on 42 of 43 real steps are the same as in 0.3.2. One release
+  of Java files has the new line about nothing to compare.
+- libFuzzer ran 3.1 million inputs through readers and comparison and found nothing.
+- A changed byte in a program on its own stays unnoticed, and so does one in the parts of a PyInstaller
+  program that have no checksum. README.md says the first.
 
 ## Next
 
