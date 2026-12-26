@@ -51,6 +51,13 @@ static void warnings() {
     CHECK(lost(images({tool, helper, menu}, {tool, menu})) == 1);
     CHECK(lost(images({tool, helper, script}, {tool, script})) == 1);
     CHECK(missing(images({tool, helper, {"AppRun", text("exec helper-of-others")}}, {tool, script})) == 1);
+    // Links can start it too, and lead there in more than one way.
+    const auto link = [](const std::string& name, const std::string& to) { return ZipItem{name, text(to), 0120777}; };
+    CHECK(lost(images({tool, helper, link("AppRun", "usr/libexec/helper")}, {tool, link("AppRun", "usr/bin/tool")})) == 1);
+    CHECK(missing(images({tool, helper, link("AppRun", "usr/bin/tool")}, {tool, link("AppRun", "usr/bin/tool")})) == 1);
+    const ZipItem inside{"usr/share/applications/tool.desktop", menu.data};
+    for (const std::string to : {"usr/share/applications/tool.desktop", "./usr/share/applications/tool.desktop", "usr/bin/../share/applications/tool.desktop"})
+        CHECK(lost(images({tool, helper, inside, link("tool.desktop", to)}, {tool, inside, link("tool.desktop", to)})) == 1);
     // A newer glibc fails there as everywhere.
     CHECK(lost(images({tool, plugin}, {{tool.name, elf("GLIBC_2.38")}})) == 1);
     Options o = numbers("", "");

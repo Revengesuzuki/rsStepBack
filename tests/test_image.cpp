@@ -2,12 +2,8 @@
 #include <filesystem>
 #include <fstream>
 
-#include "check.hpp"
-#include "compare.hpp"
+#include "compare_run.hpp"
 #include "image_samples.hpp"
-#include "samples.hpp"
-
-using namespace rsb;
 
 static Data bytes(const std::string& s) { return {s.begin(), s.end()}; }
 static std::string four() { return words() + words() + words() + words(); }
@@ -98,12 +94,67 @@ static void releases() {
     Data cut = app;
     cut.resize(cut.size() - 1);
     DAMAGED("cut short", open(cut));
+    // An impossible size is no reason to look for the mark in the program in front.
+    Data endless = app;
+    const size_t start = app.size() - image_zstd.size();
+    endless.insert(endless.end(), mark.begin(), mark.end());
+    for (size_t i = 0; i < 8; ++i) endless[start + 40 + i] = 0xff;
+    DAMAGED("cut short", open(endless));
     std::filesystem::remove(path);
+}
+
+// AppImages between other files, where only one of the two can be read.
+static void in_archives() {
+    const Data app = appimage(image_zstd), helper = elf("GLIBC_2.17");
+    const std::string mark = "DWARFS";
+    Data other = app, cut = app;
+    other.insert(other.end(), mark.begin(), mark.end());
+    cut.resize(cut.size() - 1);
+    const auto pack = [&](const std::string& name, const Data& d) { return open_images(release({{"helper", helper}, {name, d}})); };
+    const auto check = [&](const std::string& x, const Data& a, const std::string& y, const Data& b) {
+        Options o;
+        o.main = "none";
+        auto found = compare(*pack(x, a), *pack(y, b), o);
+        CHECK(!find(found, Level::note, "files") && !find(found, Level::warning, "gone") && !find(found, Level::lost, "gone"));
+        return found;
+    };
+    const std::string old_name = "Tool-1.4.0.AppImage", new_name = "Tool-1.5.0.AppImage";
+    CHECK(find(check(old_name, app, new_name, other), Level::unknown, "packed"));
+    CHECK(find(check(old_name, other, new_name, app), Level::unknown, "packed"));
+    // The only one on both sides has a new name.
+    const auto only = [](const std::string& name, const Data& d) { return open_images(release({{name, d}})); };
+    for (const auto& [a, b] : {std::pair(app, other), std::pair(other, app)}) {
+        Options o;
+        const auto found = compare(*only(old_name, a), *only("Other.AppImage", b), o);
+        CHECK(find(found, Level::unknown, "packed") && !find(found, Level::note, "files") && lost(found) == 0);
+    }
+    // It was fine and is broken now.
+    const auto broken = check(old_name, app, new_name, cut);
+    CHECK(find(broken, Level::lost, "damaged") && find(broken, Level::lost, "damaged")->now.find("cut short") != std::string::npos);
+    CHECK(!find(check(old_name, cut, new_name, cut), Level::lost, "damaged"));
+    CHECK(find(check(old_name, cut, new_name, app), Level::unknown, "packed"));
+    // A broken one that is new.
+    Options o;
+    o.main = "none";
+    CHECK(find(compare(*release({{"helper", helper}}), *pack(new_name, cut), o), Level::unknown, "file"));
+
+    // Some makers clear the three bytes that mark an AppImage.
+    Data plain = other;
+    plain[8] = plain[9] = plain[10] = 0;
+    CHECK(find(check(old_name, plain, new_name, plain), Level::unknown, "packed"));
+    CHECK(find(check(old_name, app, new_name, plain), Level::unknown, "packed"));
+
+    // The same file twice. Only one of the two has a counterpart that cannot be read.
+    const auto two = [&] { return open_images(open_tar(make_gz(make_tar({{"a.AppImage", app}, {"b.AppImage", {}, '1', "a.AppImage"}, {"c", helper}})))); };
+    const auto now = open_images(release({{"a.AppImage", other}, {"b.AppImage", app}, {"c", helper}}));
+    const auto found = compare(*two(), *now, o);
+    CHECK(!find(found, Level::note, "files") && lost(found) == 0 && find(found, Level::unknown, "packed"));
 }
 
 int main() {
     unpacking();
     images();
     releases();
+    in_archives();
     return result();
 }
