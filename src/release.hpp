@@ -19,6 +19,9 @@ struct Entry {
     std::string link;  // where a symbolic link points, empty for a file
     bool executable = false;  // may be started on Linux and macOS
     bool opened = false;      // an AppImage whose files are entries too
+    bool closed = false;      // one that could be opened, but its files are left out
+    bool broken = false;      // whether `problem` is damage
+    std::string problem{};    // why the files of an AppImage cannot be listed
     // An earlier entry with the same content, as for a hard link. Programs are read once for all of them.
     size_t same = no_entry;
 };

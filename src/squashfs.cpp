@@ -235,10 +235,10 @@ std::optional<uint64_t> find_image(Bytes program) {
 std::unique_ptr<Release> open_squashfs(std::vector<uint8_t> data, uint64_t offset) {
     // The files can be in a DwarFS image. Some of these have a small squashfs in front with a message.
     static constexpr std::string_view other = "DWARFS";
-    const uint64_t end = offset + Bytes(data).u64(offset + 40);
-    if (end < data.size()) {
-        const auto from = data.begin() + static_cast<std::ptrdiff_t>(end);
-        const auto to = from + static_cast<std::ptrdiff_t>(std::min<uint64_t>(data.size() - end, 1 << 20));
+    const uint64_t used = Bytes(data).u64(offset + 40), all = data.size() - offset;
+    if (used < all) {
+        const auto from = data.begin() + static_cast<std::ptrdiff_t>(offset + used);
+        const auto to = from + static_cast<std::ptrdiff_t>(std::min<uint64_t>(all - used, 1 << 20));
         if (std::search(from, to, other.begin(), other.end()) != to) throw Unsupported("its files are in a DwarFS image");
     }
     return std::make_unique<Squashfs>(std::move(data), offset);

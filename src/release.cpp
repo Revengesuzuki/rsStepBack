@@ -56,10 +56,14 @@ private:
     std::vector<fs::path> files_;
 };
 
+// "AI" and the kind of AppImage. Some makers clear these bytes.
+bool marked(const std::vector<uint8_t>& program) { return program.size() > 10 && program[8] == 'A' && program[9] == 'I'; }
+
 class Single : public Release {
 public:
-    Single(const std::string& name, std::vector<uint8_t> data) : data_(std::move(data)) {
+    Single(const std::string& name, std::vector<uint8_t> data, const std::string& problem = {}) : data_(std::move(data)) {
         entries_.push_back({name, data_.size(), {}, true});  // a download has no permissions yet
+        entries_[0].problem = problem;
     }
     std::vector<uint8_t> read(size_t, uint64_t limit) const override {
         return {data_.begin(), data_.begin() + static_cast<std::ptrdiff_t>(std::min<uint64_t>(limit, data_.size()))};
@@ -83,13 +87,15 @@ public:
             entries_.push_back(e);
             places_.emplace_back(outer_.get(), i);
             if (!copy) {
-                if (auto image = inside(i)) {
+                if (auto image = inside(i, entries_.back())) {
                     images_.push_back(std::move(image));
                     opened[at] = images_.back().get();
                     add(*images_.back(), e.path + '/', at + 1);
                 }
             } else if (const auto first = opened.find(e.same); first != opened.end()) {
                 add(*first->second, e.path + '/', e.same + 1);
+            } else {
+                entries_[at].problem = entries_[e.same].problem, entries_[at].broken = entries_[e.same].broken;
             }
         }
     }
@@ -111,16 +117,25 @@ public:
     bool knows_executable() const override { return outer_->knows_executable(); }
 
 private:
-    std::unique_ptr<Release> inside(size_t index) const {
+    std::unique_ptr<Release> inside(size_t index, Entry& e) const {
+        std::vector<uint8_t> data;
+        std::optional<uint64_t> at;
         try {
             const auto start = outer_->read(index, 64);
             if (start.size() < 64 || Bytes(start).u32(0) != 0x464c457f) return nullptr;
-            auto data = outer_->read(index);
-            const auto at = find_image(Bytes(data));
-            return at ? open_squashfs(std::move(data), *at) : nullptr;
-        } catch (const Damaged&) {
-            return nullptr;  // the file itself is listed as not checked
+            data = outer_->read(index);
+            at = find_image(Bytes(data));
+            if (!at && marked(data)) e.problem = "not a squashfs image";
+        } catch (const Damaged&) {  // the file itself is listed as not checked
         }
+        if (at) try {
+                return open_squashfs(std::move(data), *at);
+            } catch (const Unsupported& problem) {
+                e.problem = problem.what();
+            } catch (const Damaged& problem) {
+                e.problem = problem.what(), e.broken = true;
+            }
+        return nullptr;
     }
     // The files of the image that `first` and the following entries stand for, which are these
     // or the ones of an AppImage with the same content.
@@ -156,18 +171,18 @@ std::unique_ptr<Release> open_release(const fs::path& path) {
     if (!fs::exists(path)) throw Damaged("does not exist");
     if (!fs::is_regular_file(path)) throw Damaged("neither a folder nor a regular file");
     auto data = read_file(path, UINT64_MAX);
+    std::string problem = marked(data) ? "not a squashfs image" : "";
     if (const auto at = find_image(Bytes(data))) {
         std::vector<uint8_t> start(data.begin(), data.begin() + static_cast<std::ptrdiff_t>(*at));
         try {
             return std::make_unique<Images>(std::make_unique<Single>("AppImage runtime", std::move(start)),
                                             open_squashfs(std::move(data), *at));
-        } catch (const Unsupported&) {
-            data = read_file(path, UINT64_MAX);  // only the program in front can be compared
+        } catch (const Unsupported& unsupported) {
+            data = read_file(path, UINT64_MAX), problem = unsupported.what();  // only the program in front can be compared
         }
     }
     if (looks_like_binary(Bytes(data))) {
-        const bool image = data.size() > 10 && data[8] == 'A' && data[9] == 'I';
-        return std::make_unique<Single>(image ? "AppImage runtime" : utf8(path.filename()), std::move(data));
+        return std::make_unique<Single>(problem.empty() ? utf8(path.filename()) : "AppImage runtime", std::move(data), problem);
     }
     return open_images(packed_tar(Bytes(data)) ? open_tar(data) : open_zip(std::move(data)));
 }
