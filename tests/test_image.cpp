@@ -81,7 +81,20 @@ static void releases() {
     CHECK(alone->entries().size() == 5);
     CHECK(alone->entries()[0].path == "AppImage runtime" && alone->entries()[2].path == "usr/bin/tool");
     CHECK(open(make_elf())->entries()[0].path == "rsstepback-image-test.AppImage");
-    CHECK(open(appimage(other))->entries()[0].path == "rsstepback-image-test.AppImage");
+    CHECK(open(appimage(other))->entries().size() == 1 && open(appimage(other))->entries()[0].path == "AppImage runtime");
+    // Some have a small image with a message in front of one in another format.
+    Data second = app;
+    second.resize(second.size() + 100000);
+    const std::string mark = "DWARFS";
+    second.insert(second.end(), mark.begin(), mark.end());
+    CHECK(open(second)->entries().size() == 1);
+    // Only one of the two can be read. Then no file inside is missing.
+    for (const auto& [a, b] : {std::pair(app, second), std::pair(second, app)}) {
+        const auto x = open(a), y = open(b);
+        const auto found = compare(*x, *y, options);
+        CHECK(std::none_of(found.begin(), found.end(), [](const Finding& f) { return f.check == "gone" || f.check == "files" || f.check == "size"; }));
+        CHECK(std::any_of(found.begin(), found.end(), [](const Finding& f) { return f.check == "packed" && f.level == Level::unknown; }));
+    }
     Data cut = app;
     cut.resize(cut.size() - 1);
     DAMAGED("cut short", open(cut));

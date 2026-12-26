@@ -2,6 +2,7 @@
 // What 0.3.6 got wrong on applications and AppImages from public catalogues, see PLAN.md.
 // Every block also holds the real loss that must still fail.
 #include "compare_run.hpp"
+#include "json.hpp"
 
 static Data text(const std::string& s) { return {s.begin(), s.end()}; }
 static Options numbers(const std::string& a, const std::string& b, const std::string& name = {}) {
@@ -17,6 +18,10 @@ struct Image : Release {
         inner = open_zip(make_zip(items));
         entries_ = inner->entries();
         entries_[0].opened = true;
+        // squashfs stores equal files once.
+        for (size_t i = 0; i < items.size(); ++i)
+            for (size_t k = 0; k < i && entries_[i].same == no_entry; ++k)
+                if (items[k].data == items[i].data && entries_[k].same == no_entry) entries_[i].same = k;
     }
     std::vector<uint8_t> read(size_t index, uint64_t limit) const override { return inner->read(index, limit); }
     std::unique_ptr<Release> inner;
@@ -25,6 +30,36 @@ static std::vector<Finding> images(std::vector<ZipItem> a, std::vector<ZipItem> 
     Options o = numbers("", "");
     o.name = name;
     return compare(Image(std::move(a)), Image(std::move(b)), o);
+}
+
+// Shown as missing. In an AppImage that is a warning unless something loads it at start.
+static int missing(const std::vector<Finding>& r) {
+    CHECK(lost(r) == 0);
+    return static_cast<int>(std::count_if(r.begin(), r.end(), [](const Finding& f) { return f.level == Level::warning && f.check == "gone"; }));
+}
+
+static void warnings() {
+    const ZipItem tool{"usr/bin/tool", elf("GLIBC_2.17")}, plugin{"usr/plugins/picture.so", elf("GLIBC_2.17", false)}, helper{"usr/libexec/helper", elf("GLIBC_2.17")};
+    CHECK(missing(images({tool, plugin}, {tool})) == 1);
+    CHECK(missing(images({tool, helper}, {tool})) == 1);
+    // In an archive it fails, and so does a library that something loads at start.
+    CHECK(lost(run({tool, plugin}, {tool}, numbers("", ""))) == 1);
+    const ZipItem user{"usr/bin/tool", elf("GLIBC_2.17", true, "libc.so.6", {"picture.so"})};
+    CHECK(lost(images({user, {"usr/lib/picture.so", plugin.data}}, {user})) == 1);
+    // The AppImage starts this program itself.
+    const ZipItem menu{"tool.desktop", text("[Desktop Entry]\nExec=helper %f\n")}, script{"AppRun", text("#!/bin/sh\nexec \"$APPDIR/usr/libexec/helper\" \"$@\"\n")};
+    CHECK(lost(images({tool, helper, menu}, {tool, menu})) == 1);
+    CHECK(lost(images({tool, helper, script}, {tool, script})) == 1);
+    CHECK(missing(images({tool, helper, {"AppRun", text("exec helper-of-others")}}, {tool, script})) == 1);
+    // A newer glibc fails there as everywhere.
+    CHECK(lost(images({tool, plugin}, {{tool.name, elf("GLIBC_2.38")}})) == 1);
+    Options o = numbers("", "");
+    o.name = "Tool-1.5.AppImage", o.accepted = accept("gone usr/plugins/");
+    CHECK(find(compare(Image({tool, plugin}), Image({tool}), o), Level::accepted, "gone") && o.accepted.unused().empty());
+
+    Report report;
+    report.findings = images({tool, plugin}, {tool});
+    CHECK(to_json(report).find("\"result\": \"warning\"") != std::string::npos && to_json(report).find("{\"lost\": 0, \"warning\": 1,") != std::string::npos);
 }
 
 static void unreachable() {
@@ -37,19 +72,19 @@ static void unreachable() {
     // In an archive other programs may use it.
     CHECK(lost(run({tool, left}, {tool}, numbers("", ""))) == 1);
     // A script or a program names it, with or without "lib".
-    CHECK(lost(images({tool, left, {"usr/a.py", text("find_library('shape')")}}, {tool})) == 1);
+    CHECK(missing(images({tool, left, {"usr/a.py", text("find_library('shape')")}}, {tool})) == 1);
     const auto saying = [](const std::string& name) {
         Data d = elf("GLIBC_2.17");
         d.insert(d.end(), name.begin(), name.end());
         return ZipItem{"usr/bin/tool", d};
     };
-    CHECK(lost(images({saying("libshape.so.3"), left}, {saying("libshape.so.3")})) == 1);
+    CHECK(missing(images({saying("libshape.so.3"), left}, {saying("libshape.so.3")})) == 1);
     CHECK(lost(images({saying("circle shape square"), left}, {tool})) == 0);
     // glibc loads this one, and puts the name together.
-    CHECK(lost(images({tool, {"usr/lib/libnss_shape.so.2", left.data}}, {tool})) == 1);
+    CHECK(missing(images({tool, {"usr/lib/libnss_shape.so.2", left.data}}, {tool})) == 1);
     // A name without a number is the one of a plugin, which programs find by its folder.
-    CHECK(lost(images({tool, {"usr/plugins/libshape.so", left.data}}, {tool})) == 1);
-    CHECK(lost(images({tool, left, {"usr/lib/libshape.so", left.data}}, {tool})) == 1);
+    CHECK(missing(images({tool, {"usr/plugins/libshape.so", left.data}}, {tool})) == 1);
+    CHECK(missing(images({tool, left, {"usr/lib/libshape.so", left.data}}, {tool})) == 1);
     // Something still loads it.
     const ZipItem user{"usr/bin/tool", elf("GLIBC_2.17", true, "libshape.so.3")};
     CHECK(lost(images({user, left}, {user})) == 1);
@@ -85,8 +120,8 @@ static void image_is_for_linux() {
     windows.version = {}, windows.library = true;
     const ZipItem tool{"usr/bin/tool", elf("GLIBC_2.17")}, driver{"usr/lib/driver.dll", make_pe(windows)}, helper{"usr/bin/helper", elf("GLIBC_2.17")};
     CHECK(lost(images({tool, driver}, {tool})) == 0);
-    CHECK(lost(images({tool, helper}, {tool})) == 1);
-    CHECK(lost(images({tool, driver}, {tool}, "Tool-1.5")) == 1);
+    CHECK(missing(images({tool, helper}, {tool})) == 1);
+    CHECK(missing(images({tool, driver}, {tool}, "Tool-1.5")) == 1);
 }
 
 static void weak_libraries() {
@@ -202,8 +237,78 @@ static void python() {
     CHECK(find(run({tool, {"p/main.py", text("main()\n")}}, {tool, {"p/main.py", {}}}), Level::lost, "empty"));
 }
 
+// "from" to "to" are the numbers of the texts in it.
+static Data texts(bool program, int from, int to) {
+    Data d = elf("GLIBC_2.17", program);
+    for (int i = from; i < to; ++i) {
+        const std::string s = '\0' + ("a text of the library, number " + std::to_string(i)) + '\0';
+        d.insert(d.end(), s.begin(), s.end());
+    }
+    return d;
+}
+
+static void joined() {
+    // Another library of the AppImage contains the plugin now, in a newer version of it.
+    const ZipItem tool{"usr/bin/tool", elf("GLIBC_2.17")}, plugin{"usr/lib/loaders/jpeg-loader.so", texts(false, 0, 20)};
+    const std::string shared = "usr/lib/libpicture.so.0";
+    const ZipItem before{shared, texts(false, 500, 600)}, now{shared, texts(false, 11, 600)};
+    const auto r = images({tool, before, plugin}, {tool, now});
+    CHECK(lost(r) == 0 && find(r, Level::note, "unused") && find(r, Level::note, "unused")->path == plugin.name);
+    // The same for a program that became part of another one.
+    CHECK(lost(images({tool, before, {"usr/libexec/load", texts(true, 0, 20)}}, {tool, before, {"usr/libexec/convert", texts(true, 5, 90)}})) == 0);
+    // Forgotten: nothing else changed, only a few texts are elsewhere, or a second build of it stayed.
+    CHECK(missing(images({tool, before, plugin}, {tool, before})) == 1);
+    CHECK(missing(images({tool, before, plugin}, {tool, {shared, texts(false, 13, 600)}})) == 1);
+    const ZipItem twin{"usr/lib/other/jpeg-loader2.so", texts(false, 0, 21)};
+    CHECK(missing(images({tool, before, plugin, twin}, {tool, before, twin})) == 1);
+    // Or a second copy under another name stayed.
+    CHECK(missing(images({tool, before, plugin, {"usr/lib/loaders/jpeg-loader.so.2", plugin.data}}, {tool, before, {"usr/lib/loaders/jpeg-loader.so.2", plugin.data}})) == 1);
+    // Four texts say nothing.
+    CHECK(missing(images({tool, before, {"usr/lib/loaders/small.so", texts(false, 0, 4)}}, {tool, now, {"usr/lib/a.so", texts(false, 0, 9)}})) == 1);
+    // Something loads it by its name.
+    const ZipItem user{"usr/bin/tool", elf("GLIBC_2.17", true, "libc.so.6", {"jpeg-loader.so"})};
+    CHECK(lost(images({user, before, {"usr/lib/jpeg-loader.so", plugin.data}}, {user, now})) == 1);
+}
+
+// An application with Electron keeps its packages in one archive and the native parts next to it.
+static Data asar(const std::string& packages, const std::string& code) {
+    const std::string list = "{\"files\":{\"main.js\":{\"size\":9,\"offset\":\"0\"},\"node_modules\":{\"files\":{" + packages + "}}}}";
+    Data d(16);
+    d[0] = 4;
+    for (size_t i = 0; i < 4; ++i) d[12 + i] = static_cast<uint8_t>(list.size() >> 8 * i);
+    d.insert(d.end(), list.begin(), list.end());
+    d.insert(d.end(), code.begin(), code.end());
+    return d;
+}
+
+static void packages_of_electron() {
+    const ZipItem tool{"tool", elf("GLIBC_2.17")};
+    const auto release = [&](const std::string& packages, const std::string& code, const std::string& module = {}) {
+        std::vector<ZipItem> all{tool, {"resources/app.asar", asar(packages, code)}};
+        if (!module.empty()) all.push_back({"resources/app.asar.unpacked/node_modules/" + module + "/build/base.node", elf("GLIBC_2.17", false)});
+        return all;
+    };
+    const auto package = [](const std::string& name) { return "\"" + name + "\":{\"files\":{\"build\":{\"files\":{\"base.node\":{\"size\":5,\"unpacked\":true}}}}}"; };
+    const std::string other = "\"left\":{\"files\":{\"base\":{\"size\":1,\"offset\":\"9\"}}}", both = other + "," + package("base");
+    const std::string scoped = "\"@org\":{\"files\":{" + package("base") + "}}";
+    const auto o = numbers("", "");
+    const auto r = run(release(both, "require(\"base\")", "base"), release(other, "main()"), o);
+    CHECK(lost(r) == 0 && find(r, Level::note, "unused"));
+    CHECK(lost(run(release(scoped, "", "@org/base"), release(other, ""), o)) == 0);
+    // Forgotten: the package is still in the list, or the code still asks for it.
+    CHECK(lost(run(release(both, "", "base"), release(both, ""), o)) == 1);
+    CHECK(lost(run(release(scoped, "", "@org/base"), release(scoped, ""), o)) == 1);
+    CHECK(lost(run(release(both, "", "base"), release(other, "var a=require('base')"), o)) == 1);
+    CHECK(lost(run(release(both, "", "base"), release(other, "import a from\"base/lib\""), o)) == 1);
+    // The archive never had it, is broken, or is gone.
+    CHECK(lost(run(release(other, "", "base"), release(other, ""), o)) == 1);
+    CHECK(lost(run(release(both, "", "base"), {tool, {"resources/app.asar", text("{\"files\":{")}}, o)) == 1);
+    CHECK(lost(run(release(both, "", "base"), release("\"left\":{\"files\":{", ""), o)) == 1);
+    CHECK(lost(run(release(both, "", "base"), {tool}, o)) == 1);
+}
+
 int main() {
-    for (const auto block : {unreachable, linked_in, image_is_for_linux, weak_libraries, companies, versions, runtimes, lists_of_net, python})
+    for (const auto block : {warnings, unreachable, linked_in, joined, packages_of_electron, image_is_for_linux, weak_libraries, companies, versions, runtimes, lists_of_net, python})
         try {
             block();
         } catch (const std::exception& e) {

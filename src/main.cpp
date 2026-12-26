@@ -37,7 +37,7 @@ const char usage[] =
     "  --json <file>           also write the result to this file as JSON\n"
     "  --version               print the version of rsStepBack\n"
     "\n"
-    "Exit code: 0 nothing lost, 1 something lost, 2 the comparison did not finish.\n";
+    "Exit code: 0 nothing lost or only warnings, 1 something lost, 2 the comparison did not finish.\n";
 
 std::filesystem::path as_path(const std::string& text) {
     return std::filesystem::path(std::u8string(text.begin(), text.end()));
@@ -75,7 +75,7 @@ std::string clean(const std::string& text) {
 }
 
 void print(const rsb::Finding& f) {
-    static const char* const names[] = {"LOST", "ACCEPTED", "NOTE", "NOT CHECKED"};
+    static const char* const names[] = {"LOST", "WARNING", "ACCEPTED", "NOTE", "NOT CHECKED"};
     std::cout << names[static_cast<int>(f.level)] << "  " << f.check << "  " << clean(f.path) << '\n';
     if (!f.before.empty()) std::cout << "    old  " << clean(f.before) << '\n';
     if (!f.now.empty()) std::cout << "    new  " << clean(f.now) << '\n';
@@ -201,7 +201,7 @@ int run(const std::vector<std::string>& args, std::string& json, rsb::Report& re
         if (version.empty()) version = version_of(paths[i], *releases[i]);
     }
 
-    size_t count[4]{};
+    size_t count[5]{};
     report.findings = rsb::compare(*releases[0], *releases[1], options);
     if (!changes.empty()) {
         auto in = open_text(changes);
@@ -214,9 +214,11 @@ int run(const std::vector<std::string>& args, std::string& json, rsb::Report& re
     }
     if (count[0])
         std::cout << "\nLost: " << count[0];
+    else if (count[1])
+        std::cout << "\nNothing that fails the run";
     else
         std::cout << "\nNothing lost in what was checked";
-    std::cout << ". Accepted: " << count[1] << ", notes: " << count[2] << ", not checked: " << count[3] << ".\n";
+    std::cout << ". Warnings: " << count[1] << ", accepted: " << count[2] << ", notes: " << count[3] << ", not checked: " << count[4] << ".\n";
     return count[0] ? 1 : 0;
 }
 

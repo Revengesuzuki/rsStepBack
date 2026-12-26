@@ -2,6 +2,21 @@
 
 All versions so far are private releases. Dates are in UTC.
 
+## 0.4.0, 26 December 2026
+
+This version was tested on 175 steps between AppImages of 60 projects that no rule had seen. 43 failed, 12 of them
+false alarms. 4 of the 108 results were wrong.
+
+- New level `WARNING`, which does not fail the run. A program or library missing in an AppImage gets it
+  when nothing in the new release loads it at start and the AppImage does not start it itself.
+- The JSON result has `warning` in `count`, and as `level` and `result`. The last line of the output counts warnings too.
+- An AppImage with a DwarFS image is `NOT CHECKED`. Some of them have a second, almost empty image in front, and 0.3.8
+  read that one and said that nothing was lost.
+- When only one of two AppImages can be read, the files inside the other one are no longer compared with
+  the small program in front.
+- A library that is part of another file of the same AppImage now is a note.
+- A native module of an Electron application is a note when the `.asar` archive no longer has its package.
+
 ## 0.3.8, 26 December 2026
 
 0.3.7 was tested on 567 steps between releases that no rule had seen. 18 of its 102 failing
