@@ -607,13 +607,16 @@ private:
     }
 
     // A program for another system than the one the release names cannot be started
-    // there. On Linux that is also true for the other kind of processor.
+    // there. On Linux that is also true for the other kind of processor. When the last release
+    // had nothing for the named one, somebody compares the wrong files.
     bool foreign(const File& f) const {
-        if (!system_ || !new_.has_program(*system_)) return false;
+        if (!system_ || !new_.has_program(*system_) || !old_.has_program(*system_)) return false;
         if (f.binary.format != *system_) return true;
         if (*system_ != Format::elf) return false;
         const bool arm = names_processor(options_.name, "aarch64"), intel = names_processor(options_.name, "x86_64");
         if (arm == intel) return false;
+        const char* const own = arm ? "aarch64" : "x86_64";
+        if (std::none_of(old_.files.begin(), old_.files.end(), [&](const File& x) { return x.binary.program && x.binary.arch.contains(own); })) return false;
         const auto& arch = f.binary.arch;
         return arm ? arch.contains("x86_64") || arch.contains("x86") : arch.contains("aarch64") || arch.contains("arm");
     }
