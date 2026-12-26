@@ -116,6 +116,19 @@ static void other_systems() {
     CHECK(lost(without("tool-1.5-darwin-arm64.zip", mac, mac)) == 1);
     CHECK(lost(without("tool-1.5-linux.zip", mac, pe)) == 1);
     CHECK(lost(without("tool-1.5-linux-x64.zip", x64, x64)) == 1);
+    // The last release was for another system or processor. Then it is no left-over but the wrong file.
+    const auto instead = [](const std::string& name, const Data& before, const Data& after) {
+        Options o;
+        o.name = name, o.main = "none";
+        return run({{"bin/tool", before}, {"n", {}}}, {{"bin/tool.new", after}, {"n", {}}}, o);
+    };
+    CHECK(find(instead("tool-1.5-win_amd64.whl", x64, pe), Level::lost, "system"));
+    CHECK(find(instead("tool-1.5@darwin-arm64.vsix", pe, mac), Level::lost, "system"));
+    CHECK(lost(run({{"bin/tool", x64}, {"bin/b", x64}}, {{"bin/c", arm64}, {"bin/d", arm64}}, [] {
+              Options o;
+              o.name = "tool-linux-arm64.zip", o.main = "none";
+              return o;
+          }())) == 2);
     // macOS starts programs for Intel on its own processors.
     apple.cpu = 0x01000007;
     CHECK(lost(without("tool-1.5-macos-arm64.zip", mac, make_macho(apple))) == 1);
