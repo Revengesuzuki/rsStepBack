@@ -2,6 +2,7 @@
 #include "compare.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cstdio>
 #include <deque>
@@ -40,6 +41,7 @@ struct Side {
     std::map<std::string, size_t> by_path;  // known after align()
     std::set<std::string> program_folders;
     std::vector<std::pair<std::string, std::string>> packages;  // folder of a .deps.json and its text
+    std::vector<std::string> images;  // folders that are the inside of an AppImage, "" for all files
     uint64_t total = 0;
 
     // With `whole` the content of every file is checked, not only of programs and libraries.
@@ -145,6 +147,7 @@ struct Side {
     // What is known after align().
     void find_places() {
         for (size_t i = 0; i < files.size(); ++i) {
+            if (files[i].entry->opened) images.push_back(files[i].path == "AppImage runtime" ? "" : files[i].path + '/');
             by_path[files[i].path] = i;
             if (files[i].binary.program) program_folders.insert(folder(files[i].path));
             if (files[i].path.ends_with(".deps.json")) packages.emplace_back(folder(files[i].path), lower(text(i)));
@@ -158,6 +161,21 @@ struct Side {
         for (const auto& p : packages)
             if (path.starts_with(p.first) && (!best || p.first.size() > best->first.size())) best = &p;
         return best ? &best->second : nullptr;
+    }
+
+    // Several applications can share a folder. This asks all their lists.
+    bool lists(const std::string& path, const std::string& name) const {
+        const std::string* const best = packages_for(path);
+        if (!best) return false;
+        const auto at = std::find_if(packages.begin(), packages.end(), [&](const auto& p) { return &p.second == best; });
+        return std::any_of(packages.begin(), packages.end(), [&](const auto& p) { return p.first == at->first && p.second.find(name) != std::string::npos; });
+    }
+
+    // The inside of the AppImage a file belongs to.
+    const std::string* image_of(const std::string& path) const {
+        for (const std::string& folder : images)
+            if (path.starts_with(folder)) return &folder;
+        return nullptr;
     }
 
     enum class End { file, folder, nowhere, outside };
@@ -372,7 +390,7 @@ std::string without_numbers(const std::string& path) {
 // name that differs with every build, as in 30fcd23745efe32ce681__mypyc.so.
 std::string without_python(const std::string& path) {
     std::string out = path;
-    for (const std::string tag : {".cpython-", ".cp"}) {
+    for (const std::string tag : {".cpython-", ".cp", ".pypy-", ".pypy"}) {
         const size_t at = out.find(tag, out.rfind('/') + 1);
         const size_t start = at + tag.size(), end = out.rfind('.');
         if (at == std::string::npos || start >= out.size() || !std::isdigit(static_cast<unsigned char>(out[start])) || end < start) continue;
@@ -396,6 +414,9 @@ bool for_tests(const std::string& path) {
         if (name.ends_with(end)) return true;
     return false;
 }
+
+// Folders with licences and the like, which name libraries without using them.
+constexpr std::array<const char*, 3> papers{"/share/doc/", "/share/licenses/", "/share/lintian/"};
 
 // The texts in a file, one number for each, sorted.
 std::vector<size_t> texts(const std::vector<uint8_t>& data) {
@@ -596,6 +617,7 @@ private:
     // The one system a release names, as in tool-1.5-win32-x64.zip.
     static std::optional<Format> named_system(std::string name) {
         name = lower(std::move(name));
+        if (name.ends_with(".appimage")) return Format::elf;
         const auto has = [&](std::initializer_list<const char*> words) {
             return std::any_of(words.begin(), words.end(), [&](const char* w) { return name.find(w) != std::string::npos; });
         };
@@ -625,8 +647,7 @@ private:
     // of them, and leave out what .NET has itself. Now it is not on any list.
     bool dropped_package(const File& f, const std::set<std::string>& unlisted) const {
         const std::string name = '/' + lower(base_name(f.path)) + '"';
-        const std::string* const before = old_.packages_for(f.path);
-        if (f.binary.program || !before || before->find(name) == std::string::npos || new_.packages.empty()) return false;
+        if (f.binary.program || !old_.lists(f.path, name) || new_.packages.empty()) return false;
         if (unlisted.contains(plain_library(f.path))) return false;
         return std::none_of(new_.packages.begin(), new_.packages.end(), [&](const auto& p) { return p.second.find(name) != std::string::npos; });
     }
@@ -686,8 +707,12 @@ private:
             add(Level::unknown, "file", path, "the old copy could not be read: " + a.error, "");
             return;
         }
-        if (a.entry->size && !b.entry->size && a.entry->link.empty() && b.entry->link.empty() && !a.is_binary())
-            return lost("empty", path, path, std::to_string(a.entry->size) + " bytes", "empty");
+        if (a.entry->size && !b.entry->size && a.entry->link.empty() && b.entry->link.empty() && !a.is_binary()) {
+            const std::string was = std::to_string(a.entry->size) + " bytes", name = base_name(path);
+            // These mark a folder as a Python package and are often empty.
+            if (name == "__init__.py" || name == "__init__.pyi") return add(Level::note, "empty", path, was, "empty");
+            return lost("empty", path, path, was, "empty");
+        }
         if (!a.is_binary()) {
             if (b.error.empty()) return;
             if (!b.unsupported && was_whole(old_index)) return lost("damaged", path, path, "readable", b.error);
@@ -777,7 +802,14 @@ private:
         // From a certificate for the developer's own machines to the one for everyone, same team.
         std::set<std::string> better;
         const std::string own = "appledevelopment", everyone = "developeridapplication";
-        for (const auto& [id, name] : a.signers) better.insert(id.starts_with(own) ? everyone + id.substr(own.size()) : id);
+        for (const auto& [id, name] : a.signers) {
+            better.insert(id.starts_with(own) ? everyone + id.substr(own.size()) : id);
+            // A company that changed or shortened its name keeps its number in the register.
+            const auto number = a.registered.find(id);
+            if (number == a.registered.end() || number->second.empty()) continue;
+            for (const auto& [now_id, now_number] : b.registered)
+                if (now_number == number->second) better.erase(id), better.insert(now_id);
+        }
         const bool repaired = std::ranges::equal(better, b.signers, {}, {}, &std::pair<const std::string, std::string>::first);
         const Level level = !b.program || repaired                  ? Level::note
                             : options_.accepted.name("signer", now) ? Level::accepted
@@ -881,8 +913,13 @@ private:
                 known = judged.emplace(std::pair(x.first, y.first), std::pair(needs(old_, {a}), needs(new_, {b}))).first;
             compare_needs(y, known->second.first, known->second.second, false);
         }
-        for (const auto& [name, user] : absent_libraries)
-            lost("library", name, name, "not needed", user + " loads it at start, and it is neither here nor part of the system");
+        for (const auto& [name, user] : absent_libraries) {
+            const std::string now = user + " loads it at start, and it is neither here nor part of the system";
+            if (const File* before = needed_before(name))
+                add(Level::note, "library", name, "needed by " + before->path, now);
+            else
+                lost("library", name, name, "not needed", now);
+        }
         for (const std::string& name : new_libraries) add(Level::note, "library", name, "", "newly needed, not in the release");
         if (!new_functions.empty()) {
             auto it = new_functions.begin();
@@ -893,6 +930,16 @@ private:
             f.also.assign(++it, new_functions.end());
             out_.push_back(std::move(f));
         }
+    }
+
+    // A file of the last release that already needed this library from outside, or another one of the same runtime.
+    const File* needed_before(const std::string& name) const {
+        const std::string wanted = lower(base_name(name));
+        const int studio = visual_studio(wanted);
+        for (const File& f : old_.files)
+            for (const std::string& l : f.binary.libraries)
+                if (const std::string had = lower(base_name(l)); (had == wanted || (studio && visual_studio(had) == studio)) && !old_.ships(l)) return &f;
+        return nullptr;
     }
 
     // The Finder refuses to open an application on an older macOS than this.
@@ -995,6 +1042,10 @@ private:
         };
         if (was_field && *was_field != none && !(now_field && unused(*was_field, *now_field))) {
             const auto& now = now_field;
+            // The number of the tool that made a setup program, for example.
+            if (now && !options_.old_version.empty() && !options_.new_version.empty() && *now < *was_field &&
+                !build_of(*was_field, *parse_version(options_.old_version)) && !build_of(*now, *parse_version(options_.new_version)))
+                return add(Level::note, "version", b.path, to_string(*was_field), to_string(*now) + ", and neither is the number of the release");
             if (!now || *now <= *a.binary.file_version)
                 lost("version", b.path, b.path, to_string(*a.binary.file_version), now ? to_string(*now) : "none");
             return;
@@ -1063,6 +1114,36 @@ private:
         unknown("the new program does not contain " + now);
     }
 
+    // Libraries that no other file in their AppImage loads or names. Nobody outside can
+    // load them. A name without a number may be a plugin, which programs find by its folder.
+    std::set<size_t> never_named(const std::set<size_t>& loaded) const {
+        std::map<size_t, std::string> left;
+        for (size_t i = 0; i < old_.files.size(); ++i) {
+            const File& f = old_.files[i];
+            const std::string name = base_name(f.path);
+            const size_t end = name.find(".so.");
+            if (f.binary.format != Format::elf || f.binary.program || pairs_.contains(i) || loaded.contains(i) || !name.starts_with("lib") ||
+                name.starts_with("libnss_") ||  // glibc puts these names together itself
+                end == std::string::npos || end < 4 || !old_.image_of(f.path)) continue;
+            left[i] = name.substr(3, end - 3);
+        }
+        for (size_t i = 0; i < old_.files.size() && !left.empty(); ++i) {
+            const File& f = old_.files[i];
+            const std::string* const image = old_.image_of(f.path);
+            if (!image || f.entry->opened || f.entry->same != no_entry) continue;
+            if (std::any_of(papers.begin(), papers.end(), [&](const char* p) { return f.path.find(p) != std::string::npos; })) continue;
+            const std::string all = f.entry->link.empty() ? old_.text(i) : f.entry->link;
+            // Scripts can leave out the "lib". In a program the bare word may mean anything.
+            const std::string front = f.is_binary() ? "lib" : "";
+            std::erase_if(left, [&](const auto& item) {
+                return image == old_.image_of(old_.files[item.first].path) && plain_library(f.path) != plain_library(old_.files[item.first].path) && all.find(front + item.second) != std::string::npos;
+            });
+        }
+        std::set<size_t> out;
+        for (const auto& [i, name] : left) out.insert(i);
+        return out;
+    }
+
     void gone() {
         // Who loads each old library at start, before and now.
         std::set<size_t> was_loaded;
@@ -1105,6 +1186,7 @@ private:
         const bool tests_only = std::none_of(new_.files.begin(), new_.files.end(), [](const File& f) { return f.binary.program && !for_tests(f.path); });
         const auto libraries = has_program ? other_names(pairs_, false) : std::map<size_t, size_t>{};
 
+        const std::set<size_t> unnamed = never_named(was_loaded);
         std::vector<std::string> files, unused, runtime, dropped;
         std::map<Format, std::vector<std::string>> systems;  // nothing left for these
         bool runtime_loaded = false;
@@ -1125,7 +1207,7 @@ private:
                 runtime.push_back(path), runtime_loaded |= still_loaded.contains(i);
             else if (user_at_start != still_loaded.end())
                 lost("gone", path, path, "library", "not in the new release, but " + user_at_start->second + " loads it at start");
-            else if (!f.binary.program && (was_loaded.contains(i) || compiler_runtime(lower(base_name(path)))))
+            else if (!f.binary.program && (was_loaded.contains(i) || unnamed.contains(i) || compiler_runtime(lower(base_name(path)))))
                 unused.push_back(path);
             else if (dropped_package(f, unlisted))
                 dropped.push_back(path);

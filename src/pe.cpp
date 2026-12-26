@@ -70,7 +70,9 @@ public:
         out.signature = Signature::present;
         const uint32_t length = file_.u32(at);
         const bool whole = length >= 8 && length <= size;
-        out.signers.insert(read_signer(whole ? file_.part(at + 8ull, length - 8) : Bytes(), false));
+        const Bytes cms = whole ? file_.part(at + 8ull, length - 8) : Bytes();
+        const auto signer = *out.signers.insert(read_signer(cms, false)).first;
+        out.registered[signer.first] = read_register(cms);
     }
 
     void imports(Binary& out) const {

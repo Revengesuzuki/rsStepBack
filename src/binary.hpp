@@ -11,7 +11,7 @@
 
 namespace rsb {
 
-using Version = std::vector<uint32_t>;
+using Version = std::vector<uint64_t>;
 
 std::string to_string(const Version& v);
 std::optional<Version> parse_version(const std::string& text);
@@ -41,7 +41,8 @@ struct Binary {
     std::set<std::string> arch;  // "any" for .NET code without a fixed processor
     std::set<std::string> libraries;  // loaded at start
     std::vector<Import> imports;      // PE only, resolved at start
-    // Files that .NET code refers to, see plain_library. Loaded when first used.
+    // Files that .NET code refers to, see plain_library, and the libraries a program for
+    // macOS can do without. Loaded when first used.
     std::set<std::string> references;
     bool references_known = true;
     std::map<std::string, Need> needs;  // "GLIBC", "GLIBCXX", "CXXABI", "macOS x86_64"...
@@ -51,6 +52,8 @@ struct Binary {
     // Who signed it: a plain form to compare and the name to show. An empty
     // plain form stands for a signature whose certificate could not be read.
     std::map<std::string, std::string> signers;
+    // The plain form and the number of the company in the public register of its country.
+    std::map<std::string, std::string> registered;
     std::string packed;        // what packed other files into this program, empty for most
     bool packed_read = false;  // `needs`, `imports` and `libraries` cover those files
     std::string packed_problem;  // when those files are broken
@@ -65,6 +68,8 @@ Binary read_binary(Bytes file, bool look_inside = true);
 
 // Both are empty when the certificate cannot be found.
 std::pair<std::string, std::string> read_signer(Bytes cms, bool apple);
+// "gb 8319162", empty when the certificate has none.
+std::string read_register(Bytes cms);
 
 // "Demo.Core.dll", "libdemo.so.1" -> "demo.core", "demo". .NET code leaves such parts out.
 std::string plain_library(const std::string& name);
