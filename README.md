@@ -1,4 +1,4 @@
-# rsStepBack
+<picture><source media="(prefers-color-scheme: light)" srcset="docs/images/art/banner-light.webp"><img width="100%" src="docs/images/art/banner-dark.webp" alt="rsStepBack. A ladder with a broken rung."></picture>
 
 Your new release against your last one: what did it silently lose?
 
@@ -6,6 +6,8 @@ A new build image or compiler can make a program need a newer Windows or
 Linux while every test on the build machine still passes. rsStepBack opens the
 release people already have and the one you are about to publish, and lists what
 went missing in between.
+
+<picture><source media="(prefers-color-scheme: light)" srcset="docs/images/art/how-light.webp"><img width="100%" src="docs/images/art/how-dark.webp" alt="Three steps. Take your last release and the new one. rsStepBack opens both and compares them. It lists what went missing."></picture>
 
 Output for two small test archives:
 
@@ -20,6 +22,8 @@ Output for two small test archives:
     Lost: 1. Warnings: 0, accepted: 0, notes: 0, not checked: 1.
 
 ## Get it
+
+<picture><source media="(prefers-color-scheme: light)" srcset="docs/images/art/install-light.webp"><img align="right" width="110" src="docs/images/art/install-dark.webp" alt=""></picture>
 
 Each release has a zip file for Linux, Windows and macOS. The program inside
 needs no installation, and on Linux it needs no particular glibc. Any of the
@@ -37,6 +41,8 @@ To build it, you need a C++20 compiler and CMake 3.20 or newer:
     ctest --test-dir build -C Release
 
 ## In a GitHub workflow
+
+<picture><source media="(prefers-color-scheme: light)" srcset="docs/images/art/action-light.webp"><img align="right" width="110" src="docs/images/art/action-dark.webp" alt=""></picture>
 
 Run it after your build and before you publish:
 
@@ -69,6 +75,8 @@ So far the action has only run inside this repository. A
 [workflow](.github/workflows/action.yml) uses it on a small C++ program with an
 earlier release, an accept file and a change log. Nobody has tried it from
 another repository yet.
+
+<picture><source media="(prefers-color-scheme: light)" srcset="docs/images/art/divider-light.webp"><img width="100%" src="docs/images/art/divider-dark.webp" alt=""></picture>
 
 ## What counts as lost
 
@@ -302,7 +310,11 @@ result, but not a file that is no JSON, such as a release:
 in `count`. A finding has a field `mentioned` when `--changes` had a line for
 it. `format` goes up when a field changes its meaning or disappears.
 
+<picture><source media="(prefers-color-scheme: light)" srcset="docs/images/art/divider-light.webp"><img width="100%" src="docs/images/art/divider-dark.webp" alt=""></picture>
+
 ## How often it is wrong
+
+<picture><source media="(prefers-color-scheme: light)" srcset="docs/images/art/measured-light.webp"><img align="right" width="110" src="docs/images/art/measured-dark.webp" alt=""></picture>
 
 That depends on the kind of release. Six times we took steps between releases by lot,
 and wrote down before that at most 1 in 20 results may be wrong and at
@@ -457,6 +469,8 @@ not checked in 244, and 220 listed new Windows functions.
 
 ## Limits
 
+<picture><source media="(prefers-color-scheme: light)" srcset="docs/images/art/limits-light.webp"><img align="right" width="110" src="docs/images/art/limits-dark.webp" alt=""></picture>
+
 - A program that was replaced by a different one with the same job counts as missing. So
   does one that changed too much along with its name, and a library that nothing
   loads or mentions but that nobody needs any more. Accept these in the file for `--accept`.
@@ -483,5 +497,7 @@ not checked in 244, and 220 listed new Windows functions.
 - Whether a program can be started without `chmod` is only known on Linux and macOS, or from an archive.
 
 ## Licence
+
+<picture><source media="(prefers-color-scheme: light)" srcset="docs/images/art/license-light.webp"><img align="right" width="110" src="docs/images/art/license-dark.webp" alt=""></picture>
 
 GPL-3.0-or-later. Copies must keep the [NOTICE](NOTICE) file.
