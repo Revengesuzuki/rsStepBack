@@ -58,7 +58,7 @@ code=${PIPESTATUS[0]}
 {
     echo "### rsStepBack"
     echo
-    head -c 900000 "$result.txt" | sed 's/^/    /'
+    sed 's/^/    /' "$result.txt" | head -c 1000000
 } >> "$GITHUB_STEP_SUMMARY"
 
 case $code in
