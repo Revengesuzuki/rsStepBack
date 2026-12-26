@@ -63,6 +63,25 @@ foreach(mistake "--accept;${WORK}/missing.txt" "--wat;x" "--new-version;one" "th
 endforeach()
 expect(2 "cannot be written" ${WORK}/old ${WORK}/new --json ${WORK}/no/folder.json)
 
+# Without a name for the JSON file, the new release takes its place. It must stay as it is.
+file(SHA256 ${WORK}/new.zip before)
+expect(2 "does not replace it" ${WORK}/old --json ${WORK}/new.zip)
+file(SHA256 ${WORK}/new.zip after)
+if(NOT before STREQUAL after)
+  message(FATAL_ERROR "--json replaced a release")
+endif()
+file(WRITE ${WORK}/result.json "")
+expect(0 "Nothing lost" ${WORK}/old ${WORK}/new --main none --json ${WORK}/result.json)
+json_has("nothing lost" result)
+
+# U+009B starts a command in some terminals. The JSON file keeps it.
+string(ASCII 194 155 control)
+file(WRITE ${WORK}/control.txt "gone x${control}2J\ngone y\n")
+expect(0 "gone x?2J" ${WORK}/old ${WORK}/new --main none --accept ${WORK}/control.txt --json ${WORK}/result.json)
+json_has("gone x${control}2J" findings 0 files 0)
+file(WRITE ${WORK}/control.txt "gone x\nx${control}2J\n")
+expect(2 "\"x?2J\" is not understood" ${WORK}/old ${WORK}/new --accept ${WORK}/control.txt)
+
 expect(2 "has no files" ${WORK}/old ${WORK}/empty)
 expect(2 "does not exist" ${WORK}/old ${WORK}/missing.zip)
 expect(2 "not a folder" ${WORK}/old ${WORK}/accept.txt)

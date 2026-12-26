@@ -1,0 +1,146 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Just below and just above the limits for archives, and files that share their content.
+#include <chrono>
+
+#include "compare_run.hpp"
+#include "image_samples.hpp"
+
+static std::unique_ptr<Release> tar(const std::vector<TarItem>& items) { return open_images(open_tar(make_gz(make_tar(items)))); }
+
+// Counts files as an archive does, without having any.
+struct Counter : Release {
+    void add(size_t path, size_t link, uint64_t content) { count({std::string(path, 'a'), 0, std::string(link, 'a'), false}, content); }
+    std::vector<uint8_t> read(size_t, uint64_t) const override { return {}; }
+};
+
+static void counts() {
+    Counter content;
+    content.add(1, 0, uint64_t{16} << 30);
+    content.add(1, 0, 0);
+    DAMAGED("16 GB", content.add(1, 0, 1));
+
+    Counter names;
+    for (int i = 0; i < 32768; ++i) names.add(4096, 4096, 0);
+    DAMAGED("names of the files are far too long", names.add(1, 0, 0));
+    DAMAGED("name far too long", Counter().add(4097, 0, 0));
+    DAMAGED("name far too long", Counter().add(1, 4097, 0));
+
+    Counter files;
+    for (int i = 0; i < 1'000'000; ++i) files.add(1, 0, 0);
+    DAMAGED("far too many files", files.add(1, 0, 0));
+
+    CHECK(tar({pax("path", std::string(4096, 'p')), {"a", {}}})->entries().size() == 1);
+    DAMAGED("name far too long", tar({pax("path", std::string(4097, 'p')), {"a", {}}}));
+}
+
+static void holes() {
+    // Every entry of the list is one hole. The last number is the size of the file.
+    const auto list = [](size_t holes) {
+        std::string map = "0,0";
+        for (size_t i = 1; i < holes; ++i) map += ",0,0";
+        return tar({pax("GNU.sparse.size", "0"), pax("GNU.sparse.map", map), {"a", {}}});
+    };
+    CHECK(list(1'000'000)->entries().size() == 1);
+    DAMAGED("too many holes", list(1'000'001));
+    std::string front = "1000001\n";
+    DAMAGED("too many holes", tar({pax("GNU.sparse.major", "1"), pax("GNU.sparse.realsize", "0"), {"a", {front.begin(), front.end()}}}));
+
+    // A list for all files would be read again for each of them.
+    const auto all = tar({pax("GNU.sparse.map", "0,1", 'g'), pax("GNU.sparse.size", "1", 'g'), {"a", {'x', 'y'}}});
+    CHECK(all->read(0) == Data({'x', 'y'}));
+
+    DAMAGED("header far too long", open_tar(make_gz(make_tar({{"pax", Data((size_t{16} << 20) + 1), 'x'}, {"a", {}}}))));
+}
+
+// The first file inside says how large it is unpacked. The number is only believed up to 1 GB.
+static void packed() {
+    const std::string name = "x.so";
+    const Data whole = make_pyinstaller(elf("GLIBC_2.4"), {{name, elf("GLIBC_2.4", false)}});
+    const auto claims = [&](size_t size) {
+        Data d = whole;
+        const auto entry = std::find_end(whole.begin(), whole.end() - 88, name.begin(), name.end()) - 18;
+        for (size_t i = 0; i < 4; ++i) d[static_cast<size_t>(entry - whole.begin()) + 12 + i] = static_cast<uint8_t>(size >> 8 * (3 - i));
+        return read_binary(Bytes(d));
+    };
+    CHECK(claims(size_t{1} << 30).packed_read);
+    const Binary more = claims((size_t{1} << 30) + 1);
+    CHECK(more.packed == "PyInstaller" && !more.packed_read && more.packed_problem.empty());
+}
+
+// Counts how often a whole file is read.
+struct Reads : Release {
+    explicit Reads(std::unique_ptr<Release> r) : inner(std::move(r)) { entries_ = inner->entries(); }
+    std::vector<uint8_t> read(size_t index, uint64_t limit) const override {
+        if (limit == UINT64_MAX) ++whole;
+        return inner->read(index, limit);
+    }
+    std::unique_ptr<Release> inner;
+    mutable int whole = 0;
+};
+
+static void shared() {
+    const auto files = [](const Data& program, const std::string& first) {
+        std::vector<TarItem> all{{"note.txt", {'x'}}, {first, program}, {"link", {}, '2', first}};
+        for (int i = 0; i < 50; ++i) all.push_back({first + std::to_string(i), {}, '1', first});
+        return all;
+    };
+    const Data tool = elf("GLIBC_2.17"), newer = elf("GLIBC_2.38");
+    const Reads a(tar(files(tool, "t"))), b(tar(files(newer, "t"))), c(tar(files(tool, "u")));
+    CHECK(a.entries()[3].same == 1 && a.entries()[52].same == 1);
+    CHECK(a.entries()[0].same == no_entry && a.entries()[1].same == no_entry && a.entries()[2].same == no_entry);
+    Options o;
+    o.main = "none";
+    auto r = compare(a, b, o);
+    // The result names every one of them.
+    CHECK(lost(r) == 1 && find(r, Level::lost, "glibc") && find(r, Level::lost, "glibc")->also.size() == 50);
+    CHECK(a.whole == 1 && b.whole == 1);
+    // Nobody can say which of 51 equal programs goes on under which name.
+    r = compare(a, c, o);
+    CHECK(find(r, Level::lost, "gone") && find(r, Level::lost, "gone")->also.size() == 50);
+    CHECK(a.whole <= 4 && c.whole <= 3);
+
+    // The last of two equal names wins, and the first content is gone with it.
+    const auto twice = tar({{"a", tool}, {"b", {}, '1', "a"}, {"a", newer}, {"c", {}, '1', "a"}});
+    CHECK(twice->entries().size() == 3 && twice->read(0) == newer && twice->read(1) == tool && twice->read(2) == newer);
+    CHECK(twice->entries()[1].same == no_entry && twice->entries()[2].same == 0);
+}
+
+static void images() {
+    // Hard links to one AppImage: the image is opened once and its files are listed for each.
+    const Data app = appimage(image_zstd);
+    const auto r = tar({{"n", {'x'}}, {"A", app}, {"B", {}, '1', "A"}, {"m", {}, '1', "n"}, {"C", {}, '1', "A"}});
+    const auto& e = r->entries();
+    CHECK(e.size() == 17);
+    CHECK(e[1].opened && e[6].opened && e[12].opened && e[6].same == 1 && e[12].same == 1);
+    CHECK(e[8].path == "B/usr/bin/tool" && e[8].same == 3 && r->read(8) == r->read(3));
+    CHECK(e[11].path == "m" && e[11].same == 0 && r->read(11) == Data{'x'});
+    CHECK(e[14].path == "C/usr/bin/tool" && e[14].same == 3);
+    CHECK(e[7].path == "B/AppRun" && e[7].link == "usr/bin/tool");
+    Options o;
+    o.main = "none";
+    CHECK(lost(compare(*r, *r, o)) == 0);
+}
+
+static void many_links() {
+    // Links that lead nowhere, each to another name.
+    std::vector<TarItem> items{{"t", elf("GLIBC_2.17")}};
+    for (int i = 0; i < 30'000; ++i) items.push_back({"d/" + std::to_string(i), {}, '2', "no/" + std::to_string(i)});
+    const auto r = tar(items);
+    Options o;
+    // Under a second, or several with the sanitizers, and before that more than 20 with them.
+    const auto start = std::chrono::steady_clock::now();
+    CHECK(lost(compare(*r, *r, o)) == 0);
+    const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    if (seconds > 20) std::cerr << "30,000 links took " << seconds << " seconds\n", ++failures;
+}
+
+int main() {
+    for (const auto block : {counts, holes, packed, shared, images, many_links})
+        try {
+            block();
+        } catch (const std::exception& e) {
+            std::cerr << "refused: " << e.what() << '\n';
+            ++failures;
+        }
+    return result();
+}

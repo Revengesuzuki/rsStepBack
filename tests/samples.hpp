@@ -365,6 +365,17 @@ inline Data make_fat(const std::vector<Data>& parts) {
     return m.data;
 }
 
+// A program with a squashfs image behind it.
+inline Data appimage(const Data& image) {
+    Data d = make_elf();
+    d[8] = 'A', d[9] = 'I', d[10] = 2;
+    Maker m;
+    m.data = d;
+    m.put(40, d.size(), 8);  // an empty section table marks the end of the program
+    m.data.insert(m.data.end(), image.begin(), image.end());
+    return m.data;
+}
+
 struct ZipItem {
     std::string name;
     Data data;
@@ -426,6 +437,15 @@ inline Data make_tar(const std::vector<TarItem>& items, bool end = true) {
     }
     if (end) out.resize(out.size() + 1024);
     return out;
+}
+
+// One line about the next file, or with 'g' about all that follow.
+inline TarItem pax(const std::string& key, const std::string& value, char kind = 'x') {
+    const std::string line = " " + key + "=" + value + "\n";
+    size_t length = line.size() + 1;
+    while (std::to_string(length).size() + line.size() != length) ++length;
+    const std::string all = std::to_string(length) + line;
+    return {"pax", {all.begin(), all.end()}, kind};
 }
 
 // Stored without packing.
