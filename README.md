@@ -26,8 +26,8 @@ needs no installation, and on Linux it needs no particular glibc. Any of the
 three can read releases for all three systems.
 
 The packages are built, tested and started on Ubuntu 24.04, on the Windows runner of
-GitHub and on an Apple silicon Mac. The macOS program also has an Intel half,
-which nobody has started yet. None of the packages is signed, so Windows and macOS may
+GitHub and on an Apple silicon Mac. The Intel half of the macOS program was started
+there too, through Rosetta, but never on an Intel Mac. None of the packages is signed, so Windows and macOS may
 warn before the first start.
 
 To build it, you need a C++20 compiler and CMake 3.20 or newer:
@@ -40,7 +40,7 @@ To build it, you need a C++20 compiler and CMake 3.20 or newer:
 
 Run it after your build and before you publish:
 
-    - uses: Revengesuzuki/rsStepBack@v0.3.1
+    - uses: Revengesuzuki/rsStepBack@v0.3.2
       with:
         old: downloads/tool-1.4.zip
         new: dist/tool-1.5.zip
@@ -54,7 +54,7 @@ several times, once for each package.
 If the last release is on GitHub, the action can fetch it. Give the name of one
 file in it, with `*` for the parts that change:
 
-    - uses: Revengesuzuki/rsStepBack@v0.3.1
+    - uses: Revengesuzuki/rsStepBack@v0.3.2
       with:
         old-asset: tool-*-linux.zip
         new: dist/tool-1.5-linux.zip
@@ -110,8 +110,18 @@ in the same way.
 
 More than five programs or libraries missing from the same folder are one finding.
 
-When the only program of a release has a new name, it is compared with the old
-one, and the name is a note. A Windows program for x86 can take the place of one for x64,
+A program with a new name is compared with the old one, and the name is a note.
+rsStepBack pairs the two when each is the only program of its release, or when
+at least nine in ten of the texts that no other program there has are in
+both files. The second way also finds plugins with a new name. A script that starts
+the program by its old name still breaks.
+
+A missing test program is a note. That means a file in a folder called `test` or `tests`, or a name
+such as `test-parser` or `parser_test`. A helper that lay next to a macOS
+framework is a note when the framework now brings more programs than before and both name
+the same makers in their `Info.plist`.
+
+A Windows program for x86 can take the place of one for x64,
 because every Windows for x64 starts it.
 
 An Intel program for macOS that loses a signature without a certificate is also
@@ -223,7 +233,7 @@ No table is included at the moment.
 
     {
       "format": 1,
-      "rsstepback": "0.3.1",
+      "rsstepback": "0.3.2",
       "result": "lost",
       "old": "tool-1.4.zip",
       "new": "tool-1.5.zip",
@@ -246,8 +256,19 @@ In 25 of them nobody loses anything, for example because a program only got a ne
 name or macOS now brings the library itself. 15 of the 214 single results were
 wrong. We wrote the limits down before the test, and both were missed.
 
-Version 0.3.1 knows 16 of those 25 cases. We have not tested it on new releases
-yet, so we cannot say how often it is wrong now.
+Version 0.3.1 knows 16 of those 25 cases. Version 0.3.2 has rules for new names, test
+programs and helpers that moved into a framework, the reasons behind most of the
+other nine. We have not run it on those steps again or on new releases, so we
+cannot say how often it is wrong now.
+
+We tried the rule for new names on a project that had renamed 35 programs at once.
+It paired 27 of them on Linux, 34 on Windows and 2 on macOS, all correctly, and
+the rest were reported as missing. In releases of 8 more projects we took a program out
+and put another one of the same project in its place, 220 times. 206 were
+reported as missing. Of the other 14, 8 were test programs, 4 were the only
+program left in both releases, and 2 differed from the new one in a number at
+the end of the name. The limit of nine in ten was chosen on these releases, so
+expect less elsewhere.
 
 An earlier test looked better: 752 steps that we had not used while writing
 the rules. 35 of them failed. We repeated the 105 results behind those with other
@@ -325,6 +346,9 @@ not checked in 244, and 220 listed new Windows functions.
 
 ## Limits
 
+- A program that was replaced by a different one with the same job counts as missing. So
+  does one that changed too much along with its name, and a library that nothing
+  loads or mentions but that nobody needs any more. Accept these in the file for `--accept`.
 - It reads files and never runs them, so it cannot promise that a program starts.
 - Functions looked up while running and files downloaded later are invisible.
 - AppImages of the first kind, with an ISO image inside, and those with LZ4, LZO
