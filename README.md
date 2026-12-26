@@ -40,7 +40,7 @@ To build it, you need a C++20 compiler and CMake 3.20 or newer:
 
 Run it after your build and before you publish:
 
-    - uses: Revengesuzuki/rsStepBack@v0.4.0
+    - uses: Revengesuzuki/rsStepBack@v0.4.1
       with:
         old: downloads/tool-1.4.zip
         new: dist/tool-1.5.zip
@@ -55,7 +55,7 @@ processors. A job can use it several times, once for each package, and builds it
 If the last release is on GitHub, the action can fetch it. Give the name of one
 file in it, with `*` for the parts that change:
 
-    - uses: Revengesuzuki/rsStepBack@v0.4.0
+    - uses: Revengesuzuki/rsStepBack@v0.4.1
       with:
         old-asset: tool-*-linux.zip
         new: dist/tool-1.5-linux.zip
@@ -100,8 +100,12 @@ the texts that only the library had before. In an AppImage any other program or 
 
 Inside an AppImage a missing program or library is only a warning when nothing in the new release loads it at start. It is
 listed as `WARNING` and does not fail the run. Most of these are plugins that came with the libraries of others, and the
-files do not say whether anyone used them. A program that the menu entry or the `AppRun` script starts still
+files do not say whether anyone used them. A library that something still loads is a warning too when it is on the list of
+those the AppImage project asks to leave out, because every desktop has them. A program that the menu entry or `AppRun` starts still
 fails the run, and so does everything else in the table. [How often it is wrong](#how-often-it-is-wrong) has the numbers behind this.
+
+An AppImage starts one program, and that one starts the others. When another one needs a newer
+glibc or libstdc++ now, but no newer one than the first program did in the last release, it is a note.
 
 An Electron application lists its packages in an `.asar` archive. A missing `.node` file is a note when the
 new list does not have its package any more and no code in the archive asks for it.
@@ -173,7 +177,7 @@ searched for the number as text. The numbers to look for come from the names, su
 number is still in its old place and the new one is nowhere, that is a loss.
 An Electron application for Linux is listed as `NOT CHECKED`, because its number
 is in another file. A number in the path of a library such as `some-lib-1.4.0/src`,
-in the module list of a Go program or behind the name of a licence does not count.
+in the module list of a Go program, behind `.so.` or behind the name of a licence does not count.
 
 We tried this on 193 steps between real releases. It confirmed 161 and said
 `NOT CHECKED` for 32, with no false loss. When the same old build was
@@ -277,7 +281,7 @@ result, but not a file that is no JSON, such as a release:
 
     {
       "format": 1,
-      "rsstepback": "0.4.0",
+      "rsstepback": "0.4.1",
       "result": "lost",
       "old": "tool-1.4.zip",
       "new": "tool-1.5.zip",
@@ -294,19 +298,19 @@ it. `format` goes up when a field changes its meaning or disappears.
 
 ## How often it is wrong
 
-That depends on the kind of release. Five times we took steps between releases by lot,
+That depends on the kind of release. Six times we took steps between releases by lot,
 and wrote down before that at most 1 in 20 results may be wrong and at
 most 1 in 10 failing steps a false alarm. The first two tests missed both limits, the
-other three only the one for false alarms.
+other four only the one for false alarms.
 
-| | 0.3.0 | 0.3.5 | 0.3.6 | 0.3.7 | before 0.4.0 |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Releases | programs to download | mostly packages of registries | macOS applications, AppImages, Linux archives, Windows programs | the same kinds, twice as many AppImages | AppImages only |
-| Projects | 330 | 222 | 216 | 195 | 60 |
-| Steps | 1516 | 771 | 621 | 567 | 175 |
-| Steps that failed | 126 | 39 | 92 | 102 | 43 |
-| False alarms among them | 25 (20%) | 18 (46%) | 21 (23%) | 18 (18%) | 12 (28%) |
-| Wrong results | 15 of 214 (7%) | 35 of 154 (23%) | 1 of 216 (0.5%) | 0 of 194 | 4 of 108 (4%) |
+| | 0.3.0 | 0.3.5 | 0.3.6 | 0.3.7 | before 0.4.0 | 0.4.0 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Releases | programs to download | mostly packages of registries | macOS applications, AppImages, Linux archives, Windows programs | the same kinds, twice as many AppImages | AppImages only | AppImages only |
+| Projects | 330 | 222 | 216 | 195 | 60 | 69 |
+| Steps | 1516 | 771 | 621 | 567 | 175 | 224 |
+| Steps that failed | 126 | 39 | 92 | 102 | 43 | 26 |
+| False alarms among them | 25 (20%) | 18 (46%) | 21 (23%) | 18 (18%) | 12 (28%) | 7 (27%) |
+| Wrong results | 15 of 214 (7%) | 35 of 154 (23%) | 1 of 216 (0.5%) | 0 of 194 | 4 of 108 (4%) | 1 of 78 (1%) |
 
 A false alarm is a step in which nobody loses anything, for example because a program only
 got a new name or macOS now brings the library itself. A wrong result says
@@ -342,7 +346,16 @@ with a real loss are among them.
 
 Those 4 wrong results came from two AppImages in formats that rsStepBack cannot read. It compared the small program in front
 with the application of the next release. Since 0.4.0 both are `NOT CHECKED`, so 31 of the steps fail now. These numbers come
-from the steps that led to the change, so expect less elsewhere.
+from the steps that led to the change.
+
+The sixth set asked whether the warnings are right on other AppImages. 20 of its 224 steps have a real loss, and 19 of
+them fail, just enough for the limit of 19 in 20 that we had set. The 20th only warns: its own OpenSSL is gone, and the plugin
+that opens it later is still there. Of the 9 other steps that only warn, none has a real loss. But 7 of the 26 failing steps were false alarms, which breaks
+the limit of 1 in 10. None of the 7 came from a missing file that nothing loads. In 4 a second program needed as much from the system
+as the first one always had, in 2 a library was gone that every desktop has, and in 1 rsStepBack took the number of a library for the version.
+
+Version 0.4.1 has rules for all 7. On the same steps 19 fail then, all of them with a real loss. The rules were made on these
+steps, so expect less elsewhere.
 
 After the first test 0.3.1 and 0.3.2 got rules for its false alarms in the same way.
 
@@ -439,7 +452,7 @@ not checked in 244, and 220 listed new Windows functions.
 - It does not notice that a program needs a newer .NET.
 - AppImages of the first kind, with an ISO image inside, those with a DwarFS image and those with LZ4, LZO
   or LZMA1 compression are listed as `NOT CHECKED`.
-- A plugin forgotten in an AppImage does not fail the run. Read the warnings before you publish.
+- A plugin forgotten in an AppImage does not fail the run, and neither does a library that a program opens later, such as OpenSSL. Read the warnings before you publish.
 - A signature is reported as present or absent. It is not verified.
 - Input is a folder, a zip, tar.gz or tar.xz file, an AppImage or a single
   program. Unpack `.7z`, `.tar.zst` and installers first.

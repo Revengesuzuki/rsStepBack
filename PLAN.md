@@ -988,9 +988,43 @@ What follows from it:
   README.md gets the number and says that this limit is broken.
 - The numbers of the first run go into README.md, and repairs do not change them.
 
+### Result of the sixth set
+
+26 of the 224 steps failed and 10 only warned, with 78 results. 0.4.0 said the same in every step. `unsquashfs` and `readelf` agreed
+with 77 of the results. One step did not finish: SourceForge has an error page in the first bytes of that file, with the MD5
+it names for it.
+
+| | Found | Limit |
+| --- | ---: | ---: |
+| Failing steps that are a false alarm | 7 of 26 (27%) | 10% |
+| Steps with a real loss that fail | 19 of 20 (95%) | 95% |
+| Wrong results | 1 of 78 (1%) | 5% |
+
+No step stayed undecided. Where a library was gone that something still loads, the list of the AppImage project decided: on the
+list it is a false alarm, otherwise a real loss, because the system has to bring it now. 3 of the 19 are of that
+kind, with GLib, D-Bus or parts of X11 and Wayland. Most desktops have these too.
+
+The false alarms:
+
+- 4 steps in which a second program needs a newer glibc, but not more than the program that the AppImage starts did
+  before. In 2 of them it is the small program in front of the files.
+- 2 steps with libraries on that list.
+- 1 step that is the wrong result. The number in the program was the one of a library, `.so.3.1.2`.
+
+The 10 steps that only warn: 9 are modules that were replaced, moved into another file or never used. In the 10th an
+application no longer brings OpenSSL, while its plugin for encrypted connections still opens it by name. That is the one real loss that passes.
+
+What follows, as written before: 19 in 20 real losses fail, so the warnings stay. The margin is zero, one more would have been too few. The limit for false alarms
+is broken, and taking the warnings back would make it 16 of 36.
+
+0.4.1 has rules for the 7. All 19 steps with a real loss still fail with them, and no other step does. A rule that keeps a numbered library a loss when
+another file still names it would catch the 20th. It is not in, because the files of the fifth set are gone and we cannot tell how many false alarms it brings back there.
+
+One step took 31 seconds, most of it for unpacking a program of 130 MB with xz. All others took less than 20.
+
 ## Next
 
-1. The sixth set above.
+1. Before 20 January, only if there is time: numbered libraries that something still names, on AppImages with no part in this.
 2. Until 20 January otherwise bugs, unless one of the open questions is answered: the
    licence of the Windows function table, and a trial of the closest other tool.
 3. From 21 January audit and bug fixes only. Last release on 23 January, and only
