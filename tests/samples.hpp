@@ -464,6 +464,106 @@ inline Data make_gz(const Data& content) {
     return out;
 }
 
+// Really packed, so that a small file can become a large one: one block with the fixed
+// codes, where repeated bytes are taken from the last place that began with the same four.
+inline Data pack_gz(const Data& content) {
+    Data out{0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 3};
+    uint32_t held = 0;
+    unsigned count = 0;
+    const auto bits = [&](uint32_t v, unsigned n) {
+        for (held |= v << count, count += n; count >= 8; count -= 8, held >>= 8) out.push_back(static_cast<uint8_t>(held));
+    };
+    const auto code = [&](uint32_t v, unsigned n) {  // the first bit of a code comes first
+        uint32_t turned = 0;
+        for (unsigned i = 0; i < n; ++i) turned |= (v >> i & 1) << (n - 1 - i);
+        bits(turned, n);
+    };
+    const auto symbol = [&](unsigned s) {
+        if (s < 144) code(0x30 + s, 8);
+        else if (s < 256) code(0x190 + s - 144, 9);
+        else if (s < 280) code(s - 256, 7);
+        else code(0xc0 + s - 280, 8);
+    };
+    bits(1, 1), bits(1, 2);
+    std::vector<size_t> last(1 << 16, SIZE_MAX);
+    const size_t size = content.size();
+    for (size_t at = 0; at < size;) {
+        size_t length = 0, from = 0;
+        if (at + 258 <= size) {
+            uint32_t four = 0;
+            for (size_t i = 0; i < 4; ++i) four = four << 8 | content[at + i];
+            size_t& place = last[four * 2654435761u >> 16];
+            from = std::exchange(place, at);
+            if (from != SIZE_MAX && at - from <= 32768)
+                while (length < 258 && content[from + length] == content[at + length]) ++length;
+        }
+        if (length < 258) {  // only the longest matches, that is enough here
+            symbol(content[at++]);
+            continue;
+        }
+        symbol(285);
+        const size_t distance = at - from;
+        unsigned extra = 0;
+        while (distance - 1 >= size_t{4} << extra) ++extra;
+        const size_t half = (distance - 1) >> extra;  // 0 to 3
+        code(static_cast<uint32_t>(2 * extra + half), 5), bits(static_cast<uint32_t>((distance - 1) & ((size_t{1} << extra) - 1)), extra);
+        at += 258;
+    }
+    symbol(256);
+    if (count) bits(0, 8 - count);
+    for (const uint32_t v : {rsb::crc32(content), static_cast<uint32_t>(size)})
+        for (unsigned i = 0; i < 4; ++i) out.push_back(static_cast<uint8_t>(v >> 8 * i));
+    return out;
+}
+
+// A squashfs image with one folder, where `count` names show the same content. They are hard
+// links, or with `apart` files of their own, each in its own packed piece of the table.
+inline Data make_squashfs(const Data& content, size_t count, bool apart) {
+    const auto number = [](Data& d, uint64_t v, unsigned bytes) {
+        for (; bytes; --bytes, v >>= 8) d.push_back(static_cast<uint8_t>(v));
+    };
+    // As zlib data: the gzip form without its first ten and last eight bytes, and another checksum.
+    const auto piece = [&](Data d) {
+        d.resize(8192);
+        const Data gz = pack_gz(d);
+        uint32_t low = 1, high = 0;
+        for (const uint8_t b : d) low = (low + b) % 65521, high = (high + low) % 65521;
+        Data out;
+        number(out, gz.size() - 18 + 6, 2), out.push_back(0x78), out.push_back(1);
+        out.insert(out.end(), gz.begin() + 10, gz.end() - 8);
+        for (const uint32_t v : {high >> 8, high & 255, low >> 8, low & 255}) out.push_back(static_cast<uint8_t>(v));
+        return out;
+    };
+    constexpr size_t block = 131072;
+    Data one, list, folder, table, names;
+    number(one, 2, 2), number(one, 0755, 2), number(one, 0, 8), number(one, 1, 4);
+    number(one, 96, 4), number(one, 0xffffffff, 4), number(one, 0, 4), number(one, content.size(), 4);
+    for (size_t at = 0; at < content.size(); at += block) number(one, 1 << 24 | std::min(block, content.size() - at), 4);
+    const Data packed = piece(one);
+    for (size_t i = 0; i < count; ++i) {
+        const std::string name = std::to_string(100'000 + i);
+        if (i == 0 || apart) table.insert(table.end(), packed.begin(), packed.end());
+        number(list, 0, 4), number(list, table.size() - packed.size(), 4), number(list, 1, 4);
+        number(list, 0, 2), number(list, 0, 2), number(list, 2, 2), number(list, name.size() - 1, 2);
+        list.insert(list.end(), name.begin(), name.end());
+    }
+    const size_t root = table.size(), inodes = 96 + content.size();
+    number(folder, 8, 2), number(folder, 0755, 2), number(folder, 0, 8), number(folder, 9, 4);
+    number(folder, 1, 4), number(folder, list.size() + 3, 4), number(folder, 0, 8), number(folder, 0, 8);
+    const Data last = piece(folder);
+    table.insert(table.end(), last.begin(), last.end());
+    for (size_t at = 0; at < list.size(); at += 8192) {
+        const size_t n = std::min<size_t>(8192, list.size() - at);
+        number(names, 0x8000 | n, 2);
+        names.insert(names.end(), list.begin() + static_cast<std::ptrdiff_t>(at), list.begin() + static_cast<std::ptrdiff_t>(at + n));
+    }
+    Maker m;
+    m.put(0, 0x73717368, 4), m.put(12, block, 4), m.put(20, 1, 2), m.put(28, 4, 2), m.put(32, root << 16, 8);
+    m.put(40, inodes + table.size() + names.size(), 8), m.put(64, inodes, 8), m.put(72, inodes + table.size(), 8), m.put(95, 0, 1);
+    for (const Data& part : {content, table, names}) m.data.insert(m.data.end(), part.begin(), part.end());
+    return m.data;
+}
+
 // A release that lives in memory.
 inline std::unique_ptr<rsb::Release> release(const std::vector<ZipItem>& items) {
     return rsb::open_zip(make_zip(items));

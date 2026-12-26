@@ -119,19 +119,45 @@ static void images() {
     Options o;
     o.main = "none";
     CHECK(lost(compare(*r, *r, o)) == 0);
+
+    // 163 names for one program inside an image. Each was unpacked and read again.
+    for (const bool apart : {false, true}) {
+        const Reads many(open_squashfs(make_squashfs(elf("GLIBC_2.17"), 163, apart), 0));
+        CHECK(many.entries().size() == 163 && many.entries()[162].same == 0);
+        CHECK(lost(compare(many, many, o)) == 0);
+        CHECK(many.whole == 2);
+    }
 }
 
-static void many_links() {
-    // Links that lead nowhere, each to another name.
-    std::vector<TarItem> items{{"t", elf("GLIBC_2.17")}};
-    for (int i = 0; i < 30'000; ++i) items.push_back({"d/" + std::to_string(i), {}, '2', "no/" + std::to_string(i)});
+// The tests with the sanitizers are built without NDEBUG and need less work for the same result.
+#ifdef NDEBUG
+static constexpr int links = 100'000, names = 10'000, most = 10;
+#else
+static constexpr int links = 30'000, names = 1000, most = 20;
+#endif
+
+static void quick(const std::string& what, const std::vector<TarItem>& items) {
     const auto r = tar(items);
     Options o;
-    // Under a second, or several with the sanitizers, and before that more than 20 with them.
+    o.main = "none";
     const auto start = std::chrono::steady_clock::now();
     CHECK(lost(compare(*r, *r, o)) == 0);
     const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-    if (seconds > 20) std::cerr << "30,000 links took " << seconds << " seconds\n", ++failures;
+    if (seconds > most) std::cerr << what << " took " << seconds << " seconds\n", ++failures;
+}
+
+static void many_links() {
+    // Links that lead nowhere, each to another name. 0.3.4 needed half a minute for them.
+    std::vector<TarItem> items{{"t", elf("GLIBC_2.17")}};
+    for (int i = 0; i < links; ++i) items.push_back({"d/" + std::to_string(i), {}, '2', "no/" + std::to_string(i)});
+    quick("links to nothing", items);
+
+    // Every name of a program was judged by all functions it uses, up to 0.3.5.
+    PeOptions o;
+    for (int i = 0; i < 5000; ++i) o.imports[0].second.push_back("Function" + std::to_string(i));
+    items = {{"t.exe", make_pe(o)}};
+    for (int i = 0; i < names; ++i) items.push_back({"d/" + std::to_string(i) + ".exe", {}, '1', "t.exe"});
+    quick("names for one program", items);
 }
 
 int main() {
