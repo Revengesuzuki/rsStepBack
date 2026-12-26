@@ -28,6 +28,7 @@ struct File {
     std::string error;
     bool unsupported;  // what the error is about
     std::string script;  // the first line when it names an interpreter
+    size_t first;  // of the files with this content
     bool is_binary() const { return binary.format != Format::none; }
 };
 
@@ -48,7 +49,7 @@ struct Side {
             by_name.emplace(lower(base_name(e.path)), i);
             if (e.same != no_entry) {
                 const File& first = files[e.same];
-                files.push_back({&e, e.path, first.binary, first.error, first.unsupported, first.script});
+                files.push_back({&e, e.path, first.binary, first.error, first.unsupported, first.script, e.same});
                 continue;
             }
             size_t binary = 0;
@@ -73,7 +74,7 @@ struct Side {
                 } catch (const Damaged& problem) {
                     error = problem.what();
                 }
-            files.push_back({&e, e.path, binaries[binary], std::move(error), unsupported, std::move(script)});
+            files.push_back({&e, e.path, binaries[binary], std::move(error), unsupported, std::move(script), i});
         }
     }
 
@@ -615,8 +616,7 @@ private:
 
     // The data file was fine before. Its content is only read when the new one is broken.
     bool was_whole(size_t a) {
-        const size_t same = old_.files[a].entry->same;
-        const auto [known, added] = whole_.emplace(same == no_entry ? a : same, true);
+        const auto [known, added] = whole_.emplace(old_.files[a].first, true);
         if (added) try {
                 old_.source.check(a);
             } catch (const Damaged&) {
@@ -802,6 +802,8 @@ private:
         const bool programs = std::any_of(old_.files.begin(), old_.files.end(),
                                           [](const File& f) { return f.binary.program; });
         std::set<size_t> started;
+        using Needs = std::map<std::string, Need>;
+        std::map<std::pair<size_t, size_t>, std::pair<Needs, Needs>> judged;  // by the content of both files
         std::set<std::string> new_functions, new_libraries;
         std::map<std::string, std::string> absent_libraries;  // library -> file that loads it
         for (const auto& [a, b] : pairs_) {
@@ -810,13 +812,25 @@ private:
             if ((programs && !x.binary.program) || unread_before(x, y)) continue;
             const auto before = old_.loaded_with(a), now = new_.loaded_with(b);
             started.insert(now.begin(), now.end());
-            compare_needs(y, needs(old_, before), needs(new_, now), true);
+            // Hard links to a program that loads nothing from the release need all the same.
+            const bool alone = before.size() == 1 && now.size() == 1;
+            const auto known = alone ? judged.find({x.first, y.first}) : judged.end();
+            if (known != judged.end()) {
+                compare_needs(y, known->second.first, known->second.second, true);
+                continue;
+            }
+            auto was = needs(old_, before), is = needs(new_, now);
+            compare_needs(y, was, is, true);
             new_names(before, now, new_functions, new_libraries, absent_libraries);
+            if (alone) judged.emplace(std::pair(x.first, y.first), std::pair(std::move(was), std::move(is)));
         }
         for (const auto& [a, b] : pairs_) {
             const File &x = old_.files[a], &y = new_.files[b];
             if (started.contains(b) || !x.is_binary() || x.binary.format != y.binary.format) continue;
-            compare_needs(y, needs(old_, {a}), needs(new_, {b}), false);
+            auto known = judged.find({x.first, y.first});
+            if (known == judged.end())
+                known = judged.emplace(std::pair(x.first, y.first), std::pair(needs(old_, {a}), needs(new_, {b}))).first;
+            compare_needs(y, known->second.first, known->second.second, false);
         }
         for (const auto& [name, user] : absent_libraries)
             lost("library", name, name, "not needed", user + " loads it at start, and it is neither here nor part of the system");
