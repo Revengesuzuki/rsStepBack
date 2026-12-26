@@ -5,6 +5,8 @@
 #include <cctype>
 #include <cstdio>
 #include <sstream>
+#include <string_view>
+#include <unordered_map>
 
 namespace rsb {
 namespace {
@@ -312,6 +314,33 @@ std::string without_python(const std::string& path) {
     return out;
 }
 
+// Programs that only test the others, by the names test tools and projects give them.
+// A lone "test" can be the one of a shell, and speed-test is a tool.
+bool for_tests(const std::string& path) {
+    const std::string small = '/' + lower(path);
+    if (small.find("/test/") != std::string::npos || small.find("/tests/") != std::string::npos) return true;
+    std::string name = base_name(small);
+    if (name.ends_with(".exe")) name.resize(name.size() - 4);
+    if (name.starts_with("test-") || name.starts_with("test_") || name == "tests") return true;
+    for (const char* end : {"_test", "_tests", "-tests", "unittest", "unittests"})
+        if (name.ends_with(end)) return true;
+    return false;
+}
+
+// The texts in a file, one number for each, sorted.
+std::vector<size_t> texts(const std::vector<uint8_t>& data) {
+    std::vector<size_t> out;
+    const char* const start = reinterpret_cast<const char*>(data.data());
+    for (size_t i = 0, from = 0; i <= data.size(); ++i) {
+        if (i < data.size() && data[i] >= 0x20 && data[i] < 0x7f) continue;
+        if (i - from >= 6) out.push_back(std::hash<std::string_view>{}({start + from, i - from}));
+        from = i + 1;
+    }
+    std::sort(out.begin(), out.end());
+    out.erase(std::unique(out.begin(), out.end()), out.end());
+    return out;
+}
+
 class Comparison {
 public:
     Comparison(const Release& before, const Release& now, Options& options)
@@ -378,6 +407,10 @@ private:
         // Two programs given on their own belong together under any name.
         if (old_.files.size() == 1 && new_.files.size() == 1 && old_.files[0].is_binary() && new_.files[0].is_binary()) to_new[0] = 0;
         renamed(to_new, taken);
+        for (const auto& [a, b] : other_names(to_new, true)) {
+            to_new[a] = b;
+            add(Level::note, "renamed", new_.files[b].path, old_.files[a].path, new_.files[b].path);
+        }
         pairs_ = std::move(to_new);
     }
 
@@ -398,6 +431,53 @@ private:
         if (x.binary.format != y.binary.format) return;
         to_new[a[0]] = b[0];
         add(Level::note, "renamed", y.path, x.path, y.path);
+    }
+
+    // Programs or libraries that go on under another name. What counts are the texts that
+    // no other one in the same release has, because programs of one project share
+    // libraries and runtime. Nine in ten of these must be in the other file, both ways.
+    std::map<size_t, size_t> other_names(const std::map<size_t, size_t>& pairs, bool programs) const {
+        std::set<size_t> taken;
+        for (const auto& [a, b] : pairs) taken.insert(b);
+        std::map<size_t, size_t> out;
+        for (const Format format : {Format::pe, Format::elf, Format::macho}) {
+            const auto alone = [&](const Side& side, auto known) {
+                std::vector<size_t> list;
+                for (size_t i = 0; i < side.files.size(); ++i)
+                    if (side.files[i].binary.format == format && side.files[i].binary.program == programs && !known(i)) list.push_back(i);
+                return list;
+            };
+            const auto a = alone(old_, [&](size_t i) { return pairs.contains(i); }), b = alone(new_, [&](size_t i) { return taken.contains(i); });
+            if (a.empty() || b.empty()) continue;
+
+            struct Texts {
+                std::map<size_t, std::vector<size_t>> all, own;
+            };
+            const auto read = [&](const Side& side, const std::vector<size_t>& wanted) {
+                Texts found;
+                std::unordered_map<size_t, uint32_t> files;  // how many have the text
+                for (const size_t i : alone(side, [](size_t) { return false; })) {
+                    auto list = texts(side.source.read(i));
+                    for (const size_t text : list) ++files[text];
+                    if (std::binary_search(wanted.begin(), wanted.end(), i)) found.all[i] = std::move(list);
+                }
+                for (const auto& [i, list] : found.all)
+                    std::copy_if(list.begin(), list.end(), std::back_inserter(found.own[i]), [&](size_t text) { return files[text] == 1; });
+                return found;
+            };
+            const Texts x = read(old_, a), y = read(new_, b);
+            const auto within = [](const std::vector<size_t>& own, const std::vector<size_t>& all) {
+                const auto count = std::count_if(own.begin(), own.end(), [&](size_t text) { return std::binary_search(all.begin(), all.end(), text); });
+                return own.size() >= 5 && static_cast<size_t>(count) * 10 >= own.size() * 9;
+            };
+            for (const size_t i : a)
+                for (const size_t k : b)
+                    if (within(x.own.at(i), y.all.at(k)) && within(y.own.at(k), x.all.at(i))) {
+                        out[i] = k;
+                        break;
+                    }
+        }
+        return out;
     }
 
     // Losing a processor in name only.
@@ -807,6 +887,10 @@ private:
 
         std::set<size_t> taken;
         for (const auto& [a, b] : pairs_) taken.insert(b);
+        // Without a program people link to the library, and then its name matters.
+        const bool has_program = std::any_of(new_.files.begin(), new_.files.end(), [](const File& f) { return f.binary.program; });
+        const bool tests_only = std::none_of(new_.files.begin(), new_.files.end(), [](const File& f) { return f.binary.program && !for_tests(f.path); });
+        const auto libraries = has_program ? other_names(pairs_, false) : std::map<size_t, size_t>{};
 
         std::vector<std::string> files, unused, runtime;
         std::map<Format, std::vector<std::string>> systems;  // nothing left for these
@@ -821,7 +905,8 @@ private:
             else if (!kinds.empty() && !kinds.contains(f.binary.format) &&
                      (old_.has_program(f.binary.format) || std::none_of(old_.files.begin(), old_.files.end(), [](const File& x) { return x.binary.program; })))
                 systems[f.binary.format].push_back(path);
-            else if (user_at_start == still_loaded.end() && updated_framework(f))
+            else if (user_at_start == still_loaded.end() &&
+                     (updated_framework(f) || taken_over(f) || (for_tests(path) && !tests_only)))
                 files.push_back(path);
             else if (part_of_windows_10(lower(base_name(path))))
                 runtime.push_back(path), runtime_loaded |= still_loaded.contains(i);
@@ -835,6 +920,8 @@ private:
                 lost("gone", path, path, "library", "not in the new release, but " + user->second + " refers to it");
             else if (!f.binary.program && known && referred.contains(plain))
                 unused.push_back(path);
+            else if (const auto other = libraries.find(i); other != libraries.end())
+                add(Level::note, "renamed", new_.files[other->second].path, path, new_.files[other->second].path);
             else
                 lost("gone", path, path, f.binary.program ? "program" : "library", "not in the new release");
         }
@@ -876,6 +963,34 @@ private:
         if (gone.binary.program && size(new_) && size(new_) != size(old_)) return true;
         return std::any_of(new_.files.begin(), new_.files.end(), [&](const File& f) {
             return f.path.starts_with(place) && base_name(f.path) == name && f.entry->size == gone.entry->size && f.is_binary();
+        });
+    }
+
+    // A service that lay next to a framework of the same makers and is now a part of it,
+    // as in applications with Sparkle 2. Both name the makers in their Info.plist.
+    bool taken_over(const File& gone) const {
+        const size_t bundle = gone.path.rfind("/Contents/MacOS/"), app = gone.path.find(".app/Contents/");
+        if (!gone.binary.program || bundle == std::string::npos || app == std::string::npos || framework(gone.path) != "\n") return false;
+        // "org.makers." from org.makers.Service
+        const auto makers = [](const Side& side, const std::string& path) -> std::string {
+            const std::string id = plist_text(side.text_of(path), "CFBundleIdentifier").value_or("");
+            const size_t dot = id.find('.', id.find('.') + 1);
+            return dot == std::string::npos ? "" : id.substr(0, dot + 1);
+        };
+        const std::string who = makers(old_, gone.path.substr(0, bundle) + "/Contents/Info.plist");
+        if (who.empty() || who == makers(old_, gone.path.substr(0, app) + ".app/Contents/Info.plist")) return false;
+        const auto programs = [&](const Side& side) {
+            std::map<std::string, int> out;  // frameworks of these makers
+            for (const File& f : side.files)
+                if (f.path.ends_with("/Info.plist") && framework(f.path) != "\n" && makers(side, f.path) == who) out[framework(f.path)] = 0;
+            for (const File& f : side.files)
+                if (const auto at = out.find(framework(f.path)); at != out.end()) at->second += f.binary.program;
+            return out;
+        };
+        const auto before = programs(old_), now = programs(new_);
+        return std::any_of(now.begin(), now.end(), [&](const auto& kit) {
+            const auto was = before.find(kit.first);
+            return was != before.end() && kit.second > was->second;
         });
     }
 
@@ -994,14 +1109,19 @@ std::vector<size_t> find_version(const std::string& text, const std::string& ver
     return out;
 }
 
-std::optional<Version> plist_number(const std::string& text, const std::string& key) {
+std::optional<std::string> plist_text(const std::string& text, const std::string& key) {
     const size_t at = text.find("<key>" + key + "</key>");
     if (at == std::string::npos) return std::nullopt;
     const size_t from = text.find("<string>", at), to = text.find("</string>", at);
     if (from == std::string::npos || to == std::string::npos || to < from || from - at > key.size() + 64)
         return std::nullopt;
-    const std::string found = text.substr(from + 8, to - from - 8);
-    std::string number = found.substr(0, found.find_first_not_of("0123456789."));
+    return text.substr(from + 8, to - from - 8);
+}
+
+std::optional<Version> plist_number(const std::string& text, const std::string& key) {
+    const auto found = plist_text(text, key);
+    if (!found) return std::nullopt;
+    std::string number = found->substr(0, found->find_first_not_of("0123456789."));
     if (number.ends_with('.')) number.pop_back();
     return parse_version(number);
 }

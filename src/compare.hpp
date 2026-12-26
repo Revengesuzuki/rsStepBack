@@ -83,7 +83,8 @@ std::string version_in(const std::string& name);
 // Places where `version` stands alone, not as a piece of 11.2.3 or 1.2.34.
 std::vector<size_t> find_version(const std::string& text, const std::string& version);
 
-// A number under this key of an Info.plist in XML form.
+// What an Info.plist in XML form has under this key, as text or as a number.
+std::optional<std::string> plist_text(const std::string& text, const std::string& key);
 std::optional<Version> plist_number(const std::string& text, const std::string& key);
 
 // CFBundleShortVersionString and CFBundleVersion from an Info.plist in XML form.
