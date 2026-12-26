@@ -29,6 +29,9 @@ public:
     // Up to `limit` bytes from the start of an entry.
     virtual std::vector<uint8_t> read(size_t index, uint64_t limit = UINT64_MAX) const = 0;
 
+    // Throws when the archive says that the content of an entry is broken.
+    virtual void check(size_t) const {}
+
 protected:
     std::vector<Entry> entries_;
 };

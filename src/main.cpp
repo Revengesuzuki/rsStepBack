@@ -2,6 +2,10 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <iterator>
+#include <new>
+#include <set>
+#include <sstream>
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -76,6 +80,15 @@ void print(const rsb::Finding& f) {
     std::cout << '\n';
 }
 
+std::istringstream open_text(const std::string& path) {
+    std::ifstream in(as_path(path), std::ios::binary);
+    if (!in || std::filesystem::is_directory(as_path(path))) throw rsb::Damaged(path + ": cannot be opened");
+    std::string text{std::istreambuf_iterator<char>(in), {}};
+    if (text.starts_with("\xff\xfe") || text.starts_with("\xfe\xff")) throw rsb::Damaged(path + ": is UTF-16, save it as UTF-8");
+    if (text.starts_with("\xef\xbb\xbf")) text.erase(0, 3);
+    return std::istringstream(std::move(text));
+}
+
 // From "tool-1.2.3.zip", or else from a single folder "tool-1.2.3" inside.
 std::string version_of(const std::string& path, const rsb::Release& release) {
     std::filesystem::path name = as_path(path);
@@ -99,6 +112,7 @@ void write_json(const std::string& path, const rsb::Report& report) {
 int run(const std::vector<std::string>& args, std::string& json, rsb::Report& report) {
     std::vector<std::string> paths;
     std::string changes;
+    std::set<std::string> given;
     rsb::Options options;
     for (size_t i = 0; i < args.size(); ++i) {
         const std::string& arg = args[i];
@@ -116,6 +130,7 @@ int run(const std::vector<std::string>& args, std::string& json, rsb::Report& re
         }
         if (i + 1 == args.size()) throw rsb::Damaged(arg + ": unknown option or missing value");
         const std::string& value = args[++i];
+        if (!given.insert(arg).second) throw rsb::Damaged(arg + ": given twice");
         if (arg == "--main") {
             options.main = value;
         } else if (arg == "--json") {
@@ -128,8 +143,7 @@ int run(const std::vector<std::string>& args, std::string& json, rsb::Report& re
             if (!rsb::parse_version(number)) throw rsb::Damaged(arg + ": \"" + value + "\" is not a version number");
             (arg == "--old-version" ? options.old_version : options.new_version) = number;
         } else if (arg == "--accept" || arg == "--windows-table") {
-            std::ifstream in(as_path(value));
-            if (!in) throw rsb::Damaged(value + ": cannot be opened");
+            auto in = open_text(value);
             try {
                 if (arg == "--accept")
                     options.accepted = rsb::Accepted(in);
@@ -169,8 +183,7 @@ int run(const std::vector<std::string>& args, std::string& json, rsb::Report& re
     size_t count[4]{};
     report.findings = rsb::compare(*releases[0], *releases[1], options);
     if (!changes.empty()) {
-        std::ifstream in(as_path(changes));
-        if (!in) throw rsb::Damaged(changes + ": cannot be opened");
+        auto in = open_text(changes);
         rsb::mention(report.findings, in);
     }
     write_json(json, report);
@@ -195,9 +208,9 @@ int main(int argc, char** argv) {
     try {
         return run(arguments(argc, argv), json, report);
     } catch (const std::exception& e) {
-        std::cerr << "rsstepback: " << clean(e.what()) << '\n';
+        report.error = dynamic_cast<const std::bad_alloc*>(&e) ? "not enough memory" : e.what();
+        std::cerr << "rsstepback: " << clean(report.error) << '\n';
         // Otherwise the file of an earlier run could pass for this one.
-        report.error = e.what();
         try {
             write_json(json, report);
         } catch (const std::exception& again) {

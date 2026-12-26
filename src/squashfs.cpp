@@ -60,6 +60,8 @@ public:
         return out;
     }
 
+    void check(size_t index) const override { (void)read(index, UINT64_MAX); }
+
 private:
     struct Meta {
         std::vector<uint8_t> data;
@@ -70,7 +72,7 @@ private:
         if (plain) return {from.raw().begin(), from.raw().end()};
         if (kind_ == 4) return unxz(from, limit);
         if (kind_ == 6) return unzstd(from, limit);
-        return inflate(from.part(2, from.size() - 2), limit);  // after the zlib header
+        return unzlib(from, limit);
     }
 
     const Meta& meta(uint64_t at) const {
@@ -135,6 +137,8 @@ private:
             if (count > 256 || left < 12) throw Damaged("impossible squashfs folder");
             left -= 12;
             for (uint32_t i = 0; i < count; ++i) {
+                // Folders can share one list.
+                if (++listed_ > 1'000'000) throw Damaged("far too many files");
                 const auto entry = list.take(8);
                 const Bytes e(entry);
                 const uint64_t used = 9ull + e.u16(6);
@@ -151,7 +155,6 @@ private:
     }
 
     void file(uint64_t place, const std::string& path) {
-        if (entries_.size() == 1'000'000) throw Damaged("far too many files");
         Cursor in = inode(place);
         const auto head = in.take(16);
         const unsigned type = Bytes(head).u16(0);
@@ -170,10 +173,9 @@ private:
             if (it.size > uint64_t{2} << 30) throw Damaged("file in the squashfs image far too large");
             const bool has_tail = it.fragment != no_fragment;
             const size_t blocks = static_cast<size_t>((it.size + (has_tail ? 0 : block_ - 1)) / block_);
-            for (size_t i = 0; i < blocks; ++i) {
-                const auto size = in.take(4);
-                it.blocks.push_back(Bytes(size).u32(0));
-            }
+            if ((blocks_ += blocks) > 16'000'000) throw Damaged("far too many blocks");
+            const auto sizes = in.take(4 * blocks);
+            for (size_t i = 0; i < blocks; ++i) it.blocks.push_back(Bytes(sizes).u32(4 * i));
             e.size = it.size;
         } else {
             return;  // devices
@@ -201,6 +203,7 @@ private:
     unsigned kind_ = 0;
     std::vector<Item> items_;
     std::set<uint64_t> folders_;
+    uint64_t listed_ = 0, blocks_ = 0;
     mutable std::map<uint64_t, Meta> meta_;
     mutable std::vector<uint8_t> fragment_;
     mutable uint32_t fragment_number_ = no_fragment;

@@ -53,6 +53,7 @@ struct Binary {
     std::map<std::string, std::string> signers;
     std::string packed;        // what packed other files into this program, empty for most
     bool packed_read = false;  // `needs`, `imports` and `libraries` cover those files
+    std::string packed_problem;  // when those files are broken
 };
 
 // True when the first four bytes could start a program or library.

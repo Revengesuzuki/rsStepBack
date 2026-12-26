@@ -51,6 +51,7 @@ bool read_slice(Bytes f, Binary& out, Signature& signature) {
     uint64_t at = wide ? 32 : 28;
     const uint32_t commands = f.u32(16, big);
     signature = Signature::absent;
+    std::optional<Bytes> blob;
     for (uint32_t i = 0; i < commands; ++i) {
         const uint32_t command = f.u32(at, big), size = f.u32(at + 4, big);
         if (size < 8) throw Damaged("Mach-O load command too short");
@@ -67,9 +68,10 @@ bool read_slice(Bytes f, Binary& out, Signature& signature) {
         }
         if (command == 0x0c || command == 0x8000001f || command == 0x80000023)
             out.libraries.insert(c.text(c.u32(8, big)));
-        if (command == 0x1d) signature = signature_kind(f.part(c.u32(8, big), c.u32(12, big)), out);
+        if (command == 0x1d) blob = f.part(c.u32(8, big), c.u32(12, big));
         at += size;
     }
+    if (blob) signature = signature_kind(*blob, out);  // the last one counts
     return true;
 }
 

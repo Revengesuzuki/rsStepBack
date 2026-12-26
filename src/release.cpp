@@ -87,6 +87,10 @@ public:
         const auto& [release, place] = places_.at(index);
         return release->read(place, limit);
     }
+    void check(size_t index) const override {
+        const auto& [release, place] = places_.at(index);
+        release->check(place);
+    }
     bool knows_executable() const override { return outer_->knows_executable(); }
 
 private:
@@ -125,6 +129,7 @@ std::unique_ptr<Release> open_images(std::unique_ptr<Release> release) {
 std::unique_ptr<Release> open_release(const fs::path& path) {
     if (fs::is_directory(path)) return open_images(std::make_unique<Folder>(path));
     if (!fs::exists(path)) throw Damaged("does not exist");
+    if (!fs::is_regular_file(path)) throw Damaged("neither a folder nor a regular file");
     auto data = read_file(path, UINT64_MAX);
     if (const auto at = find_image(Bytes(data))) {
         std::vector<uint8_t> start(data.begin(), data.begin() + static_cast<std::ptrdiff_t>(*at));
