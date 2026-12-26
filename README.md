@@ -40,7 +40,7 @@ To build it, you need a C++20 compiler and CMake 3.20 or newer:
 
 Run it after your build and before you publish:
 
-    - uses: Revengesuzuki/rsStepBack@v0.3.7
+    - uses: Revengesuzuki/rsStepBack@v0.3.8
       with:
         old: downloads/tool-1.4.zip
         new: dist/tool-1.5.zip
@@ -55,7 +55,7 @@ processors. A job can use it several times, once for each package, and builds it
 If the last release is on GitHub, the action can fetch it. Give the name of one
 file in it, with `*` for the parts that change:
 
-    - uses: Revengesuzuki/rsStepBack@v0.3.7
+    - uses: Revengesuzuki/rsStepBack@v0.3.8
       with:
         old-asset: tool-*-linux.zip
         new: dist/tool-1.5-linux.zip
@@ -94,6 +94,9 @@ A program that is a link is compared by the file the link leads to. A program is
 judged together with the shipped libraries it loads at start. A
 higher need in any other library is a note, and so are other missing files and
 large size changes.
+
+A missing library is also a note when a program next to it contains it now. That takes two in five of
+the texts that only the library had before.
 
 A newly needed library fails the run only when the system certainly does not
 have it: on Windows a name such as `libusb-1.0.dll` and the Visual Studio
@@ -266,7 +269,7 @@ result, but not a file that is no JSON, such as a release:
 
     {
       "format": 1,
-      "rsstepback": "0.3.7",
+      "rsstepback": "0.3.8",
       "result": "lost",
       "old": "tool-1.4.zip",
       "new": "tool-1.5.zip",
@@ -283,19 +286,19 @@ it. `format` goes up when a field changes its meaning or disappears.
 
 ## How often it is wrong
 
-That depends on the kind of release. Three times we took steps between releases by lot,
+That depends on the kind of release. Four times we took steps between releases by lot,
 and wrote down before that at most 1 in 20 results may be wrong and at
 most 1 in 10 failing steps a false alarm. The first two tests missed both limits, the
-third one only the one for false alarms.
+other two only the one for false alarms.
 
-| | 0.3.0 | 0.3.5 | 0.3.6 |
-| --- | ---: | ---: | ---: |
-| Releases | programs to download | mostly packages of registries | macOS applications, AppImages, Linux archives, Windows programs |
-| Projects | 330 | 222 | 216 |
-| Steps | 1516 | 771 | 621 |
-| Steps that failed | 126 | 39 | 92 |
-| False alarms among them | 25 (20%) | 18 (46%) | 21 (23%) |
-| Wrong results | 15 of 214 (7%) | 35 of 154 (23%) | 1 of 216 (0.5%) |
+| | 0.3.0 | 0.3.5 | 0.3.6 | 0.3.7 |
+| --- | ---: | ---: | ---: | ---: |
+| Releases | programs to download | mostly packages of registries | macOS applications, AppImages, Linux archives, Windows programs | the same kinds, twice as many AppImages |
+| Projects | 330 | 222 | 216 | 195 |
+| Steps | 1516 | 771 | 621 | 567 |
+| Steps that failed | 126 | 39 | 92 | 102 |
+| False alarms among them | 25 (20%) | 18 (46%) | 21 (23%) | 18 (18%) |
+| Wrong results | 15 of 214 (7%) | 35 of 154 (23%) | 1 of 216 (0.5%) | 0 of 194 |
 
 A false alarm is a step in which nobody loses anything, for example because a program only
 got a new name or macOS now brings the library itself. A wrong result says
@@ -316,6 +319,13 @@ in 49 failing steps, and AppImages worst, with 10 in 21. Most of the false alarm
 libraries that the application no longer needs. Version 0.3.7 has rules for 11 of the 21. On the
 same steps 81 fail, 10 of them false alarms. The rules were made on these steps, so
 expect more elsewhere.
+
+The fourth set has the same kinds with other projects. AppImages were the weakest again: 12 of 24 failing
+steps were false alarms and 5 more we could not decide. Of the 78 other failing steps 6 were false alarms. Version 0.3.8 has a rule for 4 of the 18.
+
+Most of what is left are libraries that nothing loads at start and the application no longer needs.
+We tried to make all of these notes. That removes 12 of the 18 false alarms. But when we took 43 such libraries out of 18 releases, one at a time,
+while a program there still named them, not one was reported any more. So they stay losses, and you can accept them with `--accept`.
 
 After the first test 0.3.1 and 0.3.2 got rules for its false alarms in the same way.
 
