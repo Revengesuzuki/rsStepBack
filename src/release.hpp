@@ -33,7 +33,18 @@ public:
     virtual void check(size_t) const {}
 
 protected:
+    // For archives in which many files can share one name or one content, so that a
+    // small one could claim any amount.
+    void count(const Entry& e, uint64_t content) {
+        names_ += e.path.size() + e.link.size(), content_ += content;
+        if (names_ > uint64_t{256} << 20) throw Damaged("the names of the files are far too long");
+        if (content_ > uint64_t{16} << 30) throw Unsupported("the files have more than 16 GB together");
+    }
+
     std::vector<Entry> entries_;
+
+private:
+    uint64_t names_ = 0, content_ = 0;
 };
 
 std::unique_ptr<Release> open_release(const std::filesystem::path& path);

@@ -20,16 +20,17 @@ public:
     explicit Zip(std::vector<uint8_t> data) : data_(std::move(data)), file_(data_) {
         const uint64_t end = find_end();
         uint64_t count = file_.u16(end + 10), size = file_.u32(end + 12), start = file_.u32(end + 16);
-        uint64_t stop = end;
+        uint64_t stop = end, most = 0xffff;
         if (end >= 20 && file_.u32(end - 20) == 0x07064b50) {  // zip64
             uint64_t at = file_.u64(end - 12);
             if (!file_.has(at, 56) || file_.u32(at) != 0x06064b50) throw Damaged("zip64 end record missing");
             count = file_.u64(at + 32), size = file_.u64(at + 40), start = file_.u64(at + 48);
-            stop = at;
+            stop = at, most = UINT64_MAX;
         }
         if (size > stop || start > stop - size) throw Damaged("zip directory outside the file");
         base_ = stop - size - start;  // data put in front of the archive
-        directory(stop - size, stop, count);
+        // Writers without zip64 let the count start again after 65,535.
+        if ((directory(stop - size, stop) & most) != count) throw Damaged("zip directory does not have as many files as it says");
     }
 
     std::vector<uint8_t> read(size_t index, uint64_t limit) const override {
@@ -60,7 +61,8 @@ public:
 
 private:
     uint64_t find_end() const {
-        if (file_.size() < 22) throw Damaged("not a folder, a program, a zip file or a tar file");
+        const char* const other = "not a folder, a program or a complete zip, tar.gz or tar.xz file";
+        if (file_.size() < 22) throw Damaged(other);
         const uint64_t last = file_.size() - 22, first = last > 65535 ? last - 65535 : 0;
         for (uint64_t at = last;; --at) {
             if (file_.u32(at) == 0x06054b50 && at + 22 + file_.u16(at + 20) == file_.size()) return at;
@@ -70,7 +72,7 @@ private:
         const uint64_t list = file_.u32(file_.size() - 4, true);
         if (file_.size() >= list + 26)
             if (const uint64_t at = file_.size() - list - 26; file_.u32(at) == 0x06054b50 && file_.u16(at + 20) == 0) return at;
-        throw Damaged("not a folder, a program, a complete zip file or a tar file");
+        throw Damaged(other);
     }
 
     uint64_t data_start(const Item& it) const {
@@ -78,10 +80,12 @@ private:
         return it.header + 30 + file_.u16(it.header + 26) + file_.u16(it.header + 28);
     }
 
-    void directory(uint64_t at, uint64_t stop, uint64_t count) {
+    // Returns how many files and folders it lists.
+    uint64_t directory(uint64_t at, uint64_t stop) {
         std::map<std::string, size_t> known;
-        for (uint64_t i = 0; i < count; ++i) {
-            if (at >= stop || file_.u32(at) != 0x02014b50) throw Damaged("zip directory is incomplete");
+        uint64_t count = 0;
+        for (; at < stop && file_.u32(at) != 0x05054b50; ++count) {  // a signature may follow the list
+            if (file_.u32(at) != 0x02014b50) throw Damaged("zip directory is incomplete");
             Item it;
             it.flags = file_.u16(at + 8), it.method = file_.u16(at + 10), it.crc = file_.u32(at + 16);
             it.packed = file_.u32(at + 20), it.size = file_.u32(at + 24), it.header = file_.u32(at + 42);
@@ -100,10 +104,12 @@ private:
             e.executable = unix_made && (mode & 0111);
             items_.push_back(it);
             const size_t index = items_.size() - 1;
-            if (unix_made && (mode & 0170000) == 0120000) {
-                const auto target = read(index, 4096);
-                e.link.assign(target.begin(), target.end());
-            }
+            if (unix_made && (mode & 0170000) == 0120000) try {
+                    const auto target = read(index, 4096);
+                    e.link.assign(target.begin(), target.end());
+                } catch (const Damaged&) {
+                    // Whoever reads the entry gets the reason again.
+                }
             // The last of two equal names wins, as in unzip.
             if (const auto [old, added] = known.emplace(e.path, index); !added) {
                 entries_[old->second] = std::move(e);
@@ -114,6 +120,7 @@ private:
             }
         }
         overlaps();
+        return count;
     }
 
     static void zip64(Bytes extra, Item& it) {

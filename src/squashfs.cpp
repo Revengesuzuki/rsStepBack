@@ -173,13 +173,13 @@ private:
             if (it.size > uint64_t{2} << 30) throw Damaged("file in the squashfs image far too large");
             const bool has_tail = it.fragment != no_fragment;
             const size_t blocks = static_cast<size_t>((it.size + (has_tail ? 0 : block_ - 1)) / block_);
-            if ((blocks_ += blocks) > 16'000'000) throw Damaged("far too many blocks");
             const auto sizes = in.take(4 * blocks);
             for (size_t i = 0; i < blocks; ++i) it.blocks.push_back(Bytes(sizes).u32(4 * i));
             e.size = it.size;
         } else {
             return;  // devices
         }
+        count(e, it.size);
         entries_.push_back(std::move(e));
         items_.push_back(std::move(it));
     }
@@ -203,7 +203,7 @@ private:
     unsigned kind_ = 0;
     std::vector<Item> items_;
     std::set<uint64_t> folders_;
-    uint64_t listed_ = 0, blocks_ = 0;
+    uint64_t listed_ = 0;
     mutable std::map<uint64_t, Meta> meta_;
     mutable std::vector<uint8_t> fragment_;
     mutable uint32_t fragment_number_ = no_fragment;

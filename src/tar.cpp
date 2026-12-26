@@ -259,7 +259,6 @@ private:
             if (const std::string folder = field(at + 345, 155); !folder.empty()) path = folder + "/" + path;
         path = extra("path").value_or(path);
         link = extra("linkpath").value_or(link);
-        // One record can hold for every file that follows.
         if (path.size() > 65535 || link.size() > 65535) throw Damaged("name far too long");
         Item it{start, size, size, {0, size}, {}};
         if (kind == 'S' || extra("GNU.sparse.major") || extra("GNU.sparse.map") || extra("GNU.sparse.size")) {
@@ -290,6 +289,7 @@ private:
                 e.size = same.size, e.link = same.link, e.executable = same.executable;
             }
         }
+        count(e, it.problem.empty() ? it.size : 0);
         // The last of two equal names wins, as when unpacking.
         if (const auto [old, added] = known_.emplace(path, items_.size()); !added) {
             entries_[old->second] = std::move(e);

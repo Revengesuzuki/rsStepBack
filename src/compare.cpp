@@ -260,6 +260,12 @@ void align(Side& a, Side& b) {
     }
 }
 
+// 11.0 is not newer than 11.
+bool newer(Version a, Version b) {
+    a.resize(std::max(a.size(), b.size())), b.resize(a.size());
+    return a > b;
+}
+
 const Version vista{6, 0};
 const char* const groups[] = {"GLIBC", "GLIBCXX", "CXXABI"};
 
@@ -560,7 +566,7 @@ private:
         });
     }
 
-    // The link leads nowhere now, and a program or library was there before.
+    // The link leads nowhere now, or to a folder, and a file was there before.
     bool dead_link(size_t a, size_t b) {
         const File &x = old_.files[a], &y = new_.files[b];
         if (y.entry->link.empty()) return false;
@@ -570,9 +576,14 @@ private:
             if (end != Side::End::file) return false;
             was = &old_.files[place];
         }
-        if (!was->is_binary()) return false;
         const auto end = new_.follow(b).first;
-        const std::string kind = was->binary.program ? "program" : "library", now = "link to " + y.entry->link;
+        const std::string now = "link to " + y.entry->link;
+        if (!was->is_binary()) {
+            if (end != Side::End::nowhere) return false;
+            return add(Level::note, "files", y.path, "", now + ", which is not in the new release"), true;
+        }
+        const std::string kind = was->binary.program ? "program" : "library";
+        if (end == Side::End::folder) return lost("gone", y.path, y.path, kind, now + ", a folder"), true;
         if (end == Side::End::nowhere) return lost("gone", y.path, y.path, kind, now + ", which is not in the new release"), true;
         if (end == Side::End::outside && x.entry->link.empty()) return add(Level::unknown, "file", y.path, kind, now + ", outside the release"), true;
         return false;
@@ -828,12 +839,6 @@ private:
             add(level, "macos", path, before ? to_string(*before) + "  " + (named ? key : "declared in the program") : "not named",
                 to_string(*now) + "  " + key);
         }
-    }
-
-    // 11.0 is not newer than 11.
-    static bool newer(Version a, Version b) {
-        a.resize(std::max(a.size(), b.size())), b.resize(a.size());
-        return a > b;
     }
 
     // Functions and libraries from outside the release that the old one did not use.
@@ -1295,7 +1300,7 @@ Accepted::Accepted(std::istream& in) {
 bool Accepted::version(const std::string& check, const Version& now) {
     bool found = false;
     for (Line& l : lines_)
-        if (l.check == check && now <= *parse_version(l.value)) l.used = found = true;
+        if (l.check == check && !newer(now, *parse_version(l.value))) l.used = found = true;
     return found;
 }
 
