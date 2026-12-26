@@ -74,7 +74,7 @@ static void expensive() {
     DAMAGED("far too large", read_binary(Bytes(m.data)));
 }
 
-int main() {
+static void damage_programs() {
     std::mt19937 random(20261225);
     std::vector<Data> programs{make_pe(), make_elf(), make_macho(), make_fat({make_macho(), make_macho()})};
     MachOptions apple;
@@ -98,6 +98,10 @@ int main() {
     programs.push_back(make_pyinstaller(make_macho(), {{"Python", make_macho()}}));
 
     for (const Data& d : programs) damage(d, program, random, 20000);
+}
+
+static void damage_archives() {
+    std::mt19937 random(20261226);
     const auto zip = [](const Data& d) { archive([&] { return open_zip(d); }); };
     damage(make_zip({{"a/tool.exe", make_pe()}, {"a/link", {'t'}, 0120777}, {"a/text", {'h', 'i'}}}), zip, random, 20000);
 
@@ -132,7 +136,16 @@ int main() {
                 seal_tar(d, header);
                 gz(make_gz(d));
             }
-    expensive();
+}
+
+// Two halves that take about the same time, so that ctest can run them side by side.
+int main(int argc, char** argv) {
+    const std::string half = argc > 1 ? argv[1] : "";
+    if (half != "archives") {
+        damage_programs();
+        expensive();
+    }
+    if (half != "programs") damage_archives();
 
     CHECK(refused > 1000);
     CHECK(read_anyway > 1000);

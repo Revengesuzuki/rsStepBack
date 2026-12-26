@@ -1,7 +1,13 @@
 foreach(name readers zip tar image damage compare unused quiet limits memory registry)
   add_executable(test_${name} test_${name}.cpp)
   target_link_libraries(test_${name} PRIVATE rsb)
-  add_test(NAME ${name} COMMAND test_${name})
+  if(name STREQUAL "damage")
+    add_test(NAME damage_programs COMMAND test_damage programs)
+    add_test(NAME damage_archives COMMAND test_damage archives)
+    set_tests_properties(damage_programs damage_archives PROPERTIES COST 100)  # the slowest start first
+  else()
+    add_test(NAME ${name} COMMAND test_${name})
+  endif()
 endforeach()
 target_sources(test_memory PRIVATE memory_limit.cpp)
 add_test(NAME cli COMMAND ${CMAKE_COMMAND} -DTOOL=$<TARGET_FILE:rsstepback> -DVERSION=${PROJECT_VERSION}
