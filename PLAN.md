@@ -1093,6 +1093,12 @@ the release is 1.9.7.0. In 4 steps Python modules or examples had lost their mar
 
 The set is small, and it says nothing about AppImages in general, because only steps with a missing library are in it.
 
+### The packages of 0.4.2
+
+The release was published before its packages were built. So the workflow wanted to compare them with the release itself, which had none yet. That
+failed as it should, but the workflow went on and added them. The Linux package was compared with 0.4.1 afterwards. The workflow stops now when the
+comparison fails, and the next release has to be a draft until its packages are there. That has not been tried yet.
+
 ## Next
 
 1. Until 20 January bugs, unless one of the open questions is answered: the
