@@ -103,12 +103,13 @@ static void companies() {
 }
 
 static void versions() {
-    const auto setup = [](std::array<uint32_t, 4> v) {
+    using Numbers = std::vector<uint32_t>;
+    const auto setup = [](const Numbers& v) {
         PeOptions o;
-        o.version = {v.begin(), v.end()};
+        o.version = v;
         return std::vector<ZipItem>{{"setup.exe", make_pe(o)}};
     };
-    const auto check = [&](std::array<uint32_t, 4> a, std::array<uint32_t, 4> b) { return run(setup(a), setup(b), numbers("1.3.33", "1.4.2", "setup.zip")); };
+    const auto check = [&](const Numbers& a, const Numbers& b) { return run(setup(a), setup(b), numbers("1.3.33", "1.4.2", "setup.zip")); };
     // The field belongs to the tool that made the setup program.
     const auto r = check({18, 0, 11829, 241}, {18, 0, 11811, 120});
     CHECK(lost(r) == 0 && find(r, Level::note, "version"));
