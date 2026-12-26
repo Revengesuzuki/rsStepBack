@@ -489,6 +489,35 @@ The run summary of the action could get larger than GitHub accepts.
 - A changed byte in a program on its own stays unnoticed, and so does one in the parts of a PyInstaller
   program that have no checksum. README.md says the first.
 
+## Audit of 0.3.3, 26 December 2026
+
+We read all code again and gave the program packages made for this: with wrong counts, shared names and
+contents, encrypted and broken links, more than 2 GB in one file, and every command and action input in README.md.
+Every repair has a check in the tests that failed before, except the one for control characters.
+
+Passed without a word in 0.3.3:
+
+- a zip file whose list has more files than its end record says. The others were left out
+- a data file or script that became a link to nothing. It is a note now, like a missing one
+- a program that became a link to a folder
+
+Reported wrongly or not at all:
+
+- One encrypted or broken link in a zip file ended the whole comparison.
+- `macos 13` in the accept file did not accept 13.0.
+- A mistake on the command line in front of `--json`, or a missing release, left the JSON file of an earlier run in place.
+- Control characters from U+0080 to U+009F in a file name reached the terminal.
+- A plain tar file was refused with the words "not a tar file".
+
+A tar.gz of 114 KB with hard links to one large file did not finish in two minutes, and one of 427 KB with a
+long link target for all files needed 6 GB of memory. Names are limited to 256 MB per archive now, contents
+that files share to 16 GB. Just below that limit the comparison takes about 25 seconds.
+
+- The results on 14 steps between public packages for the three systems are the same as in 0.3.3.
+- More than 25,000 changed copies of small zip, tar.gz and tar.xz files went through a build with the sanitizers, and
+  nothing was found.
+- Not done: the published packages were not unpacked again by hand. The packages workflow does that before each release.
+
 ## Next
 
 1. A second set of unused releases for the repaired rules, if there is time before 20 January. The two
