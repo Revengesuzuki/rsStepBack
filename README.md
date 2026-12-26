@@ -17,7 +17,7 @@ Output for two small test archives:
     NOT CHECKED  version  (release)
         new  several programs, name one with --main
 
-    Lost: 1. Accepted: 0, notes: 0, not checked: 1.
+    Lost: 1. Warnings: 0, accepted: 0, notes: 0, not checked: 1.
 
 ## Get it
 
@@ -40,7 +40,7 @@ To build it, you need a C++20 compiler and CMake 3.20 or newer:
 
 Run it after your build and before you publish:
 
-    - uses: Revengesuzuki/rsStepBack@v0.3.8
+    - uses: Revengesuzuki/rsStepBack@v0.4.0
       with:
         old: downloads/tool-1.4.zip
         new: dist/tool-1.5.zip
@@ -55,7 +55,7 @@ processors. A job can use it several times, once for each package, and builds it
 If the last release is on GitHub, the action can fetch it. Give the name of one
 file in it, with `*` for the parts that change:
 
-    - uses: Revengesuzuki/rsStepBack@v0.3.8
+    - uses: Revengesuzuki/rsStepBack@v0.4.0
       with:
         old-asset: tool-*-linux.zip
         new: dist/tool-1.5-linux.zip
@@ -96,7 +96,15 @@ higher need in any other library is a note, and so are other missing files and
 large size changes.
 
 A missing library is also a note when a program next to it contains it now. That takes two in five of
-the texts that only the library had before.
+the texts that only the library had before. In an AppImage any other program or library can be the one that contains it.
+
+Inside an AppImage a missing program or library is only a warning when nothing in the new release loads it at start. It is
+listed as `WARNING` and does not fail the run. Most of these are plugins that came with the libraries of others, and the
+files do not say whether anyone used them. A program that the menu entry or the `AppRun` script starts still
+fails the run, and so does everything else in the table. [How often it is wrong](#how-often-it-is-wrong) has the numbers behind this.
+
+An Electron application lists its packages in an `.asar` archive. A missing `.node` file is a note when the
+new list does not have its package any more and no code in the archive asks for it.
 
 A newly needed library fails the run only when the system certainly does not
 have it: on Windows a name such as `libusb-1.0.dll` and the Visual Studio
@@ -142,7 +150,7 @@ a program for the other kind of processor. Both releases need a program for the 
 An Intel program for macOS that loses a signature without a certificate is also
 a note, because only Apple's own processors insist on one.
 
-Exit code 0 means nothing was lost in the checks that ran. Code 2 means the
+Exit code 0 means nothing was lost in the checks that ran, apart from warnings. Code 2 means the
 comparison did not finish. What rsStepBack finds but cannot check is listed as
 `NOT CHECKED`. That includes a broken file that is new in this release, and a last
 release without any program or library.
@@ -269,36 +277,36 @@ result, but not a file that is no JSON, such as a release:
 
     {
       "format": 1,
-      "rsstepback": "0.3.8",
+      "rsstepback": "0.4.0",
       "result": "lost",
       "old": "tool-1.4.zip",
       "new": "tool-1.5.zip",
-      "count": {"lost": 1, "accepted": 0, "note": 0, "not checked": 0},
+      "count": {"lost": 1, "warning": 0, "accepted": 0, "note": 0, "not checked": 0},
       "findings": [
         {"level": "lost", "check": "gone", "files": ["bin/helper"], "old": "program", "new": "not in the new release"}
       ]
     }
 
-`result` is `lost`, `nothing lost` or `not finished`. The last one comes with an
-`error` and has no `count` and no `findings`. `level` is one of the four names
+`result` is `lost`, `warning`, `nothing lost` or `not finished`. The last one comes with an
+`error` and has no `count` and no `findings`. It is `warning` when there are warnings and no loss. `level` is one of the five names
 in `count`. A finding has a field `mentioned` when `--changes` had a line for
 it. `format` goes up when a field changes its meaning or disappears.
 
 ## How often it is wrong
 
-That depends on the kind of release. Four times we took steps between releases by lot,
+That depends on the kind of release. Five times we took steps between releases by lot,
 and wrote down before that at most 1 in 20 results may be wrong and at
 most 1 in 10 failing steps a false alarm. The first two tests missed both limits, the
-other two only the one for false alarms.
+other three only the one for false alarms.
 
-| | 0.3.0 | 0.3.5 | 0.3.6 | 0.3.7 |
-| --- | ---: | ---: | ---: | ---: |
-| Releases | programs to download | mostly packages of registries | macOS applications, AppImages, Linux archives, Windows programs | the same kinds, twice as many AppImages |
-| Projects | 330 | 222 | 216 | 195 |
-| Steps | 1516 | 771 | 621 | 567 |
-| Steps that failed | 126 | 39 | 92 | 102 |
-| False alarms among them | 25 (20%) | 18 (46%) | 21 (23%) | 18 (18%) |
-| Wrong results | 15 of 214 (7%) | 35 of 154 (23%) | 1 of 216 (0.5%) | 0 of 194 |
+| | 0.3.0 | 0.3.5 | 0.3.6 | 0.3.7 | before 0.4.0 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Releases | programs to download | mostly packages of registries | macOS applications, AppImages, Linux archives, Windows programs | the same kinds, twice as many AppImages | AppImages only |
+| Projects | 330 | 222 | 216 | 195 | 60 |
+| Steps | 1516 | 771 | 621 | 567 | 175 |
+| Steps that failed | 126 | 39 | 92 | 102 | 43 |
+| False alarms among them | 25 (20%) | 18 (46%) | 21 (23%) | 18 (18%) | 12 (28%) |
+| Wrong results | 15 of 214 (7%) | 35 of 154 (23%) | 1 of 216 (0.5%) | 0 of 194 | 4 of 108 (4%) |
 
 A false alarm is a step in which nobody loses anything, for example because a program only
 got a new name or macOS now brings the library itself. A wrong result says
@@ -325,7 +333,16 @@ steps were false alarms and 5 more we could not decide. Of the 78 other failing 
 
 Most of what is left are libraries that nothing loads at start and the application no longer needs.
 We tried to make all of these notes. That removes 12 of the 18 false alarms. But when we took 43 such libraries out of 18 releases, one at a time,
-while a program there still named them, not one was reported any more. So they stay losses, and you can accept them with `--accept`.
+while a program there still named them, not one was reported any more. So they stay losses outside of AppImages, and you can accept them with `--accept`.
+
+The fifth set asked only about AppImages. In 11 of its 43 failing steps the only loss was a missing program or library
+that nothing loads at start, and in 10 of these nobody loses anything. The 11th is a real loss: a drawing program without its plugin for
+map files. Such files are warnings since 0.4.0. Then 32 of the 43 steps still fail, 2 of them false alarms, and 30 of the 31 steps
+with a real loss are among them.
+
+Those 4 wrong results came from two AppImages in formats that rsStepBack cannot read. It compared the small program in front
+with the application of the next release. Since 0.4.0 both are `NOT CHECKED`, so 31 of the steps fail now. These numbers come
+from the steps that led to the change, so expect less elsewhere.
 
 After the first test 0.3.1 and 0.3.2 got rules for its false alarms in the same way.
 
@@ -420,8 +437,9 @@ not checked in 244, and 220 listed new Windows functions.
 - It reads files and never runs them, so it cannot promise that a program starts.
 - Functions looked up while running and files downloaded later are invisible.
 - It does not notice that a program needs a newer .NET.
-- AppImages of the first kind, with an ISO image inside, and those with LZ4, LZO
+- AppImages of the first kind, with an ISO image inside, those with a DwarFS image and those with LZ4, LZO
   or LZMA1 compression are listed as `NOT CHECKED`.
+- A plugin forgotten in an AppImage does not fail the run. Read the warnings before you publish.
 - A signature is reported as present or absent. It is not verified.
 - Input is a folder, a zip, tar.gz or tar.xz file, an AppImage or a single
   program. Unpack `.7z`, `.tar.zst` and installers first.

@@ -837,7 +837,7 @@ failed before, and the real losses beside it. With it 98 of the steps fail, 14 o
 ## What tells a dropped library from a forgotten one, 26 December 2026
 
 We collected AppImages of the kind the third and fourth set had, 182 steps of 59 packages in the Arch User Repository and on
-the server of KDE. 0.3.8 fails 42 of them. We looked at what the files say about each missing library.
+one server of a desktop project. 0.3.8 fails 42 of them. We looked at what the files say about each missing library.
 
 Four things were certain enough to write down as a rule:
 
@@ -889,9 +889,49 @@ shown like a loss but does not fail the run.
 A way comes in only when at most 1 in 10 of the steps that still fail is a false alarm, and when at least 19 in 20 of the steps
 with a real loss still fail. If neither does, a loss in an AppImage stays a loss.
 
+### Result of the fifth set
+
+43 of the 175 steps failed with the two rules, and the same 43 with 0.3.8. They had 108 results. `readelf` and `unsquashfs` agreed with 105,
+and we looked at the other 3 by hand.
+
+| | Found | Limit |
+| --- | ---: | ---: |
+| Wrong results | 4 of 108 (4%) | 5% |
+| Failing steps that are a false alarm | 12 of 43 (28%) | 10% |
+
+No step stayed undecided. The limit for false alarms is broken again. The rules explain 8 files in 4 steps and let no step pass.
+
+- 6 steps with plugins or libraries of a framework that was changed or that the application no longer uses.
+- 2 steps where a library is gone that AppImages should not bring, because every desktop has it. The list for that is the
+  one of the AppImage project. Something still loads both at start.
+- 3 steps with a file that only another system or a developer uses, or that the runtime of Java dropped itself.
+- 1 step that is a wrong result: the last release has a DwarFS image and the new one a squashfs with nothing but a message
+  in front of its DwarFS image.
+- The other 3 wrong results are one step. The last release is an AppImage with an ISO image. The step is a real loss, but
+  the old numbers belong to the program in front.
+
+The first of these two was worse than a wrong result. Between two such releases 0.3.8 said that nothing was lost and that
+nothing was left unchecked, although it had only seen the message. No earlier set had such a file.
+
+Warnings, on the same results:
+
+| | Now | unloaded | all |
+| --- | ---: | ---: | ---: |
+| Steps that fail | 43 | 32 | 0 |
+| False alarms among them | 12 (28%) | 2 (6%) | |
+| Steps with a real loss that still fail | 31 of 31 | 30 of 31 | 0 of 31 |
+
+"unloaded" keeps both limits, "all" does not, so "unloaded" is in. The real loss it no longer fails is a plugin of the
+project itself. We narrowed it before release: a program that the menu entry or the `AppRun` script names stays a loss.
+That changes no step of this set. The 251 libraries of the trial above are all still shown.
+
+With the two formats repaired 31 steps fail, 2 of them false alarms. The step with the ISO image is `NOT CHECKED`.
+The margin is small, one more real loss below the limit would have kept it out, and the numbers come from the steps
+that led to the decision. A plugin forgotten in an AppImage no longer stops a release. README.md says so under "Limits".
+
 ## Next
 
-1. The comparisons of the fifth set, and what follows from them.
+1. If there is time before 20 January: the "unloaded" warnings on AppImages that had no part in the decision.
 2. Until 20 January otherwise bugs, unless one of the open questions is answered: the
    licence of the Windows function table, and a trial of the closest other tool.
 3. From 21 January audit and bug fixes only. Last release on 23 January, and only
