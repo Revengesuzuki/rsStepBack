@@ -217,8 +217,86 @@ static void renamed() {
     CHECK(find(r, Level::lost, "gone"));
 }
 
+// A file with texts of its own, as every real program has.
+static Data with_texts(Data d, const std::string& subject, int count = 20) {
+    for (int i = 0; i < count; ++i) {
+        const Data line = text(subject + " message " + std::to_string(i));
+        d.insert(d.end(), line.begin(), line.end());
+        d.push_back(0);
+    }
+    return d;
+}
+
+static void other_names() {
+    // main became demo-cli, and a second program shares the texts of a library with it.
+    const Data plain = with_texts(elf("GLIBC_2.17"), "library", 200);
+    const Data cli = with_texts(plain, "cli"), server = with_texts(plain, "server"), bench = with_texts(plain, "bench");
+    auto r = run({{"main", cli}, {"server", server}}, {{"demo-cli", cli}, {"server", server}});
+    CHECK(lost(r) == 0 && find(r, Level::note, "renamed"));
+    r = run({{"main", cli}, {"server", server}}, {{"demo-server", server}, {"demo-cli", cli}, {"demo-bench", bench}});
+    CHECK(lost(r) == 0);
+    // Its needs are compared with those of the old one.
+    r = run({{"main", cli}, {"server", server}}, {{"demo-cli", with_texts(with_texts(elf("GLIBC_2.34"), "library", 200), "cli")}, {"server", server}});
+    CHECK(find(r, Level::lost, "glibc") && !find(r, Level::lost, "gone"));
+    // A new program that only shares the library does not replace the old one.
+    r = run({{"main", cli}, {"server", server}}, {{"demo-bench", bench}, {"server", server}});
+    CHECK(find(r, Level::lost, "gone"));
+    // Too little of its own to tell.
+    const Data few = with_texts(plain, "cli", 4);
+    CHECK(find(run({{"main", few}, {"server", server}}, {{"demo-cli", few}, {"server", server}}), Level::lost, "gone"));
+    // Programs for another system do not count.
+    CHECK(find(run({{"main", cli}, {"server", server}}, {{"demo.exe", with_texts(windows_file(0x8664), "cli")}, {"server", server}}), Level::lost, "gone"));
+
+    // A plugin with another name. When a program loads it at start, the name matters.
+    const Data library = elf("GLIBC_2.17", false), a = with_texts(library, "codec"), b = with_texts(library, "filter");
+    r = run({{"t", server}, {"p/codec.so", a}, {"p/filter.so", b}}, {{"t", server}, {"p/demo_codec.so", a}, {"p/filter.so", b}});
+    CHECK(lost(r) == 0 && find(r, Level::note, "renamed"));
+    CHECK(find(run({{"t", server}, {"p/codec.so", a}, {"p/filter.so", b}}, {{"t", server}, {"p/other.so", with_texts(library, "other")}, {"p/filter.so", b}}), Level::lost, "gone"));
+    const Data user = with_texts(elf("GLIBC_2.17", true, "libc.so.6", {"codec.so"}), "server");
+    CHECK(find(run({{"t", user}, {"codec.so", a}}, {{"t", user}, {"demo_codec.so", a}}), Level::lost, "gone"));
+    // Without a program the library is what people link to.
+    CHECK(find(run({{"codec.so", a}, {"filter.so", b}}, {{"demo_codec.so", a}, {"filter.so", b}}), Level::lost, "gone"));
+}
+
+static void test_programs() {
+    const Data tool = elf("GLIBC_2.17"), library = elf("GLIBC_2.17", false);
+    for (const std::string name : {"test-parser", "bin/test_parser", "parser_test", "parser-unittest", "tests/parser", "lib/test/helper"})
+        CHECK(lost(run({{"tool", tool}, {"other", tool}, {name, tool}}, {{"tool", tool}, {"other", tool}})) == 0);
+    CHECK(lost(run({{"tool", tool}, {"tests/plugin.so", library}}, {{"tool", tool}})) == 0);
+    for (const std::string name : {"test", "speedtest", "speed-test", "testdisk", "latest", "contest/parser"})
+        CHECK(find(run({{"tool", tool}, {"other", tool}, {name, tool}}, {{"tool", tool}, {"other", tool}}), Level::lost, "gone"));
+    // Nothing but tests was in the release.
+    CHECK(find(run({{"test-a", tool}, {"test-b", tool}}, {{"test-a", tool}}), Level::lost, "gone"));
+}
+
+static void into_the_framework() {
+    // An updater framework took over the services that lay next to it.
+    const auto named = [](const std::string& id) { return text("<dict><key>CFBundleIdentifier</key>\n\t<string>" + id + "</string></dict>"); };
+    const Data program = mac({}), kit = mac({}, 11u << 16, 6), newer = mac({"/usr/lib/libobjc.A.dylib"}, 11u << 16, 6);
+    const std::string app = "T.app/Contents/", f = app + "Frameworks/Up.framework/Versions/", service = app + "XPCServices/org.up.Launcher.xpc/Contents/";
+    const auto before = [&](const std::string& id) {
+        return std::vector<ZipItem>{{app + "MacOS/T", program}, {app + "Info.plist", named("net.demo.T")}, {f + "A/Up", kit},
+                                    {f + "A/Resources/Info.plist", named("org.up.Up")}, {f + "A/relaunch", program},
+                                    {service + "MacOS/org.up.Launcher", program}, {service + "Info.plist", named(id)}};
+    };
+    std::vector<ZipItem> after{{app + "MacOS/T", program}, {app + "Info.plist", named("net.demo.T")}, {f + "B/Up", newer},
+                               {f + "B/Resources/Info.plist", named("org.up.Up")}, {f + "B/relaunch", program},
+                               {f + "B/XPCServices/Install.xpc/Contents/MacOS/Install", program}};
+    CHECK(lost(run(before("org.up.Launcher"), after)) == 0);
+    CHECK(find(run(before("net.demo.Launcher"), after), Level::lost, "gone"));  // a service of the application itself
+    CHECK(find(run(before("org.other.Launcher"), after), Level::lost, "gone"));
+    after.pop_back();  // the framework has no new program
+    CHECK(find(run(before("org.up.Launcher"), after), Level::lost, "gone"));
+    // An application by the makers of the framework.
+    after.push_back({f + "B/XPCServices/Install.xpc/Contents/MacOS/Install", program});
+    auto own = before("org.up.Launcher");
+    own[1].data = after[1].data = named("org.up.T");
+    CHECK(find(run(own, after), Level::lost, "gone"));
+}
+
 int main() {
-    for (const auto block : {readers, numbers_inside, swift, whose_library, left_over, processors, lowest_macos, development_certificates, renamed})
+    for (const auto block : {readers, numbers_inside, swift, whose_library, left_over, processors, lowest_macos, development_certificates, renamed,
+                             other_names, test_programs, into_the_framework})
         try {
             block();
         } catch (const Damaged& e) {
