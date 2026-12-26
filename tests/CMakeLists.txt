@@ -1,4 +1,4 @@
-foreach(name readers zip tar image damage compare unused quiet limits memory)
+foreach(name readers zip tar image damage compare unused quiet limits memory registry)
   add_executable(test_${name} test_${name}.cpp)
   target_link_libraries(test_${name} PRIVATE rsb)
   add_test(NAME ${name} COMMAND test_${name})
