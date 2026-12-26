@@ -53,6 +53,17 @@ try 0 "no earlier release" OLD_ASSET='tool-*-linux.zip' RELEASES=v1.5.0
 try 2 "Set old or old-asset" MAIN=
 try 2 "did not finish" OLD=old NEW=missing
 
+# Every other input reaches the program.
+version=$("$tool" --version)
+version=${version##* }
+echo "gone tool" > accept.txt
+echo "Remove tool" > changes.txt
+printf 'WaitOnAddress\tapi-ms-win-core-synch-l1-2-0.dll\t6.2\n' > table.txt
+try 0 "ACCEPTED  gone  tool" OLD=old NEW=bad ACCEPT=accept.txt WINDOWS_TABLE=table.txt
+try 1 "said Remove tool" OLD=old NEW=bad CHANGES=changes.txt
+try 1 "still contains $version, not 9.9.9" OLD=old MAIN=tool OLD_VERSION="v$version" NEW_VERSION=9.9.9
+try 2 "is not function, library, version" OLD=old WINDOWS_TABLE=accept.txt
+
 # GitHub drops a summary of more than 1 MiB. Many short lines are the worst case.
 cat > temp/rsstepback/bin/rsstepback <<'END'
 #!/usr/bin/env bash
