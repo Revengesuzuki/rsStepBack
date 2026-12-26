@@ -183,7 +183,23 @@ static void holes() {
     CHECK(huge->read(1) == bytes("n"));
 }
 
+// Small archives that claim a lot: names and contents that many files share.
+static void shared() {
+    std::vector<TarItem> links{pax("linkpath", std::string(60000, 'a'), 'g')};
+    for (int i = 0; i < 5000; ++i) links.push_back({"l" + std::to_string(i), {}, '2', "x"});
+    DAMAGED("names", open(links));
+
+    const auto files = [](int count) {
+        std::vector<TarItem> all{pax("GNU.sparse.size", std::to_string(1 << 30)), {"a", {}}};
+        for (int i = 1; i < count; ++i) all.push_back({"b" + std::to_string(i), {}, '1', "a"});
+        return all;
+    };
+    CHECK(open(files(16))->entries().size() == 16);
+    DAMAGED("16 GB", open(files(17)));
+}
+
 int main() {
+    shared();
     holes();
     gzip();
     names();

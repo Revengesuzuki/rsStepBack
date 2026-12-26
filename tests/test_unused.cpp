@@ -52,7 +52,7 @@ static void readers() {
     for (const uint8_t b : {uint8_t{0}, uint8_t{1}, uint8_t{0x11}, uint8_t{0x70}}) z.push_back(b);
     CHECK(open_zip(z)->entries().size() == 1);
     z.back() ^= 1;
-    DAMAGED("complete zip file", open_zip(z));
+    DAMAGED("complete zip", open_zip(z));
 }
 
 static void numbers_inside() {
