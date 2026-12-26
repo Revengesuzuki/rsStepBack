@@ -540,7 +540,7 @@ Small files that cost too much, on a machine with two cores and 7 GB of memory. 
 | AppImage of 164 KB, 163 names for one program, just below 16 GB | not done after 100 s | 1.2 s |
 | AppImage of 19 MB with 300,000 pieces in its table | 4.4 GB of memory | 0.3 GB |
 
-Memory has no check in the tests, only by hand. The checks for control characters that 0.3.4 lacked are there now, and
+In 0.3.5 memory had no check in the tests, only by hand. The checks for control characters that 0.3.4 lacked are there now, and
 they fail without its repair.
 
 The comparison got faster because files with the same content in an archive are known as such and read once. That
@@ -555,10 +555,109 @@ blocks. A small archive with 16 GB of files that all differ was not measured.
 - Not done: the packages of 0.3.4 were not unpacked by hand, and there was no test on a second set of unused releases.
   The files for both were not at hand. The packages workflow unpacks each package before a release.
 
+## Tests for memory and time, 26 December 2026
+
+`tests/test_memory.cpp` reads six small archives with little memory to spare. The test program counts what it
+holds, and `new` fails above the limit. All six fail with 0.3.4:
+
+| Archive | Size | Memory in 0.3.5 | Limit |
+| --- | ---: | ---: | ---: |
+| list of 100,000 holes, 1000 hard links | 259 KB | 4 MB | 64 MB |
+| one such list for 300 files | 81 KB | 1 MB | 64 MB |
+| header of 17 MB | 161 KB | 30 MB | 64 MB |
+| 200 names for an AppImage of 1 MB | 62 KB | 4 MB | 64 MB |
+| AppImage with 16,000 pieces in its table | 808 KB | 94 MB | 128 MB |
+| 1000 names for a program with 5000 functions | 435 KB | 4 MB | 64 MB |
+
+`tests/test_limits.cpp` also counts how often the program inside an image with 163 names is read, and measures
+100,000 links that lead nowhere. 0.3.4 fails both. It found one more: 10,000 names for a program with 5000
+functions took 17 seconds in 0.3.5, because every name was judged anew. Now it is one.
+
+## A second set of unused releases, 26 December 2026
+
+This part was written before the first comparison. It asks how often 0.3.5 is wrong, on kinds of releases that
+no earlier test had: packages of registries, which are zip or tar.gz files with programs or libraries in them.
+
+The set: 780 steps between releases of 225 projects, from six public places.
+
+| Place | Projects | Steps |
+| --- | ---: | ---: |
+| npm, packages for one system and processor | 60 | 209 |
+| NuGet, tools for .NET | 40 | 155 |
+| Open VSX, extensions for one system | 40 | 153 |
+| PyPI, wheels for one system | 40 | 116 |
+| GitLab, files at the releases of a project | 30 | 89 |
+| one vendor with many products | 15 | 58 |
+
+A script lists the candidates, shuffles them with a fixed seed and takes the first ones with at least two plain version
+numbers. Where a project has files for several systems, the lot decides on one. It takes the newest five versions, with files
+up to 120 MB. The SHA-256 of the list of versions and addresses is
+`b222a98d5915e69d324102ec1f18bc96842c970d8a6f058e9de44c153c1a22fa`.
+
+Two things are weaker than in the first test. The names of earlier projects are no longer at hand, so a project may
+have been used before in another form. And there is no macOS application and hardly an AppImage in it, because
+no list of these with older versions was in reach.
+
+How it is measured: as in the first test, with the Linux program of 0.3.5, the two files and the two version
+numbers. Every result that fails a step is checked with other tools. A result is wrong when they
+read something else. A failing step is a false alarm when the files are as we say, but
+everyone who could use the old release can use the new one in the same way.
+
+Limits, as before: at most 1 in 20 results wrong and at most 1 in 10 failing steps a false alarm. The numbers of the
+first run go into README.md, and repairs do not change them.
+
+### Result of 0.3.5
+
+At 9 steps of three projects the address led to a web page instead of an archive. That leaves 771 steps of 222 projects.
+39 failed, with 154 results. All were checked with pefile, dnfile, lief, readers for zip, tar and squashfs in Python and
+by looking at the bytes.
+
+| | Found | Limit |
+| --- | ---: | ---: |
+| Wrong results | 35 of 154 (23%) | 5% |
+| Failing steps that are a false alarm | 18 of 39 (46%) | 10% |
+
+One more step stayed undecided: a plugin for printing is gone, and the newer library may have it inside.
+
+Wrong were:
+
+- 27 results that called a .NET library missing because something refers to it. The new release runs on a newer
+  .NET, and that has the library. The reference packages of .NET 3 to 10 show it.
+- 7 version numbers. They belonged to libraries in Rust and Go programs, and once to a licence. The other way round, a
+  library with the new number could hide an old build.
+- 1 source file in Rust, taken for a script because it starts with `#![`.
+
+The other false alarms:
+
+- 3 packages for one system without a program for another one, which had been left in them.
+- 3 .NET tools without libraries they no longer need.
+- 3 programs in Python or with a plugin, without libraries they no longer need or now get another way.
+- 1 tool with a new name, once for each of six versions of .NET.
+
+What changed after it. `tests/test_registry.cpp` has the cases, 24 checks failed before the repair, and each block
+also holds a real loss that must still fail:
+
+- Numbers in the path of a library, in the module list of Go and behind a licence are left out, unless the
+  name in front is the one of the program or the release.
+- The build tools of .NET write a list of all files from packages, `.deps.json`, and leave out what .NET has itself. A
+  library that was on it and is on none now is a note. Still listed and not there is a loss.
+- A program for another system than the one the release names is a note, when both releases have a program for that
+  system. The first form asked only the new one. Then a package for Linux compared with one for Windows passed, which
+  should fail. The 89 comparisons of the last audit showed it, and now they are all as in 0.3.4 again.
+
+On the same steps 21 fail now, with 94 results. None is wrong. Four steps are a false alarm: the three
+programs that need fewer libraries and the tool with a new name. The one about printing stays undecided. Four other steps no longer fail although old
+versions of .NET are not enough any more. 0.3.5 had failed them for a wrong reason. README.md says that rsStepBack does not see this.
+
+The version check was also tried on each old build under the new number. 0.3.5 reported 289 of the 556 steps with
+a program and said "not checked" for 267. Now it is 296 and 260: 16 old builds are new on the list, and 9 are off it that
+only the number of a library had given away.
+
+Not measured: what 0.3.5 and the repaired version both miss. The second program of the first test is not at hand.
+
 ## Next
 
-1. A second set of unused releases for the repaired rules, if there is time before 20 January. The two
-   lists of names used so far are not in this repository.
+1. A third set for the repaired rules, if there is time before 20 January, with macOS applications and AppImages in it.
 2. Until 20 January otherwise only bugs, unless one of the open questions is answered: the
    licence of the Windows function table, and a trial of the closest other tool.
 3. From 21 January audit and bug fixes only. Last release on 23 January, and only

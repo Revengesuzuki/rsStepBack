@@ -28,6 +28,7 @@ struct File {
     std::string error;
     bool unsupported;  // what the error is about
     std::string script;  // the first line when it names an interpreter
+    size_t first;  // of the files with this content
     bool is_binary() const { return binary.format != Format::none; }
 };
 
@@ -38,6 +39,7 @@ struct Side {
     std::multimap<std::string, size_t> by_name;  // lower case file name
     std::map<std::string, size_t> by_path;  // known after align()
     std::set<std::string> program_folders;
+    std::vector<std::pair<std::string, std::string>> packages;  // folder of a .deps.json and its text
     uint64_t total = 0;
 
     // With `whole` the content of every file is checked, not only of programs and libraries.
@@ -48,7 +50,7 @@ struct Side {
             by_name.emplace(lower(base_name(e.path)), i);
             if (e.same != no_entry) {
                 const File& first = files[e.same];
-                files.push_back({&e, e.path, first.binary, first.error, first.unsupported, first.script});
+                files.push_back({&e, e.path, first.binary, first.error, first.unsupported, first.script, e.same});
                 continue;
             }
             size_t binary = 0;
@@ -56,7 +58,7 @@ struct Side {
             bool unsupported = false;
             if (e.link.empty()) try {
                     const auto start = release.read(i, 4);
-                    if (start.size() > 2 && start[0] == '#' && start[1] == '!') {
+                    if (start.size() > 2 && start[0] == '#' && start[1] == '!' && start[2] != '[') {  // that is Rust
                         const auto line = release.read(i, 128);
                         script.assign(line.begin(), std::find(line.begin(), line.end(), '\n'));
                     }
@@ -73,7 +75,7 @@ struct Side {
                 } catch (const Damaged& problem) {
                     error = problem.what();
                 }
-            files.push_back({&e, e.path, binaries[binary], std::move(error), unsupported, std::move(script)});
+            files.push_back({&e, e.path, binaries[binary], std::move(error), unsupported, std::move(script), i});
         }
     }
 
@@ -145,7 +147,17 @@ struct Side {
         for (size_t i = 0; i < files.size(); ++i) {
             by_path[files[i].path] = i;
             if (files[i].binary.program) program_folders.insert(folder(files[i].path));
+            if (files[i].path.ends_with(".deps.json")) packages.emplace_back(folder(files[i].path), lower(text(i)));
         }
+    }
+
+    // The build tools for .NET list there which files come from the packages an
+    // application needs, as "lib/net8.0/Name.dll".
+    const std::string* packages_for(const std::string& path) const {
+        const std::pair<std::string, std::string>* best = nullptr;
+        for (const auto& p : packages)
+            if (path.starts_with(p.first) && (!best || p.first.size() > best->first.size())) best = &p;
+        return best ? &best->second : nullptr;
     }
 
     enum class End { file, folder, nowhere, outside };
@@ -402,7 +414,7 @@ std::vector<size_t> texts(const std::vector<uint8_t>& data) {
 class Comparison {
 public:
     Comparison(const Release& before, const Release& now, Options& options)
-        : old_(before, false), new_(now, true), options_(options) {}
+        : old_(before, false), new_(now, true), options_(options), system_(named_system(options.name)) {}
 
     std::vector<Finding> run() {
         align(old_, new_);
@@ -581,6 +593,44 @@ private:
         });
     }
 
+    // The one system a release names, as in tool-1.5-win32-x64.zip.
+    static std::optional<Format> named_system(std::string name) {
+        name = lower(std::move(name));
+        const auto has = [&](std::initializer_list<const char*> words) {
+            return std::any_of(words.begin(), words.end(), [&](const char* w) { return name.find(w) != std::string::npos; });
+        };
+        const bool macos = has({"darwin", "macos", "osx"}), linux_ = has({"linux", "alpine", "musl"});
+        for (size_t at; (at = name.find("darwin")) != std::string::npos;) name.erase(at, 6);
+        const bool windows = has({"windows", "win32", "win64", "winx", "win-x", "win_x", "win-a", "win_a"});
+        if (macos + linux_ + windows != 1) return std::nullopt;
+        return macos ? Format::macho : linux_ ? Format::elf : Format::pe;
+    }
+
+    // A program for another system than the one the release names cannot be started
+    // there. On Linux that is also true for the other kind of processor. When the last release
+    // had nothing for the named one, somebody compares the wrong files.
+    bool foreign(const File& f) const {
+        if (!system_ || !new_.has_program(*system_) || !old_.has_program(*system_)) return false;
+        if (f.binary.format != *system_) return true;
+        if (*system_ != Format::elf) return false;
+        const bool arm = names_processor(options_.name, "aarch64"), intel = names_processor(options_.name, "x86_64");
+        if (arm == intel) return false;
+        const char* const own = arm ? "aarch64" : "x86_64";
+        if (std::none_of(old_.files.begin(), old_.files.end(), [&](const File& x) { return x.binary.program && x.binary.arch.contains(own); })) return false;
+        const auto& arch = f.binary.arch;
+        return arm ? arch.contains("x86_64") || arch.contains("x86") : arch.contains("aarch64") || arch.contains("arm");
+    }
+
+    // A library from a package of .NET that the application needed. The build tools list all
+    // of them, and leave out what .NET has itself. Now it is not on any list.
+    bool dropped_package(const File& f, const std::set<std::string>& unlisted) const {
+        const std::string name = '/' + lower(base_name(f.path)) + '"';
+        const std::string* const before = old_.packages_for(f.path);
+        if (f.binary.program || !before || before->find(name) == std::string::npos || new_.packages.empty()) return false;
+        if (unlisted.contains(plain_library(f.path))) return false;
+        return std::none_of(new_.packages.begin(), new_.packages.end(), [&](const auto& p) { return p.second.find(name) != std::string::npos; });
+    }
+
     // The link leads nowhere now, or to a folder, and a file was there before.
     bool dead_link(size_t a, size_t b) {
         const File &x = old_.files[a], &y = new_.files[b];
@@ -615,8 +665,7 @@ private:
 
     // The data file was fine before. Its content is only read when the new one is broken.
     bool was_whole(size_t a) {
-        const size_t same = old_.files[a].entry->same;
-        const auto [known, added] = whole_.emplace(same == no_entry ? a : same, true);
+        const auto [known, added] = whole_.emplace(old_.files[a].first, true);
         if (added) try {
                 old_.source.check(a);
             } catch (const Damaged&) {
@@ -802,6 +851,8 @@ private:
         const bool programs = std::any_of(old_.files.begin(), old_.files.end(),
                                           [](const File& f) { return f.binary.program; });
         std::set<size_t> started;
+        using Needs = std::map<std::string, Need>;
+        std::map<std::pair<size_t, size_t>, std::pair<Needs, Needs>> judged;  // by the content of both files
         std::set<std::string> new_functions, new_libraries;
         std::map<std::string, std::string> absent_libraries;  // library -> file that loads it
         for (const auto& [a, b] : pairs_) {
@@ -810,13 +861,25 @@ private:
             if ((programs && !x.binary.program) || unread_before(x, y)) continue;
             const auto before = old_.loaded_with(a), now = new_.loaded_with(b);
             started.insert(now.begin(), now.end());
-            compare_needs(y, needs(old_, before), needs(new_, now), true);
+            // Hard links to a program that loads nothing from the release need all the same.
+            const bool alone = before.size() == 1 && now.size() == 1;
+            const auto known = alone ? judged.find({x.first, y.first}) : judged.end();
+            if (known != judged.end()) {
+                compare_needs(y, known->second.first, known->second.second, true);
+                continue;
+            }
+            auto was = needs(old_, before), is = needs(new_, now);
+            compare_needs(y, was, is, true);
             new_names(before, now, new_functions, new_libraries, absent_libraries);
+            if (alone) judged.emplace(std::pair(x.first, y.first), std::pair(std::move(was), std::move(is)));
         }
         for (const auto& [a, b] : pairs_) {
             const File &x = old_.files[a], &y = new_.files[b];
             if (started.contains(b) || !x.is_binary() || x.binary.format != y.binary.format) continue;
-            compare_needs(y, needs(old_, {a}), needs(new_, {b}), false);
+            auto known = judged.find({x.first, y.first});
+            if (known == judged.end())
+                known = judged.emplace(std::pair(x.first, y.first), std::pair(needs(old_, {a}), needs(new_, {b}))).first;
+            compare_needs(y, known->second.first, known->second.second, false);
         }
         for (const auto& [name, user] : absent_libraries)
             lost("library", name, name, "not needed", user + " loads it at start, and it is neither here nor part of the system");
@@ -978,7 +1041,8 @@ private:
         // "4.8" turns up in any large file by chance.
         if (std::count(now.begin(), now.end(), '.') < 2 || std::count(was.begin(), was.end(), '.') < 2)
             return unknown("no version field inside, and " + now + " is too short to search for");
-        const auto places = find_version(a, was);
+        const std::vector<std::string> own{lower(base_name(path)), lower(options_.name)};
+        const auto places = find_version(a, was, own);
         if (places.empty()) return unknown("no version field inside, and the old program does not contain " + was);
         // Libraries inside a program have versions too, so look at the text in
         // front of the number as well.
@@ -991,8 +1055,8 @@ private:
                 }
             return false;
         };
-        const auto risen = find_version(b, now);
-        const bool leftover = same_place(find_version(b, was));
+        const auto risen = find_version(b, now, own);
+        const bool leftover = same_place(find_version(b, was, own));
         if (!risen.empty() && (!leftover || same_place(risen))) return;
         if (!risen.empty()) return unknown("contains both " + was + " and " + now);
         if (leftover) return lost("version", path, path, "contains " + was, "still contains " + was + ", not " + now);
@@ -1005,6 +1069,7 @@ private:
         std::map<size_t, std::string> still_loaded;
         std::map<std::string, std::string> refers;  // name -> file of the new release
         std::set<std::string> referred, shipped;
+        std::set<std::string> unlisted;  // what files refer to that belong to no .deps.json
         std::set<Format> kinds;
         bool known = true;
         for (const File& f : old_.files) {
@@ -1013,7 +1078,10 @@ private:
             referred.insert(f.binary.references.begin(), f.binary.references.end());
         }
         for (const File& f : new_.files)
-            for (const std::string& name : f.binary.references) refers.emplace(name, f.path);
+            for (const std::string& name : f.binary.references) {
+                refers.emplace(name, f.path);
+                if (!new_.packages_for(f.path)) unlisted.insert(name);
+            }
         for (const File& f : new_.files) {
             for (const std::string& name : f.binary.libraries)
                 if (const auto i = old_.library(f, name)) {
@@ -1037,7 +1105,7 @@ private:
         const bool tests_only = std::none_of(new_.files.begin(), new_.files.end(), [](const File& f) { return f.binary.program && !for_tests(f.path); });
         const auto libraries = has_program ? other_names(pairs_, false) : std::map<size_t, size_t>{};
 
-        std::vector<std::string> files, unused, runtime;
+        std::vector<std::string> files, unused, runtime, dropped;
         std::map<Format, std::vector<std::string>> systems;  // nothing left for these
         bool runtime_loaded = false;
         for (size_t i = 0; i < old_.files.size(); ++i) {
@@ -1045,7 +1113,7 @@ private:
             if (pairs_.contains(i)) continue;
             const std::string &path = f.path, plain = plain_library(path);
             const auto user_at_start = still_loaded.find(i);
-            if (!f.is_binary() || (user_at_start == still_loaded.end() && moved(f, taken)))
+            if (!f.is_binary() || foreign(f) || (user_at_start == still_loaded.end() && moved(f, taken)))
                 files.push_back(path);
             else if (!kinds.empty() && !kinds.contains(f.binary.format) &&
                      (old_.has_program(f.binary.format) || std::none_of(old_.files.begin(), old_.files.end(), [](const File& x) { return x.binary.program; })))
@@ -1059,6 +1127,8 @@ private:
                 lost("gone", path, path, "library", "not in the new release, but " + user_at_start->second + " loads it at start");
             else if (!f.binary.program && (was_loaded.contains(i) || compiler_runtime(lower(base_name(path)))))
                 unused.push_back(path);
+            else if (dropped_package(f, unlisted))
+                dropped.push_back(path);
             else if (shipped.contains(plain))  // the same name for another system or processor
                 lost("gone", path, path, f.binary.program ? "program" : "library", "not in the new release");
             else if (const auto user = refers.find(plain); user != refers.end())
@@ -1085,6 +1155,7 @@ private:
         }
         list("files", files, "not at the same place in the new release");
         list("unused", unused, "no longer in the release, and nothing there loads or mentions it");
+        list("unused", dropped, "no longer in the release, nor in the list of packages the application needs (.deps.json)");
     }
 
     // "T.app/Contents/Frameworks/S.framework/", or something no path starts with.
@@ -1197,6 +1268,7 @@ private:
 
     Side old_, new_;
     Options& options_;
+    const std::optional<Format> system_;
     std::map<size_t, size_t> pairs_;
     std::vector<Finding> out_;
     std::set<std::string> seen_;
@@ -1245,7 +1317,37 @@ std::string version_in(const std::string& name) {
     return found;
 }
 
-std::vector<size_t> find_version(const std::string& text, const std::string& version) {
+// Whether the number at this place is the one of a library or a licence.
+static bool of_another(const std::string& text, size_t at, size_t end, const std::vector<std::string>& own) {
+    if (at < 2) return false;
+    // "tool" and "tool-kit" are about tool-kit.exe, "some-lib" is not.
+    const auto mine = [&](const std::string& word) {
+        return word.size() > 1 && std::any_of(own.begin(), own.end(), [&](const std::string& name) { return name.starts_with(lower(word)); });
+    };
+    const auto word_before = [&](size_t stop) {
+        const size_t start = text.find_last_of(std::string_view("/\\\0", 3), stop - 1);
+        return start == std::string::npos ? text.substr(0, stop) : start < stop ? text.substr(start + 1, stop - start - 1) : "";
+    };
+    const std::string before = text.substr(at < 24 ? 0 : at - 24, std::min<size_t>(at, 24));
+    if (before.ends_with("PL-") || before.find("icense") != std::string::npos) return true;
+    // Go: "github.com/some/lib@v1.4.0/a.go", and /v2 in front of the @ for a second version.
+    if (before.ends_with("@v")) {
+        std::string word = word_before(at - 2);
+        if (word.size() > 1 && word[0] == 'v' && word.find_first_not_of("0123456789", 1) == std::string::npos && at > word.size() + 3)
+            word = word_before(at - 3 - word.size());
+        return !mine(word);
+    }
+    // Go: lines such as "dep\tgithub.com/some/lib\tv1.4.0\th1:...". The one with "mod" is the program.
+    if (before.ends_with("\tv") && end < text.size() && text[end] == '\t') {
+        const size_t line = text.rfind('\n', at);
+        return line == std::string::npos || text.compare(line + 1, 4, "mod\t") != 0;
+    }
+    // Rust and others: ".../some-lib-1.4.0/src/lib.rs".
+    if (before.ends_with('-') && end < text.size() && (text[end] == '/' || text[end] == '\\')) return !mine(word_before(at - 1));
+    return false;
+}
+
+std::vector<size_t> find_version(const std::string& text, const std::string& version, const std::vector<std::string>& own) {
     const auto digit = [&](size_t i) { return i < text.size() && text[i] >= '0' && text[i] <= '9'; };
     std::vector<size_t> out;
     if (version.empty()) return out;
@@ -1256,6 +1358,7 @@ std::vector<size_t> find_version(const std::string& text, const std::string& ver
         // Go has functions called marshal.func1.2.6. Any other letter may stand here,
         // because Rust stores its texts without anything in between.
         if (at >= 4 && text.compare(at - 4, 4, "func") == 0) continue;
+        if (!own.empty() && of_another(text, at, end, own)) continue;
         out.push_back(at);
         if (out.size() == 1000) break;
     }
