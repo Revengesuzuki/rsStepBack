@@ -358,8 +358,161 @@ static void packages_of_electron() {
     CHECK(lost(run(release(both, "", "base"), {tool}, o)) == 1);
 }
 
+// Several AppImages in one archive, each with files of its own.
+struct Several : Release {
+    explicit Several(const std::vector<std::pair<std::string, std::vector<ZipItem>>>& all) {
+        std::vector<ZipItem> items;
+        for (const auto& [name, files] : all) {
+            items.push_back({name, elf("GLIBC_2.4")});
+            for (ZipItem f : files) f.name = name + '/' + f.name, items.push_back(f);
+        }
+        inner = open_zip(make_zip(items));
+        entries_ = inner->entries();
+        for (Entry& e : entries_)
+            for (const auto& [name, files] : all) e.opened |= e.path == name;
+    }
+    std::vector<uint8_t> read(size_t index, uint64_t limit) const override { return inner->read(index, limit); }
+    std::unique_ptr<Release> inner;
+};
+
+// What one AppImage brings is of no use to the other one.
+static void several() {
+    const auto tool = [](const std::string& name, std::vector<std::string> more = {}, const std::string& version = "GLIBC_2.17") {
+        return ZipItem{"usr/bin/" + name, elf(version, true, "libc.so.6", std::move(more))};
+    };
+    const ZipItem shape{"usr/lib/libshape.so.3", elf("GLIBC_2.17", false)}, runtime{"usr/lib/libstdc++.so.6", elf("GLIBC_2.17", false)};
+    const auto two = [&](const std::vector<ZipItem>& a, const std::string& number) {
+        return Several({{"one-" + number + ".AppImage", a}, {"two-" + number + ".AppImage", {tool("two", {"libshape.so.3"}), shape, runtime, {"usr/plugins/picture.so", shape.data}}}});
+    };
+    const auto check = [&](const std::vector<ZipItem>& a, const std::vector<ZipItem>& b, const std::string& number = "1.5") {
+        Options o = numbers("", "");
+        return compare(two(a, "1.4"), two(b, number), o);
+    };
+    const ZipItem user = tool("one", {"libshape.so.3"});
+    for (const std::string number : {"1.4", "1.5"}) {
+        CHECK(lost(check({user, shape}, {user, shape}, number)) == 0);
+        CHECK(find(check({user, shape}, {user}, number), Level::lost, "gone"));
+        CHECK(missing(check({tool("one"), {"usr/lib/plugin.so", shape.data}}, {tool("one")}, number)) == 1);
+        // The other one has a copy of this one.
+        CHECK(missing(check({tool("one"), {"usr/plugins/picture.so", shape.data}}, {tool("one")}, number)) == 1);
+    }
+    // The first one brought its own C++ library, and the second one still does.
+    ElfOptions o;
+    o.library = "libstdc++.so.6", o.versions = {{"GLIBCXX_3.4.30", false, "f"}};
+    const ZipItem cpp{"usr/bin/one", make_elf(o)};
+    CHECK(find(check({cpp, runtime}, {cpp}), Level::lost, "glibcxx"));
+    // The next release is an archive and not an AppImage any more.
+    Options plain = numbers("", "");
+    CHECK(find(compare(Image({user, shape}), *release({user}), plain), Level::lost, "gone"));
+}
+
+// The AppImage starts a link, and the program has another name.
+static void started_by_link() {
+    const ZipItem menu{"tool.desktop", text("[Desktop Entry]\nExec=tool %f\n")}, link{"usr/bin/tool", text("../lib/tool/tool-bin"), 0120777};
+    const auto program = [](const std::string& name, const std::string& glibc) { return ZipItem{name, elf(glibc)}; };
+    const ZipItem other = program("usr/bin/other", "GLIBC_2.17"), third = program("usr/bin/third", "GLIBC_2.16"), start = program("usr/lib/tool/tool-bin", "GLIBC_2.28");
+    CHECK(lost(images({menu, link, start, other, third}, {menu, other, third})) == 1);
+    CHECK(lost(images({menu, link, start, other}, {menu, link, start, program(other.name, "GLIBC_2.28")})) == 0);
+    CHECK(lost(images({menu, link, start, other}, {menu, link, start, program(other.name, "GLIBC_2.29")})) == 1);
+}
+
+// The name that programs ask for is a link to a file with a longer number.
+static void of_the_desktop_by_link() {
+    const auto tool = [](const std::string& name) { return ZipItem{"usr/bin/tool", elf("GLIBC_2.17", true, "libc.so.6", {name})}; };
+    for (const auto& [asked, file, losses] : {std::tuple<std::string, std::string, int>{"libz.so.1", "libz.so.1.3.1", 0}, {"libdbus-1.so.3", "libdbus-1.so.3.19.4", 1}}) {
+        const auto r = images({tool(asked), {"usr/lib/" + file, elf("GLIBC_2.17", false)}, {"usr/lib/" + asked, text(file), 0120777}}, {tool(asked)});
+        CHECK(lost(r) == losses && !!find(r, Level::warning, "gone") == !losses);
+    }
+}
+
+static void menu_version() {
+    const ZipItem tool{"usr/bin/tool", elf("GLIBC_2.17")};
+    const auto compared = [](std::vector<ZipItem> a, std::vector<ZipItem> b) {
+        Options o;
+        o.name = "Tool-1.5.AppImage";
+        return compare(Image(std::move(a)), Image(std::move(b)), o);
+    };
+    const auto all = [&](const std::string& number, const std::string& to) {
+        return std::vector<ZipItem>{tool, {"usr/share/applications/tool.desktop", text("[Desktop Entry]\nX-AppImage-Version=" + number + "\n")}, {"tool.desktop", text(to), 0120777}};
+    };
+    for (const std::string to : {"usr/share/applications/tool.desktop", "./usr/share/applications/tool.desktop"}) {
+        CHECK(find(compared(all("1.4.0", to), all("1.4.0", to)), Level::lost, "version"));
+        CHECK(!find(compared(all("1.4.0", to), all("1.5.0", to)), Level::unknown, "version"));
+    }
+}
+
+static void other_processor() {
+    const ZipItem tool{"usr/bin/tool", elf("GLIBC_2.17")}, plugin{"usr/lib/loaders/jpeg-loader.so", texts(false, 0, 20)};
+    ElfOptions o;
+    o.program = false, o.wide = false, o.machine = 3;
+    Data small = make_elf(o);
+    const Data more = texts(false, 0, 40);
+    small.insert(small.end(), more.begin() + static_cast<std::ptrdiff_t>(elf("GLIBC_2.17", false).size()), more.end());
+    CHECK(missing(images({tool, plugin}, {tool, {"usr/lib32/libpicture.so.0", small}})) == 1);
+}
+
+static void asked_in_other_ways() {
+    // Code in a text, and code that only looks for the file.
+    const ZipItem tool{"tool", elf("GLIBC_2.17")}, module{"resources/app.asar.unpacked/node_modules/base/build/base.node", elf("GLIBC_2.17", false)};
+    const std::string other = "\"left\":{\"files\":{}}", both = other + ",\"base\":{\"files\":{}}";
+    for (const std::string code : {"eval(\"module.exports = require(\\\"base\\\");\")", "require.resolve('base')", "require ( 'base' )"})
+        CHECK(lost(run({tool, module, {"resources/app.asar", asar(both, "")}}, {tool, {"resources/app.asar", asar(other, code)}}, numbers("", ""))) == 1);
+    // The archive lies in an AppImage in an archive, and the number in its name is new.
+    const auto packed = [&](const std::string& number, std::vector<ZipItem> files) { return Several({{"Tool-" + number + ".AppImage", std::move(files)}}); };
+    Options o = numbers("", "");
+    const auto r = compare(packed("1.4.0", {tool, module, {"resources/app.asar", asar(both, "")}}), packed("1.5.0", {tool, {"resources/app.asar", asar(other, "")}}), o);
+    CHECK(find(r, Level::note, "unused") && !find(r, Level::warning, "gone"));
+}
+
+// GLIBCXX and CXXABI are both in libstdc++, so a program that needs GCC 11 for one of them has the other one too.
+static void one_library() {
+    const auto tool = [](const std::string& library, const std::string& abi) {
+        ElfOptions o;
+        o.library = "libstdc++.so.6", o.versions = {{library, false, "f"}, {abi, false, "g"}};
+        return std::vector<ZipItem>{{"tool", make_elf(o)}};
+    };
+    const auto check = [&](const std::string& a, const std::string& b, const std::string& c, const std::string& d) { return run(tool(a, b), tool(c, d), numbers("", "")); };
+    const auto r = check("GLIBCXX_3.4.29", "CXXABI_1.3.11", "GLIBCXX_3.4.29", "CXXABI_1.3.13");
+    CHECK(lost(r) == 0 && find(r, Level::note, "cxxabi"));
+    CHECK(find(check("GLIBCXX_3.4.28", "CXXABI_1.3.11", "GLIBCXX_3.4.28", "CXXABI_1.3.13"), Level::lost, "cxxabi"));
+    CHECK(lost(check("GLIBCXX_3.4.21", "CXXABI_1.3.13", "GLIBCXX_3.4.29", "CXXABI_1.3.13")) == 0);
+    CHECK(find(check("GLIBCXX_3.4.21", "CXXABI_1.3.13", "GLIBCXX_3.4.30", "CXXABI_1.3.13"), Level::lost, "glibcxx"));
+    // A number that is newer than this list.
+    CHECK(find(check("GLIBCXX_3.4.99", "CXXABI_1.3.11", "GLIBCXX_3.4.99", "CXXABI_1.3.99"), Level::lost, "cxxabi"));
+}
+
+// The files of 1.9.7.0 say 1.9.7.
+static void zeros_at_the_end() {
+    const auto tool = [](const std::string& number) {
+        Data d = elf("GLIBC_2.17");
+        const std::string s = std::string("before client 1.9.5p8 or older") + '\0' + "the client is called: " + number + '\0';
+        d.insert(d.end(), s.begin(), s.end());
+        return std::vector<ZipItem>{{"tool", d}};
+    };
+    CHECK(!find(run(tool("1.9.5"), tool("1.9.7"), numbers("1.9.5", "1.9.7.0", "tool.zip")), Level::lost, "version"));
+    CHECK(!find(run(tool("1.9.6"), tool("1.9.7"), numbers("1.9.6.0", "1.9.7.0", "tool.zip")), Level::unknown, "version"));
+    CHECK(find(run(tool("1.9.6"), tool("1.9.6"), numbers("1.9.6.0", "1.9.7.0", "tool.zip")), Level::lost, "version"));
+    CHECK(find(run(tool("1.9.6"), tool("1.9.6"), numbers("1.9.6", "1.9.7.0", "tool.zip")), Level::lost, "version"));
+    // The two differ only in the zero.
+    CHECK(find(run(tool("1.9.6"), tool("1.9.6"), numbers("1.9.6", "1.9.6.0", "tool.zip")), Level::lost, "version"));
+}
+
+// Modules of Python and examples are often marked as programs, and nobody can start one in an AppImage.
+static void modules_marked() {
+    const ZipItem tool{"usr/bin/tool", elf("GLIBC_2.17")}, package{"usr/lib/app/part/__init__.py", text("#")};
+    const auto script = [](const std::string& name, uint32_t mode) { return ZipItem{name, text("#!/usr/bin/env python3\n"), mode}; };
+    for (const std::string name : {"usr/lib/python3.12/uu.py", "usr/lib/app/part/convert.py", "usr/share/doc/util/example.sh"}) {
+        const std::vector<ZipItem> a{tool, package, script(name, 0100755)}, b{tool, package, script(name, 0100644)};
+        const auto r = images(a, b);
+        CHECK(lost(r) == 0 && find(r, Level::note, "permission"));
+        CHECK(lost(run(a, b, numbers("", ""))) == 1);
+    }
+    for (const std::string name : {"usr/bin/start.py", "usr/bin/start", "AppRun"})
+        CHECK(lost(images({tool, package, script(name, 0100755)}, {tool, package, script(name, 0100644)})) == 1);
+}
+
 int main() {
-    for (const auto block : {warnings, first_program, of_the_desktop, unreachable, linked_in, joined, packages_of_electron, image_is_for_linux, weak_libraries, companies, versions, runtimes, lists_of_net, python})
+    for (const auto block : {one_library, zeros_at_the_end, modules_marked, several, started_by_link, of_the_desktop_by_link, menu_version, other_processor, asked_in_other_ways, warnings, first_program, of_the_desktop, unreachable, linked_in, joined, packages_of_electron, image_is_for_linux, weak_libraries, companies, versions, runtimes, lists_of_net, python})
         try {
             block();
         } catch (const std::exception& e) {

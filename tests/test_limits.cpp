@@ -164,6 +164,25 @@ static void many_links() {
     quick("names for one program", items);
 }
 
+// All of it is in an AppImage. The first entry is the program in front.
+struct Inside : Release {
+    explicit Inside(const std::vector<TarItem>& items) : inner(tar(items)) {
+        entries_ = inner->entries();
+        entries_[0].opened = true, entries_[0].path = "AppImage runtime";
+    }
+    std::vector<uint8_t> read(size_t i, uint64_t limit) const override { return inner->read(i, limit); }
+    std::unique_ptr<Release> inner;
+};
+
+// In 0.4.1 every program looked through all files for the menu entry that may name it.
+static void many_programs() {
+    const std::string menu = "[Desktop Entry]\nExec=tool\n";
+    std::vector<TarItem> items{{"front", elf("GLIBC_2.4")}, {"tool.desktop", {menu.begin(), menu.end()}}, {"tool", elf("GLIBC_2.17")}};
+    for (int i = 0; i < names; ++i) items.push_back({"bin/" + std::to_string(i), {}, '1', "tool"});
+    for (int i = 0; i < 2 * links; ++i) items.push_back({"share/" + std::to_string(i), {}, '2', "no"});
+    quick("programs of an AppImage", Inside(items), Inside(items), 0);
+}
+
 // Up to 0.4.0 every missing file was compared with every new one, or looked for in the whole archive.
 static void many_missing() {
     const auto library = [](int number) {
@@ -180,14 +199,6 @@ static void many_missing() {
         before.push_back({"plugins/old" + std::to_string(i) + "x.so", library(i)});
         now.push_back({"plugins/new" + std::to_string(i) + "y.so", library(1'000'000 + i)});
     }
-    struct Inside : Release {  // all of it is in an AppImage
-        explicit Inside(const std::vector<TarItem>& items) : inner(tar(items)) {
-            entries_ = inner->entries();
-            entries_[0].opened = true, entries_[0].path = "AppImage runtime";
-        }
-        std::vector<uint8_t> read(size_t i, uint64_t limit) const override { return inner->read(i, limit); }
-        std::unique_ptr<Release> inner;
-    };
     quick("missing plugins", Inside(before), Inside(now), 0);
 
     std::string code, list;
@@ -210,7 +221,7 @@ static void many_missing() {
 }
 
 int main() {
-    for (const auto block : {counts, holes, packed, shared, images, many_links, many_missing})
+    for (const auto block : {counts, holes, packed, shared, images, many_links, many_programs, many_missing})
         try {
             block();
         } catch (const std::exception& e) {
