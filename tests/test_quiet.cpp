@@ -109,6 +109,15 @@ static void links() {
 
     r = run({{"bin/t", tool}, {"n", {}}}, {{"bin/t", to("../../t"), link_mode}, {"n", {}}});
     CHECK(lost(r) == 0 && find(r, Level::unknown, "file"));
+    // Any other file is a note, as it would be without the link.
+    const auto readme = [&](const std::string& target) { return run({{"t", tool}, {"d/x", to("x")}, {"a", to("text")}}, {{"t", tool}, {"d/x", to("x")}, {"a", to(target), link_mode}}); };
+    r = readme("gone");
+    CHECK(lost(r) == 0 && find(r, Level::note, "files") && find(r, Level::note, "files")->path == "a");
+    CHECK(!find(readme("d/x"), Level::note, "files") && !find(readme("/etc/a"), Level::note, "files"));
+    // A folder cannot be started or loaded.
+    r = run({{"bin/t", tool}, {"d/x", to("x")}}, {{"bin/t", to("../d"), link_mode}, {"d/x", to("x")}});
+    CHECK(find(r, Level::lost, "gone") && find(r, Level::lost, "gone")->now == "link to ../d, a folder");
+
     // Frameworks of macOS have a link to a folder on the way.
     const Data kit = [] {
         MachOptions o;
@@ -242,7 +251,7 @@ static void shared_lists() {
     body.put(0, 0, 4), body.put(4, 0xffffffff, 4), body.put(8, 0, 4), body.put(12, 1u << 30, 4), body.put(16 + (1u << 20) - 1, 0, 1);
     holes.insert(holes.end(), body.data.begin(), body.data.end());
     CHECK(open_squashfs(shared_list(1, 5, 2, holes), 0)->entries().size() == 5);
-    DAMAGED("far too many blocks", open_squashfs(shared_list(1, 200, 2, holes), 0));
+    DAMAGED("16 GB", open_squashfs(shared_list(1, 200, 2, holes), 0));
 }
 
 int main() {

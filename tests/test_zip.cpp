@@ -87,6 +87,34 @@ static void archives() {
     DAMAGED("overlap", open_zip(bad.data));
 }
 
+// The count says two and the list holds three, as after a program that adds files by itself.
+static void counts() {
+    const Data three = make_zip({{"a", bytes("1")}, {"b", bytes("2")}, {"c", bytes("3")}});
+    for (const uint8_t count : {uint8_t{0}, uint8_t{2}, uint8_t{4}}) {
+        Data wrong = three;
+        wrong[wrong.size() - 12] = count;
+        DAMAGED("zip directory", open_zip(wrong));
+    }
+    // Old writers let the count start again after 65,535.
+    CHECK(open_zip(make_zip(std::vector<ZipItem>(65537, {"a", {}})))->entries().size() == 1);
+}
+
+// One link that cannot be read is no reason to give up the other files.
+static void unreadable_links() {
+    const Data good = make_zip({{"a", bytes("text")}, {"l", bytes("a"), 0120777}});
+    const std::string mark = "PK\1\2";
+    const auto last = std::find_end(good.begin(), good.end(), mark.begin(), mark.end()) - good.begin();
+    Data hidden = good;
+    hidden[static_cast<size_t>(last) + 8] = 1;
+    Data broken = good;
+    broken[static_cast<size_t>(last) + 16] ^= 1;
+    for (const auto& [data, reason] : {std::pair{hidden, "encrypted"}, {broken, "checksum"}}) {
+        const auto r = open_zip(data);
+        CHECK(r->entries().size() == 2 && r->read(0) == bytes("text") && r->entries()[1].link.empty());
+        DAMAGED(reason, r->read(1));
+    }
+}
+
 static void folders() {
     namespace fs = std::filesystem;
     const fs::path root = fs::temp_directory_path() / "rsstepback-test-folder";
@@ -108,6 +136,8 @@ static void folders() {
 int main() {
     unpacking();
     archives();
+    counts();
+    unreadable_links();
     folders();
     return result();
 }

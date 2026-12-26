@@ -40,7 +40,7 @@ To build it, you need a C++20 compiler and CMake 3.20 or newer:
 
 Run it after your build and before you publish:
 
-    - uses: Revengesuzuki/rsStepBack@v0.3.3
+    - uses: Revengesuzuki/rsStepBack@v0.3.4
       with:
         old: downloads/tool-1.4.zip
         new: dist/tool-1.5.zip
@@ -55,7 +55,7 @@ several times, once for each package.
 If the last release is on GitHub, the action can fetch it. Give the name of one
 file in it, with `*` for the parts that change:
 
-    - uses: Revengesuzuki/rsStepBack@v0.3.3
+    - uses: Revengesuzuki/rsStepBack@v0.3.4
       with:
         old-asset: tool-*-linux.zip
         new: dist/tool-1.5-linux.zip
@@ -82,7 +82,7 @@ These end with exit code 1:
 | `signature` | a signed file is unsigned, or lost its certificate |
 | `signer` | a program is signed by someone else |
 | `system` | no program or library for Windows, Linux or macOS is left |
-| `gone` | a program or library is missing, or only a link that leads nowhere is left |
+| `gone` | a program or library is missing, or only a link that leads nowhere or to a folder is left |
 | `library` | a program now needs a library that is neither in the release nor part of the system |
 | `empty` | a file had content and has none now |
 | `permission` | a program or script for Linux or macOS can no longer be started without `chmod` |
@@ -242,7 +242,7 @@ No table is included at the moment.
 
     {
       "format": 1,
-      "rsstepback": "0.3.3",
+      "rsstepback": "0.3.4",
       "result": "lost",
       "old": "tool-1.4.zip",
       "new": "tool-1.5.zip",
@@ -367,6 +367,8 @@ not checked in 244, and 220 listed new Windows functions.
   program. Unpack `.7z`, `.tar.zst` and installers first.
 - A tar.gz or tar.xz file is unpacked in memory and may hold up to 2 GB. In a zip file each
   file may have up to 2 GB.
+- Hard links count with their full size. All files of a tar archive or AppImage may have 16 GB
+  together.
 - Files in a zip file that are encrypted, or packed with something other than deflate, are not checked.
 - An archive or installer inside the release is one data file for rsStepBack.
 - A program on its own has no checksum. A changed byte in it is only noticed

@@ -63,7 +63,13 @@ std::vector<std::string> arguments([[maybe_unused]] int argc, [[maybe_unused]] c
 // File names come from the release, so keep control characters off the terminal.
 std::string clean(const std::string& text) {
     std::string out;
-    for (const char c : text) out += static_cast<unsigned char>(c) < 32 || c == 127 ? '?' : c;
+    for (const char c : text) {
+        const auto byte = static_cast<unsigned char>(c);
+        // U+0080 to U+009F are control characters too, and have two bytes in UTF-8.
+        const bool second = byte >= 0x80 && byte < 0xa0 && out.ends_with('\xc2');
+        if (second) out.pop_back();
+        out += second || byte < 32 || byte == 127 ? '?' : c;
+    }
     return out;
 }
 
@@ -114,6 +120,9 @@ int run(const std::vector<std::string>& args, std::string& json, rsb::Report& re
     std::string changes;
     std::set<std::string> given;
     rsb::Options options;
+    // Known before anything can go wrong, so that this file always tells about this run.
+    for (size_t i = 0; i + 1 < args.size(); ++i)
+        if (args[i].starts_with("--") && args[i++] == "--json") json = args[i];
     for (size_t i = 0; i < args.size(); ++i) {
         const std::string& arg = args[i];
         if (arg == "--help" || arg == "-h") {
@@ -134,7 +143,7 @@ int run(const std::vector<std::string>& args, std::string& json, rsb::Report& re
         if (arg == "--main") {
             options.main = value;
         } else if (arg == "--json") {
-            json = value;
+            // done above
         } else if (arg == "--changes") {
             changes = value;
         } else if (arg == "--old-version" || arg == "--new-version") {
@@ -158,6 +167,8 @@ int run(const std::vector<std::string>& args, std::string& json, rsb::Report& re
     }
     if (paths.size() != 2) {
         std::cerr << usage;
+        report.error = "needs two releases, got " + std::to_string(paths.size());
+        write_json(json, report);
         return 2;
     }
     report.before = paths[0], report.now = paths[1];

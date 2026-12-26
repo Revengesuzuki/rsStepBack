@@ -685,6 +685,11 @@ static void apple_version() {
     Options o;
     o.accepted = accept("macos 13.0");
     CHECK(find(run(needs("11.0"), needs("13.0"), o), Level::accepted, "macos"));
+    // 13 and 13.0 are one version.
+    o.accepted = accept("macos 13");
+    CHECK(find(run(needs("11.0"), needs("13.0"), o), Level::accepted, "macos"));
+    o.accepted = accept("macos 13");
+    CHECK(find(run(needs("11.0"), needs("13.1"), o), Level::lost, "macos"));
     CHECK(run(app("11.2", ""), app("11.3b", "")).empty());
     CHECK(find(run(app("1.4", "14"), app("$(VERSION)", "15")), Level::unknown, "version"));
     CHECK(find(run(app("11.2", ""), app("11.2", "")), Level::lost, "version")->now == "Info.plist 11.2");
