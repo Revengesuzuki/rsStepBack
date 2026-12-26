@@ -22,6 +22,9 @@ std::string lower(std::string s) {
 std::string folder(const std::string& path) { return path.substr(0, path.rfind('/') + 1); }
 std::string base_name(const std::string& path) { return path.substr(path.rfind('/') + 1); }
 
+// How open_release() calls the program in front of an AppImage.
+constexpr const char* image_front = "AppImage runtime";
+
 struct File {
     const Entry* entry;
     std::string path;
@@ -69,6 +72,8 @@ struct Side {
                         binaries.push_back(read_binary(Bytes(data)));
                         binary = binaries.size() - 1;
                         if (e.opened) binaries.back().packed.clear();
+                        if (!e.problem.empty()) binaries.back().packed = "AppImage";
+                        if (e.broken) binaries.back().packed_problem = e.problem;
                     } else if (whole) {
                         release.check(i);
                     }
@@ -147,7 +152,7 @@ struct Side {
     // What is known after align().
     void find_places() {
         for (size_t i = 0; i < files.size(); ++i) {
-            if (files[i].entry->opened) images.push_back(files[i].path == "AppImage runtime" ? "" : files[i].path + '/');
+            if (files[i].entry->opened) images.push_back(files[i].path == image_front ? "" : files[i].path + '/');
             by_path[files[i].path] = i;
             if (files[i].binary.program) program_folders.insert(folder(files[i].path));
             if (files[i].path.ends_with(".deps.json")) packages.emplace_back(folder(files[i].path), lower(text(i)));
@@ -354,6 +359,19 @@ bool compiler_runtime(const std::string& library) {
         if (library.starts_with(name)) return true;
     return visual_studio(library);
 }
+
+// The libraries an AppImage should not bring, because every desktop has them. This is the list
+// "excludelist" of the AppImage project, as of December 2026.
+constexpr std::array<const char*, 52> of_every_desktop{
+    "ld-linux.so.2", "ld-linux-x86-64.so.2", "libanl.so.1", "libBrokenLocale.so.1", "libcidn.so.1", "libc.so.6",
+    "libdl.so.2", "libm.so.6", "libmvec.so.1", "libnss_compat.so.2", "libnss_dns.so.2", "libnss_files.so.2",
+    "libnss_hesiod.so.2", "libnss_nisplus.so.2", "libnss_nis.so.2", "libpthread.so.0", "libresolv.so.2", "librt.so.1",
+    "libthread_db.so.1", "libutil.so.1", "libstdc++.so.6", "libGL.so.1", "libEGL.so.1", "libGLdispatch.so.0",
+    "libGLX.so.0", "libOpenGL.so.0", "libdrm.so.2", "libglapi.so.0", "libgbm.so.1", "libxcb.so.1", "libX11.so.6",
+    "libX11-xcb.so.1", "libwayland-client.so.0", "libasound.so.2", "libfontconfig.so.1", "libfreetype.so.6",
+    "libharfbuzz.so.0", "libcom_err.so.2", "libexpat.so.1", "libgcc_s.so.1", "libgpg-error.so.0", "libICE.so.6",
+    "libSM.so.6", "libusb-1.0.so.0", "libuuid.so.1", "libz.so.1", "libjack.so.0", "libpipewire-0.3.so.0",
+    "libxcb-dri3.so.0", "libxcb-dri2.so.0", "libfribidi.so.0", "libgmp.so.10"};
 
 // macOS has the Swift libraries since 10.14.4. The ones for compatibility are not among them.
 const Version first_swift{10, 14, 4};
@@ -586,8 +604,10 @@ private:
             };
             const Texts x = read(old_, a), y = read(new_, b);
             const auto within = [](const std::vector<size_t>& own, const std::vector<size_t>& all) {
-                const auto count = std::count_if(own.begin(), own.end(), [&](size_t text) { return std::binary_search(all.begin(), all.end(), text); });
-                return static_cast<size_t>(count) * 10 >= own.size() * 9;
+                size_t absent = 0;  // most pairs have nothing in common, and that shows early
+                for (const size_t text : own)
+                    if (!std::binary_search(all.begin(), all.end(), text) && ++absent * 10 > own.size()) return false;
+                return true;
             };
             for (const auto& [i, from] : x.own)
                 for (const auto& [k, to] : y.own)
@@ -680,8 +700,8 @@ private:
         std::set<size_t> taken;
         for (const auto& [a, b] : pairs_) taken.insert(b);
         for (size_t i = 0; i < new_.files.size(); ++i)
-            if (const File& f = new_.files[i]; !taken.contains(i) && !f.error.empty())
-                add(Level::unknown, "file", f.path, "", "could not be read: " + f.error);
+            if (const File& f = new_.files[i]; !taken.contains(i) && !(f.error + f.binary.packed_problem).empty())
+                add(Level::unknown, "file", f.path, "", "could not be read: " + f.error + f.binary.packed_problem);
     }
 
     // The data file was fine before. Its content is only read when the new one is broken.
@@ -739,7 +759,7 @@ private:
         // PyInstaller packs everything behind this small program.
         if (a.binary.packed == "PyInstaller" && b.binary.packed.empty() && starts_archive(new_.text(new_index)))
             return lost("damaged", path, path, "program with other files inside", "the files inside are missing");
-        if (a.binary.packed_read && !b.binary.packed_problem.empty())
+        if ((a.binary.packed_read || a.entry->closed) && !b.binary.packed_problem.empty())
             return lost("damaged", path, path, "the files inside can be read", b.binary.packed_problem);
         if (unread_before(a, b))
             add(Level::unknown, "packed", path, a.binary.packed + " put other files inside, which could not be read", "");
@@ -857,6 +877,7 @@ private:
     void compare_needs(const File& file, const std::map<std::string, Need>& a,
                        const std::map<std::string, Need>& b, bool at_start) {
         const std::string& path = file.path;
+        const std::map<std::string, Need>& first = first_program(file);
         for (const auto& [group, now] : b) {
             const auto it = a.find(group);
             if (it != a.end() && now.version <= it->second.version) continue;
@@ -872,11 +893,41 @@ private:
                 add(Level::note, "macos", path, before, after);
             } else if (!at_start) {
                 add(Level::note, "plugin", path, group + " " + before, group + " " + after);
+            } else if (const auto known = first.find(group); known != first.end() && now.version <= known->second.version) {
+                add(Level::note, check, path, before, after + ", but the program that the AppImage starts needed as much before");
             } else {
                 add(options_.accepted.version(check, now.version) ? Level::accepted : Level::lost, check, path, before,
                     after, same);
             }
         }
+    }
+
+    // What the program that the last AppImage starts needed from the system. Where that one does not start,
+    // nobody could use the other programs in there. Of several it is the one that needs the least.
+    const std::map<std::string, Need>& first_program(const File& file) {
+        static const std::map<std::string, Need> none;
+        if (file.entry->opened ? old_.images.empty() : !new_.image_of(file.path)) return none;
+        const std::string place = !file.entry->opened ? *new_.image_of(file.path) : file.path == image_front ? "" : file.path + '/';
+        const auto same = std::find_if(old_.images.begin(), old_.images.end(), [&](const std::string& i) { return without_versions(i) == without_versions(place); });
+        if (same == old_.images.end()) return none;
+        const auto [known, added] = first_.emplace(*same, none);
+        if (!added) return known->second;
+        std::optional<std::map<std::string, Need>> least;
+        for (size_t i = 0; i < old_.files.size(); ++i) {
+            const File& f = old_.files[i];
+            // One called AppRun only starts another.
+            if (!f.binary.program || f.entry->opened || old_.image_of(f.path) != &*same || base_name(f.path) == "AppRun" || !started(f)) continue;
+            auto all = needs(old_, old_.loaded_with(i));
+            if (!least) {
+                least = std::move(all);
+                continue;
+            }
+            std::erase_if(*least, [&](const auto& item) { return !all.contains(item.first); });
+            for (auto& [group, need] : *least)
+                if (all[group].version < need.version) need = all[group];
+        }
+        if (least) known->second = std::move(*least);
+        return known->second;
     }
 
     void requirements() {
@@ -1187,14 +1238,31 @@ private:
             lost("gone", f.path, f.path, f.binary.program ? "program" : "library", "not in the new release");
     }
 
-    // Whether the menu entry or the first script of its AppImage names the program.
+    void still_needed(const File& f, const std::string& user) {
+        const std::string now = "not in the new release, but " + user + " loads it at start";
+        const bool everywhere = old_.image_of(f.path) && std::find(of_every_desktop.begin(), of_every_desktop.end(), base_name(f.path)) != of_every_desktop.end();
+        if (everywhere && !options_.accepted.name("gone", f.path))
+            add(Level::warning, "gone", f.path, "library", now + ". Every desktop should have it");
+        else
+            lost("gone", f.path, f.path, "library", now);
+    }
+
+    // Whether the menu entry or the first script of its AppImage names the program, or is a link to it.
     bool started(const File& program) const {
         const std::string top = *old_.image_of(program.path), name = base_name(program.path);
         const auto part = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '-' || c == '_' || c == '.'; };
         for (size_t i = 0; i < old_.files.size(); ++i) {
             const File& f = old_.files[i];
-            if (folder(f.path) != top || f.is_binary() || !(f.path.ends_with(".desktop") || base_name(f.path) == "AppRun")) continue;
-            const std::string all = f.entry->link.empty() ? old_.text(i) : old_.text_of(top + f.entry->link);
+            if (folder(f.path) != top || !(f.path.ends_with(".desktop") || base_name(f.path) == "AppRun")) continue;
+            size_t from = i;
+            if (!f.entry->link.empty()) {
+                const auto [end, place] = old_.follow(i);
+                if (end != Side::End::file) continue;
+                from = place;
+            }
+            if (old_.files[from].path == program.path) return true;
+            if (old_.files[from].is_binary()) continue;
+            const std::string all = old_.text(from);
             for (size_t at = all.find(name); at != std::string::npos; at = all.find(name, at + 1))
                 if ((at == 0 || !part(all[at - 1])) && (at + name.size() == all.size() || !part(all[at + name.size()]))) return true;
         }
@@ -1205,12 +1273,17 @@ private:
     // for pictures that became part of their library. It has two in five of the texts that no
     // other file had before.
     std::set<size_t> joined(const std::map<size_t, std::string>& still_loaded) const {
-        std::map<size_t, std::vector<size_t>> left;
-        std::unordered_map<size_t, uint32_t> files;  // how many old files have the text
+        struct Text {
+            uint32_t files = 0;  // how many old files have it
+            size_t missing = 0;  // the last one of them that has no counterpart
+        };
+        std::unordered_map<size_t, Text> all;
+        std::vector<size_t> left;
         for (size_t i = 0; i < old_.files.size(); ++i) {
             const File& f = old_.files[i];
             if (!f.is_binary() || pairs_.contains(i) || still_loaded.contains(i) || f.entry->opened || !f.entry->link.empty() || !old_.image_of(f.path)) continue;
-            for (const size_t text : left[i] = texts(old_.source.read(i))) files[text] = 0;
+            left.push_back(i);
+            for (const size_t text : texts(old_.source.read(i))) all[text].missing = i;
         }
         if (left.empty()) return {};
         const auto whole = [](const File& f) { return f.is_binary() && f.entry->link.empty() && f.entry->same == no_entry && !f.entry->opened; };
@@ -1219,18 +1292,19 @@ private:
         for (size_t i = 0; i < old_.files.size(); ++i)
             if (whole(old_.files[i]))
                 for (const size_t text : texts(old_.source.read(i)))
-                    if (const auto it = files.find(text); it != files.end()) it->second += copied.contains(i) ? 2 : 1;
-        for (auto& [i, own] : left) std::erase_if(own, [&](size_t text) { return files.at(text) != 1; });
-        std::erase_if(left, [](const auto& item) { return item.second.size() < 5; });
+                    if (const auto it = all.find(text); it != all.end()) it->second.files += copied.contains(i) ? 2 : 1;
+        std::map<size_t, size_t> own;  // how many texts only this file had
+        for (const auto& [text, t] : all)
+            if (t.files == 1) ++own[t.missing];
         std::set<size_t> out;
         for (size_t k = 0; k < new_.files.size() && out.size() < left.size(); ++k) {
             const File& f = new_.files[k];
             if (!whole(f) || !new_.image_of(f.path)) continue;
-            const auto all = texts(new_.source.read(k));
-            for (const auto& [i, own] : left) {
-                const auto both = std::count_if(own.begin(), own.end(), [&](size_t text) { return std::binary_search(all.begin(), all.end(), text); });
-                if (old_.files[i].binary.format == f.binary.format && static_cast<size_t>(both) * 5 >= own.size() * 2) out.insert(i);
-            }
+            std::map<size_t, size_t> both;
+            for (const size_t text : texts(new_.source.read(k)))
+                if (const auto it = all.find(text); it != all.end() && it->second.files == 1) ++both[it->second.missing];
+            for (const auto& [i, count] : both)
+                if (own[i] >= 5 && old_.files[i].binary.format == f.binary.format && count * 5 >= own[i] * 2) out.insert(i);
         }
         return out;
     }
@@ -1294,6 +1368,22 @@ private:
         return true;
     }
 
+    // The packages that code in the archive asks for, as in require("name") or import a from "name/part".
+    static std::set<std::string> asked(const std::string& code) {
+        std::set<std::string> out;
+        for (size_t at = code.find_first_of("\"'`"); at != std::string::npos; at = code.find_first_of("\"'`", at + 1)) {
+            const std::string_view before = std::string_view(code).substr(at < 8 ? 0 : at - 8, std::min<size_t>(at, 8));
+            static constexpr std::array<std::string_view, 6> fronts{"require(", "import(", "from", "from ", "import", "import "};
+            if (std::none_of(fronts.begin(), fronts.end(), [&](std::string_view f) { return before.ends_with(f); })) continue;
+            size_t end = at + 1;
+            const bool scoped = end < code.size() && code[end] == '@';
+            for (int parts = 0; end < code.size() && end - at < 300 && std::string_view("\"'`").find(code[end]) == std::string_view::npos; ++end)
+                if (code[end] == '/' && ++parts > scoped) break;
+            out.insert(code.substr(at + 1, end - at - 1));
+        }
+        return out;
+    }
+
     // Native parts of a package that an application with Electron no longer has. They lie next to
     // its archive, and the archive lists them, so a forgotten one is still in the list.
     std::set<size_t> dropped_from_asar() const {
@@ -1310,17 +1400,10 @@ private:
         std::set<size_t> out;
         for (const auto& [archive, all] : left) {
             const std::string before = asar_list(old_.text_of(archive)), now = new_.text_of(archive), list = asar_list(now);
+            const std::set<std::string> wanted = asked(now);
             for (const auto& [i, package] : all) {
                 if (asar_has(before, package) != std::optional(true) || asar_has(list, package) != std::optional(false)) continue;
-                const std::string name = package.substr(package.rfind("node_modules/") + 13);
-                const bool asked = [&] {
-                    for (const std::string front : {"require(", "import(", "from", "from ", "import", "import "})
-                        for (const char quote : {'"', '\'', '`'})
-                            for (const char* const end : {"/", "\"", "'", "`"})
-                                if (now.find(front + quote + name + end) != std::string::npos) return true;
-                    return false;
-                }();
-                if (!asked) out.insert(i);
+                if (!wanted.contains(package.substr(package.rfind("node_modules/") + 13))) out.insert(i);
             }
         }
         return out;
@@ -1390,7 +1473,7 @@ private:
             else if (part_of_windows_10(lower(base_name(path))))
                 runtime.push_back(path), runtime_loaded |= still_loaded.contains(i);
             else if (user_at_start != still_loaded.end())
-                lost("gone", path, path, "library", "not in the new release, but " + user_at_start->second + " loads it at start");
+                still_needed(f, user_at_start->second);
             else if (inside.contains(i) || elsewhere.contains(i))
                 linked.push_back(path);
             else if (unpacked.contains(i))
@@ -1547,6 +1630,7 @@ private:
     std::unordered_map<std::string, size_t> places_;  // of the findings in out_ that others can join
     std::map<std::string, std::vector<size_t>> namesakes_;  // plain_library -> files of the new release
     std::map<size_t, bool> whole_;
+    std::map<std::string, std::map<std::string, Need>> first_;  // see first_program()
 };
 
 }  // namespace
@@ -1613,6 +1697,11 @@ static bool of_another(const std::string& text, size_t at, size_t end, const std
     if (before.ends_with("\tv") && end < text.size() && text[end] == '\t') {
         const size_t line = text.rfind('\n', at);
         return line == std::string::npos || text.compare(line + 1, 4, "mod\t") != 0;
+    }
+    // "libpart.so.1.4.0"
+    if (before.ends_with(".so.")) {
+        const std::string word = word_before(at - 4);
+        return !mine(word.starts_with("lib") ? word.substr(3) : word);
     }
     // Rust and others: ".../some-lib-1.4.0/src/lib.rs".
     if (before.ends_with('-') && end < text.size() && (text[end] == '/' || text[end] == '\\')) return !mine(word_before(at - 1));
@@ -1775,29 +1864,59 @@ void mention(std::vector<Finding>& findings, std::istream& notes) {
 
 namespace {
 
-// The first file of a release, as if nothing had been found inside.
-class Front : public Release {
+// A release in which some AppImages are closed, as if nothing had been found inside.
+class Closed : public Release {
 public:
-    explicit Front(const Release& all) : all_(all) {
-        entries_.push_back(all.entries()[0]);
-        entries_[0].opened = false;
-        entries_[0].size = 0;  // says nothing about the release
+    Closed(const Release& all, const std::set<size_t>& images) : all_(all) {
+        std::map<size_t, size_t> here;  // where the entries of `all` are now
+        std::string hidden;  // no path starts with this one
+        for (size_t i = 0; i < all.entries().size(); ++i) {
+            Entry e = all.entries()[i];
+            const bool image = images.contains(i), front = image && e.path == image_front;
+            if (!hidden.empty() && !image && (hidden == "/" || e.path.starts_with(hidden))) continue;
+            hidden = front ? "/" : image ? e.path + '/' : "";
+            if (image) e.opened = false, e.closed = true;
+            if (e.path == image_front) e.size = 0;  // says nothing about the release
+            const auto first = here.find(e.same);
+            e.same = image || first == here.end() ? no_entry : first->second;
+            if (!image) here[i] = entries_.size();  // a copy of it can be open
+            entries_.push_back(std::move(e)), places_.push_back(i);
+        }
     }
-    std::vector<uint8_t> read(size_t index, uint64_t limit) const override { return all_.read(index, limit); }
-    void check(size_t index) const override { all_.check(index); }
+    std::vector<uint8_t> read(size_t index, uint64_t limit) const override { return all_.read(places_.at(index), limit); }
+    void check(size_t index) const override { all_.check(places_.at(index)); }
     bool knows_executable() const override { return all_.knows_executable(); }
 
 private:
     const Release& all_;
+    std::vector<size_t> places_;
 };
+
+// The AppImages of a release whose counterpart in the other one cannot be opened.
+std::set<size_t> to_close(const Release& release, const Release& other) {
+    const auto images = [](const Release& r) {
+        std::multimap<std::string, size_t> out;
+        for (size_t i = 0; i < r.entries().size(); ++i)
+            if (const Entry& e = r.entries()[i]; e.opened || !e.problem.empty()) out.emplace(without_versions(base_name(e.path)), i);
+        return out;
+    };
+    const auto here = images(release), there = images(other);
+    std::set<size_t> out;
+    for (const auto& [name, i] : here) {
+        auto twin = there.find(name);
+        if (here.size() == 1 && there.size() == 1) twin = there.begin();
+        if (twin == there.end() || there.count(twin->first) != 1 || here.count(name) != 1) continue;
+        if (release.entries()[i].opened && !other.entries()[twin->second].opened) out.insert(i);
+    }
+    return out;
+}
 
 }  // namespace
 
 std::vector<Finding> compare(const Release& before, const Release& now, Options& options) {
     // When only one of two AppImages can be read, the programs in front are all there is to compare.
-    const auto image = [](const Release& r) { return r.entries().size() && r.entries()[0].path == "AppImage runtime"; };
-    if (image(before) && image(now) && before.entries()[0].opened != now.entries()[0].opened)
-        return Comparison(Front(before), Front(now), options).run();
+    if (const auto a = to_close(before, now), b = to_close(now, before); !a.empty() || !b.empty())
+        return Comparison(Closed(before, a), Closed(now, b), options).run();
     return Comparison(before, now, options).run();
 }
 

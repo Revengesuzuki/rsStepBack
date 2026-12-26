@@ -2,6 +2,25 @@
 
 All versions so far are private releases. Dates are in UTC.
 
+## 0.4.1, 26 December 2026
+
+0.4.0 was tested on 224 steps between AppImages of 69 projects that no rule had seen. 7 of its 26 failing steps were
+false alarms, and 1 of the 78 results was wrong. 19 of the 20 steps with a real loss failed, the other one only
+warned. This version knows the 7 false alarms.
+
+- A program in an AppImage that needs a newer glibc or libstdc++ is a note when the program that the AppImage starts
+  needed as much in the last release.
+- A library that something still loads is a warning when the AppImage project lists it among those every desktop has.
+- A number behind `.so.` is the version of a library. 0.4.0 took one for the version of the program.
+- When only one of two AppImages in a zip file or folder can be read, the files inside the other one are left out, as
+  they were for a single AppImage. 0.4.0 called them missing, or said nothing about an old one it could not read.
+- An AppImage in an archive that is cut off is `damaged` when the last one could be read. It was `NOT CHECKED`.
+- An AppImage without its mark is `NOT CHECKED` too when its image cannot be read.
+- `AppRun` can be a link to the program, and links with `./` or `..` in them are followed. Without that the loss of
+  such a program was only a warning.
+- Many missing plugins, or many missing packages of an Electron application, could take more than a minute. Now it
+  is seconds.
+
 ## 0.4.0, 26 December 2026
 
 This version was tested on 175 steps between AppImages of 60 projects that no rule had seen. 43 failed, 12 of them

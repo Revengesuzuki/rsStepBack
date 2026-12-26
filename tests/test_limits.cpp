@@ -131,19 +131,23 @@ static void images() {
 
 // The tests with the sanitizers are built without NDEBUG and need less work for the same result.
 #ifdef NDEBUG
-static constexpr int links = 100'000, names = 10'000, most = 10;
+static constexpr int links = 100'000, names = 10'000, libraries = 500, modules = 40, most = 10;
 #else
-static constexpr int links = 30'000, names = 1000, most = 20;
+static constexpr int links = 30'000, names = 1000, libraries = 300, modules = 20, most = 20;
 #endif
 
-static void quick(const std::string& what, const std::vector<TarItem>& items) {
-    const auto r = tar(items);
+static void quick(const std::string& what, const Release& before, const Release& now, int losses) {
     Options o;
     o.main = "none";
     const auto start = std::chrono::steady_clock::now();
-    CHECK(lost(compare(*r, *r, o)) == 0);
+    CHECK(lost(compare(before, now, o)) == losses);
     const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
     if (seconds > most) std::cerr << what << " took " << seconds << " seconds\n", ++failures;
+}
+
+static void quick(const std::string& what, const std::vector<TarItem>& items) {
+    const auto r = tar(items);
+    quick(what, *r, *r, 0);
 }
 
 static void many_links() {
@@ -160,8 +164,53 @@ static void many_links() {
     quick("names for one program", items);
 }
 
+// Up to 0.4.0 every missing file was compared with every new one, or looked for in the whole archive.
+static void many_missing() {
+    const auto library = [](int number) {
+        Data d = elf("GLIBC_2.17", false);
+        for (int i = 0; i < 1000; ++i) {
+            const std::string s = "text " + std::to_string(number) + " and " + std::to_string(i) + '\0';
+            d.insert(d.end(), s.begin(), s.end());
+        }
+        return d;
+    };
+    const TarItem tool{"tool", elf("GLIBC_2.17")};
+    std::vector<TarItem> before{tool}, now{tool};
+    for (int i = 0; i < libraries; ++i) {
+        before.push_back({"plugins/old" + std::to_string(i) + "x.so", library(i)});
+        now.push_back({"plugins/new" + std::to_string(i) + "y.so", library(1'000'000 + i)});
+    }
+    struct Inside : Release {  // all of it is in an AppImage
+        explicit Inside(const std::vector<TarItem>& items) : inner(tar(items)) {
+            entries_ = inner->entries();
+            entries_[0].opened = true, entries_[0].path = "AppImage runtime";
+        }
+        std::vector<uint8_t> read(size_t i, uint64_t limit) const override { return inner->read(i, limit); }
+        std::unique_ptr<Release> inner;
+    };
+    quick("missing plugins", Inside(before), Inside(now), 0);
+
+    std::string code, list;
+    while (code.size() < 20'000'000) code += "const a = require('./file'); import b from \"left\";\n";
+    before = now = {tool};
+    for (int i = 0; i < modules; ++i) {
+        const std::string name = "package" + std::to_string(i);
+        list += ",\"" + name + "\":{\"files\":{}}";
+        before.push_back({"app.asar.unpacked/node_modules/" + name + "/a.node", library(0)});
+    }
+    const auto archive = [&](const std::string& packages) {
+        const std::string all = "{\"files\":{\"node_modules\":{\"files\":{\"left\":{\"files\":{}}" + packages + "}}}}";
+        Data d(16);
+        for (size_t i = 0; i < 4; ++i) d[12 + i] = static_cast<uint8_t>(all.size() >> 8 * i);
+        d.insert(d.end(), all.begin(), all.end()), d.insert(d.end(), code.begin(), code.end());
+        return d;
+    };
+    before.push_back({"app.asar", archive(list)}), now.push_back({"app.asar", archive("")});
+    quick("packages of Electron", *tar(before), *tar(now), 0);
+}
+
 int main() {
-    for (const auto block : {counts, holes, packed, shared, images, many_links})
+    for (const auto block : {counts, holes, packed, shared, images, many_links, many_missing})
         try {
             block();
         } catch (const std::exception& e) {

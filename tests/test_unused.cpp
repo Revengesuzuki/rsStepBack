@@ -58,6 +58,8 @@ static void readers() {
 static void numbers_inside() {
     // Go names its functions like this.
     CHECK(find_version("marshal.func1.2.6", "1.2.6").empty());
+    CHECK(find_version("parts/libpart-8fb1c9f6.so.1.2.6", "1.2.6", {"tool"}).empty());
+    CHECK(find_version("lib/libtool.so.1.2.6", "1.2.6", {"tool"}).size() == 1);
     CHECK(find_version("tool v1.2.6 demo1.2.6", "1.2.6").size() == 2);  // Rust leaves out the space
 
     // Electron is the program, and the application with its number lies next to it.
