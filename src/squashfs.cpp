@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <map>
 #include <set>
+#include <tuple>
 
 #include "inflate.hpp"
 #include "release.hpp"
@@ -82,6 +83,8 @@ private:
         const uint32_t size = header & 0x7fff;
         Meta m{unpack(f_.part(at + 2, size), header & 0x8000, 8192), at + 2 + size};
         if (m.data.empty()) throw Damaged("empty squashfs table");
+        // Pieces are asked for again and again, but not all of a very large table need to stay.
+        if (meta_.size() >= 8192) meta_.clear();
         return meta_.emplace(at, std::move(m)).first->second;
     }
 
@@ -176,6 +179,9 @@ private:
             const auto sizes = in.take(4 * blocks);
             for (size_t i = 0; i < blocks; ++i) it.blocks.push_back(Bytes(sizes).u32(4 * i));
             e.size = it.size;
+            // Hard links, and equal files that were packed once.
+            const auto [first, added] = known_.emplace(std::tuple(it.start, it.size, it.fragment, it.offset), items_.size());
+            if (!added && items_[first->second].blocks == it.blocks) e.same = first->second;
         } else {
             return;  // devices
         }
@@ -202,6 +208,7 @@ private:
     uint32_t block_ = 0;
     unsigned kind_ = 0;
     std::vector<Item> items_;
+    std::map<std::tuple<uint64_t, uint64_t, uint32_t, uint32_t>, size_t> known_;
     std::set<uint64_t> folders_;
     uint64_t listed_ = 0;
     mutable std::map<uint64_t, Meta> meta_;

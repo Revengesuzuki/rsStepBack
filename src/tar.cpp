@@ -47,8 +47,9 @@ std::vector<uint8_t> gunzip(Bytes file, uint64_t limit) {
 
 struct Item {
     uint64_t start = 0, stored = 0, size = 0;
-    // Where the stored pieces belong, with zeros in between: place, size, place, size...
-    std::vector<uint64_t> pieces;
+    // Where the stored pieces of a file with holes belong: place, size, place, size...
+    // Its hard links share the list.
+    std::shared_ptr<const std::vector<uint64_t>> pieces;
     std::string problem;  // why the content cannot be read
 };
 
@@ -60,16 +61,24 @@ public:
         // Zeros mark the end. Some writers leave them out, and the
         // checksum of the packed file has already shown that nothing was cut off.
         while (at < file_.size() && !zeros(at)) at = header(at);
+        std::map<uint64_t, size_t> first;  // hard links start where their file does
+        for (size_t i = 0; i < items_.size(); ++i)
+            if (entries_[i].link.empty() && items_[i].problem.empty())
+                if (const auto [known, added] = first.emplace(items_[i].start, i); !added) entries_[i].same = known->second;
     }
 
     std::vector<uint8_t> read(size_t index, uint64_t limit) const override {
         const Item& it = items_.at(index);
         if (!it.problem.empty()) throw Unsupported(it.problem);
         const uint64_t want = std::min(limit, it.size);
+        if (!it.pieces) {
+            const auto raw = file_.part(it.start, want).raw();
+            return {raw.begin(), raw.end()};
+        }
         std::vector<uint8_t> out(static_cast<size_t>(want));
         uint64_t from = it.start;
-        for (size_t i = 0; i < it.pieces.size(); i += 2) {
-            const uint64_t place = it.pieces[i], size = it.pieces[i + 1];
+        for (size_t i = 0; i < it.pieces->size(); i += 2) {
+            const uint64_t place = (*it.pieces)[i], size = (*it.pieces)[i + 1];
             if (place < want)
                 std::ranges::copy(file_.part(from, std::min(size, want - place)).raw(), out.begin() + static_cast<std::ptrdiff_t>(place));
             from += size;
@@ -158,9 +167,16 @@ private:
         return std::nullopt;
     }
 
+    // Only for the next file. Such a line for all files would be read again for each.
+    std::optional<std::string> own(const std::string& key) const {
+        const auto it = next_.find(key);
+        return it == next_.end() || it->second.empty() ? std::nullopt : std::optional(it->second);
+    }
+
     static std::vector<uint64_t> numbers(std::string_view text, char end) {
         std::vector<uint64_t> out;
         for (size_t at = 0; at < text.size();) {
+            if (out.size() > most_numbers) throw Damaged("far too many holes in the tar archive");
             const size_t stop = std::min(text.find(end, at), text.size());
             out.push_back(decimal(text.substr(at, stop - at)));
             at = stop + 1;
@@ -179,21 +195,22 @@ private:
     }
 
     // GNU tar has written files with holes in four ways.
-    void sparse(uint64_t header, char kind, Item& it) const {
+    void sparse(uint64_t header, char kind, Item& it) {
+        std::vector<uint64_t> pieces;
         if (kind == 'S') {
             it.size = number(header + 483, 12);
             const auto list = [&](uint64_t at, int count) {
                 for (int i = 0; i < count && file_.u8(at); ++i, at += 24)
-                    it.pieces.push_back(number(at, 12)), it.pieces.push_back(number(at + 12, 12));
+                    pieces.push_back(number(at, 12)), pieces.push_back(number(at + 12, 12));
             };
             list(header + 386, 4);
             for (uint64_t at = header + block; at < it.start; at += block) list(at, 21);
         } else {
-            const auto size = extra("GNU.sparse.realsize"), old_size = extra("GNU.sparse.size"), map = extra("GNU.sparse.map");
+            const auto size = own("GNU.sparse.realsize"), old_size = own("GNU.sparse.size"), map = own("GNU.sparse.map");
             it.size = decimal(size.value_or(old_size.value_or("")));
             if (map) {
-                it.pieces = numbers(*map, ',');
-            } else if (extra("GNU.sparse.major")) {  // the list is in front of the content, one number per line
+                pieces = numbers(*map, ',');
+            } else if (own("GNU.sparse.major")) {  // the list is in front of the content, one number per line
                 uint64_t at = it.start;
                 const auto line = [&] {
                     std::string text;
@@ -203,20 +220,24 @@ private:
                     }
                     return decimal(text);
                 };
-                for (uint64_t left = line(); left; --left) it.pieces.push_back(line()), it.pieces.push_back(line());
+                const uint64_t count = line();
+                if (count > most_numbers / 2) throw Damaged("far too many holes in the tar archive");
+                for (uint64_t left = count; left; --left) pieces.push_back(line()), pieces.push_back(line());
                 const uint64_t used = (at - it.start + block - 1) / block * block;
                 if (used > it.stored) throw Damaged("impossible list of holes in the tar archive");
                 it.start += used, it.stored -= used;
             }
         }
         uint64_t sum = 0;
-        if (it.pieces.size() % 2) throw Damaged("impossible list of holes in the tar archive");
-        for (size_t i = 0; i < it.pieces.size(); i += 2) {
-            const uint64_t place = it.pieces[i], size = it.pieces[i + 1];
+        if ((numbers_ += pieces.size()) > most_numbers) throw Damaged("far too many holes in the tar archive");
+        if (pieces.size() % 2) throw Damaged("impossible list of holes in the tar archive");
+        for (size_t i = 0; i < pieces.size(); i += 2) {
+            const uint64_t place = pieces[i], size = pieces[i + 1];
             if (size > it.stored - sum || place > it.size || size > it.size - place)
                 throw Damaged("impossible list of holes in the tar archive");
             sum += size;
         }
+        it.pieces = std::make_shared<const std::vector<uint64_t>>(std::move(pieces));
         if (it.size > limit_) it.problem = "unpacks to more than " + std::to_string(limit_ >> 20) + " MB";
     }
 
@@ -246,6 +267,7 @@ private:
         if (!file_.has(start, size)) throw Damaged("ends too early");
         const uint64_t next = std::min(start + (size + block - 1) / block * block, file_.size());
 
+        if (!described && size > uint64_t{16} << 20) throw Damaged("extended tar header far too long");
         switch (kind) {
             case 'x': records(file_.part(start, size), next_); return next;
             case 'g': records(file_.part(start, size), all_); return next;
@@ -259,11 +281,10 @@ private:
             if (const std::string folder = field(at + 345, 155); !folder.empty()) path = folder + "/" + path;
         path = extra("path").value_or(path);
         link = extra("linkpath").value_or(link);
-        if (path.size() > 65535 || link.size() > 65535) throw Damaged("name far too long");
-        Item it{start, size, size, {0, size}, {}};
-        if (kind == 'S' || extra("GNU.sparse.major") || extra("GNU.sparse.map") || extra("GNU.sparse.size")) {
-            path = extra("GNU.sparse.name").value_or(path);
-            it.pieces.clear();
+        if (path.size() > 4096 || link.size() > 4096) throw Damaged("name far too long");
+        Item it{start, size, size, {}, {}};
+        if (kind == 'S' || own("GNU.sparse.major") || own("GNU.sparse.map") || own("GNU.sparse.size")) {
+            path = own("GNU.sparse.name").value_or(path);
             sparse(at, kind, it);
         }
         next_.clear();
@@ -304,6 +325,8 @@ private:
     std::vector<uint8_t> data_;
     Bytes file_;
     uint64_t limit_;
+    static constexpr uint64_t most_numbers = 2'000'000;  // for the holes of all files, two for each
+    uint64_t numbers_ = 0;
     std::vector<Item> items_;
     std::map<std::string, size_t> known_;
     Extra next_, all_;  // pax records for the next file and for all that follow

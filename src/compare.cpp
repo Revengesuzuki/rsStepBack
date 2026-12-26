@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
+#include <deque>
 #include <sstream>
 #include <string_view>
 #include <unordered_map>
@@ -23,7 +24,7 @@ std::string base_name(const std::string& path) { return path.substr(path.rfind('
 struct File {
     const Entry* entry;
     std::string path;
-    Binary binary;
+    const Binary& binary;  // one for all files with this content
     std::string error;
     bool unsupported;  // what the error is about
     std::string script;  // the first line when it names an interpreter
@@ -32,6 +33,7 @@ struct File {
 
 struct Side {
     const Release& source;
+    std::deque<Binary> binaries = std::deque<Binary>(1);  // the first is for everything that is no program or library
     std::vector<File> files;
     std::multimap<std::string, size_t> by_name;  // lower case file name
     std::map<std::string, size_t> by_path;  // known after align()
@@ -42,29 +44,36 @@ struct Side {
     Side(const Release& release, bool whole) : source(release) {
         for (size_t i = 0; i < release.entries().size(); ++i) {
             const Entry& e = release.entries()[i];
-            File f{&e, e.path, {}, {}, false, {}};
             total += e.size;
+            by_name.emplace(lower(base_name(e.path)), i);
+            if (e.same != no_entry) {
+                const File& first = files[e.same];
+                files.push_back({&e, e.path, first.binary, first.error, first.unsupported, first.script});
+                continue;
+            }
+            size_t binary = 0;
+            std::string error, script;
+            bool unsupported = false;
             if (e.link.empty()) try {
                     const auto start = release.read(i, 4);
                     if (start.size() > 2 && start[0] == '#' && start[1] == '!') {
                         const auto line = release.read(i, 128);
-                        f.script.assign(line.begin(), std::find(line.begin(), line.end(), '\n'));
+                        script.assign(line.begin(), std::find(line.begin(), line.end(), '\n'));
                     }
                     if (looks_like_binary(Bytes(start))) {
                         const auto data = release.read(i);
-                        f.binary = read_binary(Bytes(data));
-                        if (e.opened) f.binary.packed.clear();
+                        binaries.push_back(read_binary(Bytes(data)));
+                        binary = binaries.size() - 1;
+                        if (e.opened) binaries.back().packed.clear();
                     } else if (whole) {
                         release.check(i);
                     }
                 } catch (const Unsupported& problem) {
-                    f.error = problem.what(), f.unsupported = true;
+                    error = problem.what(), unsupported = true;
                 } catch (const Damaged& problem) {
-                    f.error = problem.what();
-                    f.binary = {};
+                    error = problem.what();
                 }
-            by_name.emplace(lower(base_name(e.path)), i);
-            files.push_back(std::move(f));
+            files.push_back({&e, e.path, binaries[binary], std::move(error), unsupported, std::move(script)});
         }
     }
 
@@ -85,9 +94,8 @@ struct Side {
     }
 
     std::string text_of(const std::string& path) const {
-        for (size_t i = 0; i < files.size(); ++i)
-            if (files[i].path == path) return text(i);
-        return {};
+        const auto it = by_path.find(path);
+        return it == by_path.end() ? std::string{} : text(it->second);
     }
 
     bool has_program(Format format) const {
@@ -172,7 +180,8 @@ struct Side {
             if (at.empty()) return {End::folder, 0};
             const auto known = by_path.find(at.substr(0, at.size() - 1));
             if (known != by_path.end()) return {End::file, known->second};
-            return {has_folder(at) ? End::folder : End::nowhere, 0};
+            const auto inside = by_path.lower_bound(at);
+            return {inside != by_path.end() && inside->first.starts_with(at) ? End::folder : End::nowhere, 0};
         }
         return {End::nowhere, 0};  // in a circle
     }
@@ -420,11 +429,10 @@ private:
         // A program and a link to it are one file.
         if (!seen_.insert(std::to_string(static_cast<int>(level)) + '\n' + check + '\n' + path + '\n' + before + '\n' + now).second) return;
         if (same.empty()) same = before + '\n' + now;
-        for (Finding& f : out_)
-            if (f.level == level && f.check == check && f.same == same && check != "gone") {
-                f.also.push_back(std::move(path));
-                return;
-            }
+        if (check != "gone") {
+            const auto [known, added] = places_.emplace(std::to_string(static_cast<int>(level)) + '\n' + check + '\n' + same, out_.size());
+            if (!added) return out_[known->second].also.push_back(std::move(path));
+        }
         out_.push_back({level, std::move(check), std::move(path), std::move(before), std::move(now), {}, std::move(same), {}});
     }
 
@@ -527,23 +535,30 @@ private:
             const auto read = [&](const Side& side, const std::vector<size_t>& wanted) {
                 Texts found;
                 std::unordered_map<size_t, uint32_t> files;  // how many have the text
+                std::set<size_t> copied;
+                for (const size_t i : alone(side, [](size_t) { return false; }))
+                    if (const size_t same = side.files[i].entry->same; same != no_entry) copied.insert(same);
                 for (const size_t i : alone(side, [](size_t) { return false; })) {
+                    // Then another file has all its texts too.
+                    const bool twice = copied.contains(i);
+                    if (side.files[i].entry->same != no_entry) continue;
                     auto list = texts(side.source.read(i));
-                    for (const size_t text : list) ++files[text];
-                    if (std::binary_search(wanted.begin(), wanted.end(), i)) found.all[i] = std::move(list);
+                    for (const size_t text : list) files[text] += twice ? 2 : 1;
+                    if (!twice && std::binary_search(wanted.begin(), wanted.end(), i)) found.all[i] = std::move(list);
                 }
                 for (const auto& [i, list] : found.all)
                     std::copy_if(list.begin(), list.end(), std::back_inserter(found.own[i]), [&](size_t text) { return files[text] == 1; });
+                std::erase_if(found.own, [](const auto& item) { return item.second.size() < 5; });
                 return found;
             };
             const Texts x = read(old_, a), y = read(new_, b);
             const auto within = [](const std::vector<size_t>& own, const std::vector<size_t>& all) {
                 const auto count = std::count_if(own.begin(), own.end(), [&](size_t text) { return std::binary_search(all.begin(), all.end(), text); });
-                return own.size() >= 5 && static_cast<size_t>(count) * 10 >= own.size() * 9;
+                return static_cast<size_t>(count) * 10 >= own.size() * 9;
             };
-            for (const size_t i : a)
-                for (const size_t k : b)
-                    if (within(x.own.at(i), y.all.at(k)) && within(y.own.at(k), x.all.at(i))) {
+            for (const auto& [i, from] : x.own)
+                for (const auto& [k, to] : y.own)
+                    if (within(from, y.all.at(k)) && within(to, x.all.at(i))) {
                         out[i] = k;
                         break;
                     }
@@ -599,13 +614,15 @@ private:
     }
 
     // The data file was fine before. Its content is only read when the new one is broken.
-    bool was_whole(size_t a) const {
-        try {
-            old_.source.check(a);
-            return true;
-        } catch (const Damaged&) {
-            return false;
-        }
+    bool was_whole(size_t a) {
+        const size_t same = old_.files[a].entry->same;
+        const auto [known, added] = whole_.emplace(same == no_entry ? a : same, true);
+        if (added) try {
+                old_.source.check(a);
+            } catch (const Damaged&) {
+                known->second = false;
+            }
+        return known->second;
     }
 
     void same_file(size_t old_index, size_t new_index) {
@@ -1011,6 +1028,7 @@ private:
             known = known && f.binary.references_known;
             if (f.is_binary()) shipped.insert(plain_library(f.path)), kinds.insert(f.binary.format);
         }
+        for (size_t i = 0; i < new_.files.size(); ++i) namesakes_[plain_library(new_.files[i].path)].push_back(i);
 
         std::set<size_t> taken;
         for (const auto& [a, b] : pairs_) taken.insert(b);
@@ -1132,6 +1150,9 @@ private:
             if (list.size() <= 5) continue;
             for (size_t i = 1; i < list.size(); ++i) out_[list[0]].also.push_back(out_[list[i]].path), merged.insert(list[i]);
         }
+        const std::vector<size_t> removed(merged.begin(), merged.end());
+        for (auto& [key, place] : places_)
+            place -= static_cast<size_t>(std::lower_bound(removed.begin(), removed.end(), place) - removed.begin());
         size_t at = 0;
         std::erase_if(out_, [&](const Finding&) { return merged.contains(at++); });
     }
@@ -1140,12 +1161,13 @@ private:
     // libdemo.so.1, and not the counterpart of another old file. Settings and copies
     // for other processors often share the name. Of a library one of two copies is enough.
     bool moved(const File& old, const std::set<size_t>& taken) const {
-        for (size_t i = 0; i < new_.files.size(); ++i) {
+        const auto same = namesakes_.find(plain_library(old.path));
+        if (same == namesakes_.end()) return false;
+        for (const size_t i : same->second) {
             const Binary& b = new_.files[i].binary;
             // Translations for .NET have one name in every language folder.
             const bool copy = !old.binary.program && !old.path.ends_with(".resources.dll") && lower(base_name(new_.files[i].path)) == lower(base_name(old.path));
             if ((!taken.contains(i) || copy) && b.format == old.binary.format &&
-                plain_library(new_.files[i].path) == plain_library(old.path) &&
                 (b.arch.contains("any") || std::ranges::includes(b.arch, old.binary.arch)))
                 return true;
         }
@@ -1178,6 +1200,9 @@ private:
     std::map<size_t, size_t> pairs_;
     std::vector<Finding> out_;
     std::set<std::string> seen_;
+    std::unordered_map<std::string, size_t> places_;  // of the findings in out_ that others can join
+    std::map<std::string, std::vector<size_t>> namesakes_;  // plain_library -> files of the new release
+    std::map<size_t, bool> whole_;
 };
 
 }  // namespace
