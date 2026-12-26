@@ -1144,6 +1144,38 @@ private:
         return out;
     }
 
+    // Libraries that a program next to them contains now. It has two in five of the texts that
+    // only the library had before. A smaller library that names such a one goes with it, as
+    // libEGL with libGLESv2 in applications with a browser inside.
+    std::set<size_t> linked_in(const std::set<size_t>& loaded) const {
+        std::map<size_t, std::vector<size_t>> left;
+        for (size_t i = 0; i < old_.files.size(); ++i) {
+            const File& f = old_.files[i];
+            if (f.is_binary() && !f.binary.program && !pairs_.contains(i) && !loaded.contains(i) && f.entry->link.empty()) left[i] = texts(old_.source.read(i));
+        }
+        std::set<size_t> out;
+        for (const auto& [a, b] : pairs_) {
+            const File &x = old_.files[a], &y = new_.files[b];
+            if (!x.binary.program || !y.is_binary()) continue;
+            std::vector<size_t> before, now;  // read when needed
+            for (const auto& [i, all] : left) {
+                if (out.contains(i) || old_.files[i].binary.format != y.binary.format || folder(old_.files[i].path) != folder(x.path)) continue;
+                if (now.empty()) before = texts(old_.source.read(a)), now = texts(new_.source.read(b));
+                std::vector<size_t> own, moved;
+                std::set_difference(all.begin(), all.end(), before.begin(), before.end(), std::back_inserter(own));
+                std::set_intersection(own.begin(), own.end(), now.begin(), now.end(), std::back_inserter(moved));
+                if (own.size() >= 100 && moved.size() * 5 >= own.size() * 2) out.insert(i);
+            }
+        }
+        const std::set<size_t> large = out;
+        for (const auto& [i, all] : left)
+            for (const size_t k : large)
+                if (folder(old_.files[i].path) == folder(old_.files[k].path) && all.size() < left.at(k).size() &&
+                    old_.text(i).find(base_name(old_.files[k].path).substr(0, base_name(old_.files[k].path).find('.', 1))) != std::string::npos)
+                    out.insert(i);
+        return out;
+    }
+
     void gone() {
         // Who loads each old library at start, before and now.
         std::set<size_t> was_loaded;
@@ -1187,7 +1219,8 @@ private:
         const auto libraries = has_program ? other_names(pairs_, false) : std::map<size_t, size_t>{};
 
         const std::set<size_t> unnamed = never_named(was_loaded);
-        std::vector<std::string> files, unused, runtime, dropped;
+        const std::set<size_t> inside = linked_in(was_loaded);
+        std::vector<std::string> files, unused, runtime, dropped, linked;
         std::map<Format, std::vector<std::string>> systems;  // nothing left for these
         bool runtime_loaded = false;
         for (size_t i = 0; i < old_.files.size(); ++i) {
@@ -1207,6 +1240,8 @@ private:
                 runtime.push_back(path), runtime_loaded |= still_loaded.contains(i);
             else if (user_at_start != still_loaded.end())
                 lost("gone", path, path, "library", "not in the new release, but " + user_at_start->second + " loads it at start");
+            else if (inside.contains(i))
+                linked.push_back(path);
             else if (!f.binary.program && (was_loaded.contains(i) || unnamed.contains(i) || compiler_runtime(lower(base_name(path)))))
                 unused.push_back(path);
             else if (dropped_package(f, unlisted))
@@ -1237,6 +1272,7 @@ private:
         }
         list("files", files, "not at the same place in the new release");
         list("unused", unused, "no longer in the release, and nothing there loads or mentions it");
+        list("unused", linked, "no longer in the release, a program there contains it now");
         list("unused", dropped, "no longer in the release, nor in the list of packages the application needs (.deps.json)");
     }
 
