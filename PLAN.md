@@ -655,10 +655,106 @@ only the number of a library had given away.
 
 Not measured: what 0.3.5 and the repaired version both miss. The second program of the first test is not at hand.
 
+## Shorter tests on GitHub, 26 December 2026
+
+The tests with the sanitizers took 4 minutes 39 seconds on the runner, close to the limit of 5. Now:
+
+- `ctest` runs two tests at a time, and `damage` is two tests of the same length.
+- The library is built with `-O1` there. The compiler may then drop a read nobody uses, so
+  the assertions of the C++ library are on too, and they check every index of a span or vector.
+- The action builds with four compilers at a time.
+
+Here that is 103 seconds instead of 189. No round of `damage` was left out. To see that nothing gets past the
+faster build, we switched off 14 checks of the readers, one at a time, and ran `damage` in both builds. Both
+noticed the same 5, and the other 9 got past both.
+
+## A third set of unused releases, 26 December 2026
+
+This part was written before the first comparison. It asks how often 0.3.6 is wrong. The rules of 0.3.6 came from the second set,
+which had no macOS application and hardly an AppImage.
+
+The set: 621 steps between releases of 216 projects, from three public catalogues.
+
+| List | Taken from | Projects | Steps |
+| --- | --- | ---: | ---: |
+| macOS applications | Homebrew casks with a Sparkle feed | 70 | 212 |
+| AppImages | Arch User Repository | 26 | 84 |
+| Linux archives | Arch User Repository, packages ending in `-bin` | 60 | 164 |
+| Windows zip files and single programs | winget | 60 | 161 |
+
+A script shuffles each catalogue with a fixed seed and takes the first projects that have at least two of their newest five plain
+version numbers for download, as a zip, tar.gz or tar.xz file, an AppImage or a single program of up to 120 MB. It takes at
+most three projects per list from one address. Older versions come from the feed, the history
+of the package, or the older entries of the catalogue. The AppImages are all there were among 308 packages that name one, and three more that
+the search for Linux archives met.
+
+Files on GitHub are not in it, because GitHub does not answer from where this runs. So the set leans towards
+vendors with a server of their own. The names of the projects in the first two sets are not at hand, so a few may be in it again.
+The SHA-256 of the list of versions and addresses is
+`c281b9829c66bcf4f92dbf4b074a0cbc330403e6b89442642569271d0ec341f7`.
+
+How it is measured: as before, with the Linux program of 0.3.6, the two files and the two version
+numbers. Every result that fails a step is checked with other tools. A result is wrong when they
+read something else. A failing step is a false alarm when the files are as we say, but
+everyone who could use the old release can use the new one in the same way. A newer system, a missing
+processor or a missing signature is never a false alarm, even if it was meant. New this time: a small second program looks for
+losses that rsStepBack did not report.
+
+Limits, as before: at most 1 in 20 results wrong and at most 1 in 10 failing steps a false alarm. The numbers of the
+first run go into README.md, and repairs do not change them.
+
+### Result of 0.3.6
+
+92 of the 621 steps failed, in 68 projects, with 216 results. One step did not finish, because 0.3.6 took a version with
+a date and a time for no version. All 216 results were checked with pefile, pyelftools, a reader for Mach-O in Python,
+`osslsigncode`, `openssl` and `unsquashfs`.
+
+| | Found | Limit |
+| --- | ---: | ---: |
+| Wrong results | 1 of 216 (0.5%) | 5% |
+| Failing steps that are a false alarm | 21 of 92 (23%) | 10% |
+
+One more step stayed undecided: a program for a network tunnel is gone, and the application may have it inside now.
+
+| List | Steps that failed | False alarms |
+| --- | ---: | ---: |
+| macOS applications | 49 | 3 |
+| AppImages | 21 | 10 |
+| Linux archives | 8 | 2 |
+| Windows zip files and single programs | 14 | 6 |
+
+Wrong was a Visual Studio runtime that the last release did "not need". Other programs in it did.
+
+The false alarms:
+
+- 10 steps with libraries or helpers that the application no longer needs or replaced by others.
+- 3 steps with libraries in an AppImage that nothing in there used, or a program for another system.
+- 2 signers that are the same company under a changed name. We had not written down before how to count signers. Another
+  company counts as a real change here, even when both belong together, as at one more step.
+- 1 step each: a library that two .NET applications in one folder share, a codec that was loaded only if present,
+  empty `__init__.pyi` files, modules of PyPy with the next number, the version of the tool that made a setup program,
+  and the wrong result above.
+
+The second program compared processors, needs from the system, signatures, permissions and missing files in all steps. It saw
+no loss that rsStepBack had not reported at least as a note, apart from Windows XP: a program that now needs
+Windows Vista is not reported. README.md says so now.
+
+What changed after it. `tests/test_catalogue.cpp` has the cases, 16 checks failed before the repair, and each block
+also holds a real loss that must still fail. CHANGELOG.md lists the rules.
+
+The rule for libraries that nothing in an AppImage names could hide a real loss. So we looked at the newest
+AppImage of each of the 26 projects. Of their 1971 libraries with a number in the name, 109 are neither loaded nor named. One of
+these, in two of the packages, belongs to a database layer that puts the name together while running. It lies there
+without a number too, and a name without a number is still reported.
+
+On the same steps 81 fail now, with 195 results, none of them wrong. 10 are a false alarm. 605 of the steps say exactly the same as before.
+
+The version check was also tried on each old build under the new number. 395 of the 621 were reported, 191 were
+`NOT CHECKED`, and the others have no program to check.
+
 ## Next
 
-1. A third set for the repaired rules, if there is time before 20 January, with macOS applications and AppImages in it.
-2. Until 20 January otherwise only bugs, unless one of the open questions is answered: the
+1. Until 20 January only bugs, unless one of the open questions is answered: the
    licence of the Windows function table, and a trial of the closest other tool.
-3. From 21 January audit and bug fixes only. Last release on 23 January, and only
+2. From 21 January audit and bug fixes only. Last release on 23 January, and only
    if something changed since the last one. Deadline 25 January.

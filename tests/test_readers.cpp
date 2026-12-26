@@ -114,7 +114,7 @@ static void others() {
     CHECK(read({0xca, 0xfe, 0xba, 0xbe, 0, 0, 0, 61, 0, 1, 2, 3}).format == Format::none);
 
     CHECK((parse_version("2.34") == Version{2, 34}));
-    for (const char* bad : {"", ".", "2.", "2..3", "a", "2.3a", "99999999999"}) CHECK(!parse_version(bad));
+    for (const char* bad : {"", ".", "2.", "2..3", "a", "2.3a", "99999999999999999999"}) CHECK(!parse_version(bad));
 }
 
 int main() {

@@ -16,7 +16,7 @@ jobs:
       - uses: actions/checkout@v5
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DRSB_SANITIZE=ON
       - run: cmake --build build -j 4
-      - run: ctest --test-dir build --output-on-failure
+      - run: ctest --test-dir build --output-on-failure -j "$(nproc)"
 
       # The action itself: once with nothing lost, once with a missing program.
       - run: |

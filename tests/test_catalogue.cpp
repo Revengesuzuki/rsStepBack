@@ -1,0 +1,188 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// What 0.3.6 got wrong on applications and AppImages from public catalogues, see PLAN.md.
+// Every block also holds the real loss that must still fail.
+#include "compare_run.hpp"
+
+static Data text(const std::string& s) { return {s.begin(), s.end()}; }
+static Options numbers(const std::string& a, const std::string& b, const std::string& name = {}) {
+    Options o;
+    o.old_version = a, o.new_version = b, o.name = name, o.main = name.empty() ? "none" : "";
+    return o;
+}
+
+// The files of an AppImage. The first entry is the program in front of it.
+struct Image : Release {
+    explicit Image(std::vector<ZipItem> items) {
+        items.insert(items.begin(), {"AppImage runtime", elf("GLIBC_2.4")});
+        inner = open_zip(make_zip(items));
+        entries_ = inner->entries();
+        entries_[0].opened = true;
+    }
+    std::vector<uint8_t> read(size_t index, uint64_t limit) const override { return inner->read(index, limit); }
+    std::unique_ptr<Release> inner;
+};
+static std::vector<Finding> images(std::vector<ZipItem> a, std::vector<ZipItem> b, const std::string& name = "Tool-1.5.AppImage") {
+    Options o = numbers("", "");
+    o.name = name;
+    return compare(Image(std::move(a)), Image(std::move(b)), o);
+}
+
+static void unreachable() {
+    // Only the files in an AppImage can load a library there. No one did, and no one says its name.
+    const ZipItem tool{"usr/bin/tool", elf("GLIBC_2.17")}, left{"usr/lib/libshape.so.3", elf("GLIBC_2.17", false)};
+    const auto r = images({tool, left}, {tool});
+    CHECK(lost(r) == 0 && find(r, Level::note, "unused") && find(r, Level::note, "unused")->path == left.name);
+    // Its own licence is no use of it.
+    CHECK(lost(images({tool, left, {"usr/share/doc/libshape3/copyright", text("libshape")}}, {tool})) == 0);
+    // In an archive other programs may use it.
+    CHECK(lost(run({tool, left}, {tool}, numbers("", ""))) == 1);
+    // A script or a program names it, with or without "lib".
+    CHECK(lost(images({tool, left, {"usr/a.py", text("find_library('shape')")}}, {tool})) == 1);
+    const auto saying = [](const std::string& name) {
+        Data d = elf("GLIBC_2.17");
+        d.insert(d.end(), name.begin(), name.end());
+        return ZipItem{"usr/bin/tool", d};
+    };
+    CHECK(lost(images({saying("libshape.so.3"), left}, {tool})) == 1);
+    CHECK(lost(images({saying("circle shape square"), left}, {tool})) == 0);
+    // glibc loads this one, and puts the name together.
+    CHECK(lost(images({tool, {"usr/lib/libnss_shape.so.2", left.data}}, {tool})) == 1);
+    // A name without a number is the one of a plugin, which programs find by its folder.
+    CHECK(lost(images({tool, {"usr/plugins/libshape.so", left.data}}, {tool})) == 1);
+    CHECK(lost(images({tool, left, {"usr/lib/libshape.so", left.data}}, {tool})) == 1);
+    // Something still loads it.
+    const ZipItem user{"usr/bin/tool", elf("GLIBC_2.17", true, "libshape.so.3")};
+    CHECK(lost(images({user, left}, {user})) == 1);
+}
+
+static void image_is_for_linux() {
+    PeOptions windows;
+    windows.version = {}, windows.library = true;
+    const ZipItem tool{"usr/bin/tool", elf("GLIBC_2.17")}, driver{"usr/lib/driver.dll", make_pe(windows)}, helper{"usr/bin/helper", elf("GLIBC_2.17")};
+    CHECK(lost(images({tool, driver}, {tool})) == 0);
+    CHECK(lost(images({tool, helper}, {tool})) == 1);
+    CHECK(lost(images({tool, driver}, {tool}, "Tool-1.5")) == 1);
+}
+
+static void weak_libraries() {
+    // The program loads the library, but would start without it.
+    const auto mac = [](std::vector<std::string> weak) {
+        MachOptions o;
+        o.signature = 0, o.libraries = {}, o.weak = std::move(weak);
+        return make_macho(o);
+    };
+    MachOptions l;
+    l.signature = 0, l.libraries = {}, l.type = 6;
+    const Data library = make_macho(l);
+    const std::vector<ZipItem> before{{"T", mac({"@rpath/libcodec.8.dylib"})}, {"libcodec.8.dylib", library}};
+    auto r = run(before, {{"T", mac({"@rpath/libcodec.9.dylib"})}, {"libcodec.9.dylib", library}});
+    CHECK(lost(r) == 0 && find(r, Level::note, "unused"));
+    r = run(before, {{"T", mac({"@rpath/libcodec.8.dylib"})}});
+    CHECK(lost(r) == 1 && find(r, Level::lost, "gone")->now.find("T refers to it") != std::string::npos);
+    CHECK(lost(run({{"T", mac({})}, {"libcodec.8.dylib", library}}, {{"T", mac({})}})) == 1);
+}
+
+static void companies() {
+    const auto setup = [](const std::string& organisation, const std::string& number, const std::string& country = "GB") {
+        SignerOptions s{organisation, organisation, ""};
+        s.number = number, s.country = country;
+        PeOptions o;
+        o.is_signed = true, o.version = {}, o.certificate = make_cms(s);
+        return std::vector<ZipItem>{{"setup.exe", make_pe(o)}};
+    };
+    const auto o = numbers("", "");
+    // The number in the register is the same, so it is the same company.
+    CHECK(lost(run(setup("DEMO LTD", "8319162"), setup("DEMO LIMITED", "8319162"), o)) == 0);
+    CHECK(find(run(setup("DEMO LTD", "8319162"), setup("OTHER LTD", "8319163"), o), Level::lost, "signer"));
+    CHECK(find(run(setup("DEMO LTD", "8319162"), setup("OTHER INC", "8319162", "US"), o), Level::lost, "signer"));
+    // A state has no number there, only words.
+    CHECK(find(run(setup("CITY OF A", "Government Entity"), setup("CITY OF B", "Government Entity"), o), Level::lost, "signer"));
+    // The old certificate had no such number.
+    CHECK(lost(run(setup("DEMO LTD", ""), setup("DEMO LTD", "8319162"), o)) == 0);
+    CHECK(find(run(setup("DEMO LTD", ""), setup("OTHER LTD", ""), o), Level::lost, "signer"));
+}
+
+static void versions() {
+    const auto setup = [](std::array<uint32_t, 4> v) {
+        PeOptions o;
+        o.version = {v.begin(), v.end()};
+        return std::vector<ZipItem>{{"setup.exe", make_pe(o)}};
+    };
+    const auto check = [&](std::array<uint32_t, 4> a, std::array<uint32_t, 4> b) { return run(setup(a), setup(b), numbers("1.3.33", "1.4.2", "setup.zip")); };
+    // The field belongs to the tool that made the setup program.
+    const auto r = check({18, 0, 11829, 241}, {18, 0, 11811, 120});
+    CHECK(lost(r) == 0 && find(r, Level::note, "version"));
+    CHECK(find(check({1, 3, 33, 0}, {1, 3, 30, 0}), Level::lost, "version"));
+    CHECK(find(check({1, 3, 33, 0}, {1, 3, 33, 0}), Level::lost, "version"));
+    // Without the numbers of the releases nobody can say that.
+    CHECK(find(run(setup({18, 0, 2, 0}), setup({18, 0, 1, 0}), numbers("", "", "setup.zip")), Level::lost, "version"));
+
+    // Dates with a time have twelve digits and more.
+    CHECK(parse_version("2.3.202505282324"));
+    CHECK(to_string(*parse_version("2.3.202505282324")) == "2.3.202505282324");
+    CHECK(parse_version("2.3.20250528232459")->back() > parse_version("2.3.20250528232458")->back());
+    CHECK(!parse_version("1.99999999999999999999999999"));
+}
+
+static void runtimes() {
+    const auto windows = [](std::vector<std::string> libraries) {
+        PeOptions o;
+        o.version = {};
+        for (const std::string& l : libraries) o.imports.push_back({l, {"f"}});
+        return make_pe(o);
+    };
+    const Data with = windows({"VCRUNTIME140.dll"}), without = windows({});
+    // Another program of the last release needed it already.
+    const auto r = run({{"a.exe", with}, {"b.exe", without}}, {{"a.exe", without}, {"b.exe", with}}, numbers("", ""));
+    CHECK(lost(r) == 0 && find(r, Level::note, "library") && find(r, Level::note, "library")->before.find("a.exe") != std::string::npos);
+    CHECK(find(run({{"a.exe", without}, {"b.exe", without}}, {{"a.exe", without}, {"b.exe", with}}, numbers("", "")), Level::lost, "library"));
+    // It came with that program then, and now it does not come with this one.
+    CHECK(find(run({{"a.exe", with}, {"vcruntime140.dll", without}, {"b.exe", without}}, {{"a.exe", without}, {"b.exe", with}}, numbers("", "")), Level::lost, "library"));
+}
+
+static void lists_of_net() {
+    // Two applications in one folder, each with its own list.
+    const auto code = [](bool library) {
+        PeOptions o;
+        o.net = 1, o.library = library, o.imports = {}, o.version = {}, o.references = {"System.Runtime"};
+        return make_pe(o);
+    };
+    const std::string entry = "\"lib/net5.0/Extra.dll\"";
+    const auto release = [&](const std::string& first, const std::string& second, bool there) {
+        std::vector<ZipItem> all{{"a.exe", code(false)}, {"a.deps.json", text("{" + first + "}")}, {"b.exe", code(false)}, {"b.deps.json", text("{" + second + "}")}};
+        if (there) all.push_back({"Extra.dll", code(true)});
+        return all;
+    };
+    CHECK(lost(run(release("", entry, true), release("", "", false), numbers("", ""))) == 0);
+    CHECK(lost(run(release(entry, "", true), release("", "", false), numbers("", ""))) == 0);
+    CHECK(lost(run(release("", entry, true), release("", entry, false), numbers("", ""))) == 1);
+    CHECK(lost(run(release("", "", true), release("", "", false), numbers("", ""))) == 1);
+}
+
+static void python() {
+    const ZipItem tool{"bin/tool", elf("GLIBC_2.17")};
+    const Data module = elf("GLIBC_2.17", false);
+    // PyPy writes its own version into the names.
+    for (const auto& [a, b] : {std::pair<std::string, std::string>{"lib/_util.pypy-80.so", "lib/_util.pypy-81.so"},
+                               {"lib/_util.pypy310-pp73-x86_64-linux-gnu.so", "lib/_util.pypy311-pp73-x86_64-linux-gnu.so"}}) {
+        CHECK(lost(run({tool, {a, module}}, {tool, {b, module}})) == 0);
+        CHECK(lost(run({tool, {a, module}}, {tool, {"lib/_other.pypy-81.so", module}})) == 1);
+    }
+    // These files mark a folder as a package and are often empty.
+    for (const std::string name : {"p/__init__.py", "p/__init__.pyi"}) {
+        const auto r = run({tool, {name, text("# Stubs\n")}}, {tool, {name, {}}});
+        CHECK(lost(r) == 0 && find(r, Level::note, "empty"));
+    }
+    CHECK(find(run({tool, {"p/main.py", text("main()\n")}}, {tool, {"p/main.py", {}}}), Level::lost, "empty"));
+}
+
+int main() {
+    for (const auto block : {unreachable, image_is_for_linux, weak_libraries, companies, versions, runtimes, lists_of_net, python})
+        try {
+            block();
+        } catch (const std::exception& e) {
+            std::cerr << "refused: " << e.what() << '\n';
+            ++failures;
+        }
+    return result();
+}

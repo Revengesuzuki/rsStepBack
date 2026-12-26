@@ -5,7 +5,7 @@ namespace rsb {
 
 std::string to_string(const Version& v) {
     std::string out;
-    for (const uint32_t part : v) out += (out.empty() ? "" : ".") + std::to_string(part);
+    for (const uint64_t part : v) out += (out.empty() ? "" : ".") + std::to_string(part);
     return out;
 }
 
@@ -15,11 +15,12 @@ std::optional<Version> parse_version(const std::string& text) {
     bool digit = false;
     for (const char c : text) {
         if (c >= '0' && c <= '9') {
+            // Some versions hold a date and a time, as in 2.3.202505282324.
+            if (part > UINT64_MAX / 10 - 1) return std::nullopt;
             part = part * 10 + static_cast<unsigned>(c - '0');
-            if (part > 0xffffffff) return std::nullopt;
             digit = true;
         } else if (c == '.' && digit) {
-            v.push_back(static_cast<uint32_t>(part));
+            v.push_back(part);
             part = 0;
             digit = false;
         } else {
@@ -27,7 +28,7 @@ std::optional<Version> parse_version(const std::string& text) {
         }
     }
     if (!digit) return std::nullopt;
-    v.push_back(static_cast<uint32_t>(part));
+    v.push_back(part);
     return v;
 }
 

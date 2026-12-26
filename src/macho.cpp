@@ -68,6 +68,7 @@ bool read_slice(Bytes f, Binary& out, Signature& signature) {
         }
         if (command == 0x0c || command == 0x8000001f || command == 0x80000023)
             out.libraries.insert(c.text(c.u32(8, big)));
+        if (command == 0x80000018) out.references.insert(plain_library(c.text(c.u32(8, big))));
         if (command == 0x1d) blob = f.part(c.u32(8, big), c.u32(12, big));
         at += size;
     }

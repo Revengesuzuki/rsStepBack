@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(rsStepBack VERSION 0.3.6 LANGUAGES CXX)
+project(rsStepBack VERSION 0.3.7 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -27,6 +27,10 @@ endif()
 if(RSB_SANITIZE)
   target_compile_options(rsb PUBLIC -fsanitize=address,undefined -fno-sanitize-recover=all)
   target_link_options(rsb PUBLIC -fsanitize=address,undefined)
+  # The compiler may drop a read nobody uses before the sanitizer sees it. The
+  # assertions check every index of a span or vector anyway.
+  target_compile_definitions(rsb PUBLIC _GLIBCXX_ASSERTIONS)
+  target_compile_options(rsb PRIVATE -O1)
 endif()
 
 add_executable(rsstepback src/main.cpp)

@@ -84,7 +84,7 @@ std::string text(const Node& n) {
 }
 
 struct Name {
-    std::string common, organisation, unit;
+    std::string common, organisation, unit, number, country;
 };
 
 Name read_name(Bytes data) {
@@ -94,7 +94,8 @@ Name read_name(Bytes data) {
             Nodes pair(values.next_of(sequence).body);
             const Bytes kind = pair.next_of(object).body;
             const Node value = pair.next();
-            for (const auto& [last, field] : {std::pair{uint8_t{3}, &out.common}, {uint8_t{10}, &out.organisation}, {uint8_t{11}, &out.unit}})
+            for (const auto& [last, field] : {std::pair{uint8_t{3}, &out.common}, {uint8_t{10}, &out.organisation}, {uint8_t{11}, &out.unit},
+                                             {uint8_t{5}, &out.number}, {uint8_t{6}, &out.country}})
                 if (is(kind, {0x55, 4, last}) && field->empty()) *field = text(value);
         }
     return out;
@@ -161,6 +162,17 @@ std::pair<std::string, std::string> read_signer(Bytes cms, bool apple) {
         std::string shown = n.common.empty() ? n.organisation : n.common;
         if (!apple && !n.organisation.empty() && plain(n.organisation) != plain(shown)) shown += " (" + n.organisation + ")";
         return {plain(id), shown};
+    } catch (const Damaged&) {
+        return {};
+    }
+}
+
+std::string read_register(Bytes cms) {
+    try {
+        const Name n = signing_name(cms);
+        // Without a digit it is no number, as in "Government Entity".
+        if (n.country.empty() || n.number.find_first_of("0123456789") == std::string::npos) return {};
+        return plain(n.country) + ' ' + plain(n.number);
     } catch (const Damaged&) {
         return {};
     }

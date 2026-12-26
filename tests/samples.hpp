@@ -61,13 +61,15 @@ struct SignerOptions {
     uint8_t text = 0x0c;    // UTF-8
     bool open_end = false;  // lengths left out, as Apple writes them
     uint8_t wanted = 7;     // serial number the signature names, the certificate has 7
+    std::string number = {}, country = {};  // of the company in the public register
 };
 
 // The parts of a signature that name its certificate, without real keys.
 inline Data make_cms(const SignerOptions& o) {
-    const auto name = [&](const std::string& common, const std::string& organisation, const std::string& unit) {
+    const auto name = [&](const std::string& common, const std::string& organisation, const std::string& unit,
+                          const std::string& number = {}, const std::string& country = {}) {
         std::vector<Data> parts;
-        for (const auto& [kind, value] : {std::pair{uint8_t{11}, unit}, {uint8_t{10}, organisation}, {uint8_t{3}, common}})
+        for (const auto& [kind, value] : {std::pair{uint8_t{6}, country}, {uint8_t{11}, unit}, {uint8_t{10}, organisation}, {uint8_t{5}, number}, {uint8_t{3}, common}})
             if (!value.empty())
                 parts.push_back(tagged(0x31, {tagged(0x30, {{6, 3, 0x55, 4, kind}, tagged(o.text, {{value.begin(), value.end()}})})}));
         return tagged(0x30, parts);
@@ -77,7 +79,7 @@ inline Data make_cms(const SignerOptions& o) {
         return tagged(0x30, {tagged(0x30, {{0xa0, 3, 2, 1, 2}, {2, 1, serial}, empty, issuer, empty, subject, empty}), empty});
     };
     const Data signed_data = tagged(0x30, {{2, 1, 1}, {0x31, 0}, empty,
-        tagged(0xa0, {certificate(1, issuer), certificate(7, name(o.common, o.organisation, o.unit))}, o.open_end),
+        tagged(0xa0, {certificate(1, issuer), certificate(7, name(o.common, o.organisation, o.unit, o.number, o.country))}, o.open_end),
         tagged(0x31, {tagged(0x30, {{2, 1, 1}, tagged(0x30, {issuer, {2, 1, o.wanted}}), empty})})}, o.open_end);
     return tagged(0x30, {{6, 9, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 1, 7, 2}, tagged(0xa0, {signed_data}, o.open_end)}, o.open_end);
 }
@@ -313,6 +315,7 @@ struct MachOptions {
     int signature = 2;  // 0 none, 1 ad hoc, 2 certificate
     Data certificate;   // CMS message
     std::vector<std::string> libraries{"@rpath/libdemo.dylib"};
+    std::vector<std::string> weak = {};  // the program starts without these
     size_t content = 0;  // size of a segment at the end, for a file without signature
 };
 
@@ -323,10 +326,12 @@ inline Data make_macho(const MachOptions& o = {}) {
     uint32_t commands = 1;
     m.put(at, 0x32, 4), m.put(at + 4, 24, 4), m.put(at + 8, 1, 4), m.put(at + 12, o.minimum, 4), m.put(at + 20, 0, 4);
     at += 24;
-    for (const auto& l : o.libraries) {
+    for (size_t i = 0; i < o.libraries.size() + o.weak.size(); ++i) {
+        const bool weak = i >= o.libraries.size();
+        const std::string& l = weak ? o.weak[i - o.libraries.size()] : o.libraries[i];
         const size_t size = (24 + l.size() + 8) / 8 * 8;
         m.put(at + size - 1, 0, 1);
-        m.put(at, 0x0c, 4), m.put(at + 4, size, 4), m.put(at + 8, 24, 4), m.text(at + 24, l);
+        m.put(at, weak ? 0x80000018 : 0x0c, 4), m.put(at + 4, size, 4), m.put(at + 8, 24, 4), m.text(at + 24, l);
         at += size, ++commands;
     }
     if (o.signature) {
