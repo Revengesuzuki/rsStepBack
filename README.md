@@ -49,8 +49,8 @@ The step fails when something was lost and writes the result to the run
 summary, with up to five files per finding. The inputs `main`, `old-version`,
 `new-version`, `accept`, `changes` and `windows-table` are the options described below.
 The output `json` holds the path of the [result as JSON](#json). The action
-builds rsStepBack from source, which takes a few seconds. A job can use it
-several times, once for each package.
+builds rsStepBack from source, which takes about half a minute on a runner with two
+processors. A job can use it several times, once for each package, and builds it only once.
 
 If the last release is on GitHub, the action can fetch it. Give the name of one
 file in it, with `*` for the parts that change:

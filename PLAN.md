@@ -655,9 +655,57 @@ only the number of a library had given away.
 
 Not measured: what 0.3.5 and the repaired version both miss. The second program of the first test is not at hand.
 
+## Shorter tests on GitHub, 26 December 2026
+
+The tests with the sanitizers took 4 minutes 39 seconds on the runner, close to the limit of 5. Now:
+
+- `ctest` runs two tests at a time, and `damage` is two tests of the same length.
+- The library is built with `-O1` there. The compiler may then drop a read nobody uses, so
+  the assertions of the C++ library are on too, and they check every index of a span or vector.
+- The action builds with four compilers at a time.
+
+Here that is 103 seconds instead of 189. No round of `damage` was left out. To see that nothing gets past the
+faster build, we switched off 14 checks of the readers, one at a time, and ran `damage` in both builds. Both
+noticed the same 5, and the other 9 got past both.
+
+## A third set of unused releases, 26 December 2026
+
+This part was written before the first comparison. It asks how often 0.3.6 is wrong. The rules of 0.3.6 came from the second set,
+which had no macOS application and hardly an AppImage.
+
+The set: 621 steps between releases of 216 projects, from three public catalogues.
+
+| List | Taken from | Projects | Steps |
+| --- | --- | ---: | ---: |
+| macOS applications | Homebrew casks with a Sparkle feed | 70 | 212 |
+| AppImages | Arch User Repository | 26 | 84 |
+| Linux archives | Arch User Repository, packages ending in `-bin` | 60 | 164 |
+| Windows zip files and single programs | winget | 60 | 161 |
+
+A script shuffles each catalogue with a fixed seed and takes the first projects that have at least two of their newest five plain
+version numbers for download, as a zip, tar.gz or tar.xz file, an AppImage or a single program of up to 120 MB. It takes at
+most three projects per list from one address. Older versions come from the feed, the history
+of the package, or the older entries of the catalogue. The AppImages are all there were among 308 packages that name one, and three more that
+the search for Linux archives met.
+
+Files on GitHub are not in it, because GitHub does not answer from where this runs. So the set leans towards
+vendors with a server of their own. The names of the projects in the first two sets are not at hand, so a few may be in it again.
+The SHA-256 of the list of versions and addresses is
+`c281b9829c66bcf4f92dbf4b074a0cbc330403e6b89442642569271d0ec341f7`.
+
+How it is measured: as before, with the Linux program of 0.3.6, the two files and the two version
+numbers. Every result that fails a step is checked with other tools. A result is wrong when they
+read something else. A failing step is a false alarm when the files are as we say, but
+everyone who could use the old release can use the new one in the same way. A newer system, a missing
+processor or a missing signature is never a false alarm, even if it was meant. New this time: a small second program looks for
+losses that rsStepBack did not report.
+
+Limits, as before: at most 1 in 20 results wrong and at most 1 in 10 failing steps a false alarm. The numbers of the
+first run go into README.md, and repairs do not change them.
+
 ## Next
 
-1. A third set for the repaired rules, if there is time before 20 January, with macOS applications and AppImages in it.
+1. The comparisons of the third set, and tests and repairs for what they show.
 2. Until 20 January otherwise only bugs, unless one of the open questions is answered: the
    licence of the Windows function table, and a trial of the closest other tool.
 3. From 21 January audit and bug fixes only. Last release on 23 January, and only
