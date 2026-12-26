@@ -252,7 +252,7 @@ static void json() {
   "result": "lost",
   "old": "old\\\u0001\"",
   "new": "b\ufffdç\ufffd\ufffd\ufffd",
-  "count": {"lost": 1, "accepted": 0, "note": 0, "not checked": 0},
+  "count": {"lost": 1, "warning": 0, "accepted": 0, "note": 0, "not checked": 0},
   "findings": [
     {"level": "lost", "check": "gone", "files": ["a", "b", "c"], "old": "x", "new": "y"}
   ]
