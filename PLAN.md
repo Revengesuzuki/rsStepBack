@@ -1068,10 +1068,34 @@ Limits, on the steps of this set:
 
 A comes in when it keeps both. If it does not, B comes in when it keeps both. Otherwise everything stays as it is. A form that changes no step does not come in either.
 
+### Result of the seventh set
+
+| | Without the rule | A | B | Limit |
+| --- | ---: | ---: | ---: | ---: |
+| Steps that fail | 11 of 26 | 11 | 11 | |
+| False alarms among them | 1 (9%) | 1 | 1 | 10% |
+| Steps with a real loss that fail | 10 of 10 | 10 | 10 | 95% |
+
+Both forms change one line in one step, which fails anyway: a game without its `libX11-xcb.so.1`, a library that every desktop has. So neither
+form comes in, as written before. 0.4.1 says the same as this branch in all 26 steps.
+
+6 steps only warn, and none of them has a real loss. Their files were replaced, belong to a package that is gone as a whole, or are a
+module that nothing there imports. One looked like a loss at first: a program for JavaScript was gone. The new code uses the one inside Electron.
+
+The false alarm is a rise of CXXABI from 1.3.11 to 1.3.13. The last release already needed GLIBCXX 3.4.29, and both came with GCC 11.
+One of the 10 real losses is close: a module of Python still loads `libtbb.so.12`, but its package can do without that module. By the
+words of the sixth set it counts, because the library is not on the list. Without it there would be 2 false alarms in 11, above the limit.
+
+There were 79 results. `unsquashfs` and `readelf` agreed with 74, and we looked at the other 5 by hand. One was wrong: a program that says 1.9.7 was called old, because
+the release is 1.9.7.0. In 4 steps Python modules or examples had lost their mark as executable, which is true and does not matter.
+
+0.4.2 has repairs for these three things. On the same steps 10 fail then, all with a real loss.
+
+The set is small, and it says nothing about AppImages in general, because only steps with a missing library are in it.
+
 ## Next
 
-1. Before 20 January, only if there is time: numbered libraries that something still names, on AppImages with no part in this.
-2. Until 20 January otherwise bugs, unless one of the open questions is answered: the
+1. Until 20 January bugs, unless one of the open questions is answered: the
    licence of the Windows function table, and a trial of the closest other tool.
-3. From 21 January audit and bug fixes only. Last release on 23 January, and only
+2. From 21 January audit and bug fixes only. Last release on 23 January, and only
    if something changed since the last one. Deadline 25 January.

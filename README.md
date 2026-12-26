@@ -40,7 +40,7 @@ To build it, you need a C++20 compiler and CMake 3.20 or newer:
 
 Run it after your build and before you publish:
 
-    - uses: Revengesuzuki/rsStepBack@v0.4.1
+    - uses: Revengesuzuki/rsStepBack@v0.4.2
       with:
         old: downloads/tool-1.4.zip
         new: dist/tool-1.5.zip
@@ -55,7 +55,7 @@ processors. A job can use it several times, once for each package, and builds it
 If the last release is on GitHub, the action can fetch it. Give the name of one
 file in it, with `*` for the parts that change:
 
-    - uses: Revengesuzuki/rsStepBack@v0.4.1
+    - uses: Revengesuzuki/rsStepBack@v0.4.2
       with:
         old-asset: tool-*-linux.zip
         new: dist/tool-1.5-linux.zip
@@ -106,6 +106,12 @@ fails the run, and so does everything else in the table. [How often it is wrong]
 
 An AppImage starts one program, and that one starts the others. When another one needs a newer
 glibc or libstdc++ now, but no newer one than the first program did in the last release, it is a note.
+A module of Python or an example under `share/doc` that is no longer marked as executable is a note there too.
+
+When a release has several AppImages, a library that only another one of them brings counts as missing.
+
+`GLIBCXX` and `CXXABI` are both versions of libstdc++. When one of them rises, but the last release already needed a
+libstdc++ that has it, that is a note.
 
 An Electron application lists its packages in an `.asar` archive. A missing `.node` file is a note when the
 new list does not have its package any more and no code in the archive asks for it.
@@ -174,7 +180,7 @@ and never matched the one of the release is ignored, and one that never matched 
 because some setup programs have the number of the tool that made them. Other programs are
 searched for the number as text. The numbers to look for come from the names, such as
 `tool-1.4.0.zip` or a single folder `tool-1.4.0` inside, or from `--old-version` and `--new-version`. If the old
-number is still in its old place and the new one is nowhere, that is a loss.
+number is still in its old place and the new one is nowhere, that is a loss. For 1.9.7.0 it also looks for 1.9.7.
 An Electron application for Linux is listed as `NOT CHECKED`, because its number
 is in another file. A number in the path of a library such as `some-lib-1.4.0/src`,
 in the module list of a Go program, behind `.so.` or behind the name of a licence does not count.
@@ -281,7 +287,7 @@ result, but not a file that is no JSON, such as a release:
 
     {
       "format": 1,
-      "rsstepback": "0.4.1",
+      "rsstepback": "0.4.2",
       "result": "lost",
       "old": "tool-1.4.zip",
       "new": "tool-1.5.zip",
@@ -356,6 +362,13 @@ as the first one always had, in 2 a library was gone that every desktop has, and
 
 Version 0.4.1 has rules for all 7. On the same steps 19 fail then, all of them with a real loss. The rules were made on these
 steps, so expect less elsewhere.
+
+A seventh test asked whether a missing library with a number, such as `libssl.so.3`, should fail the run when something in the new
+AppImage still has its name. That would have caught the 20th loss of the sixth set. We looked for steps in which such a library is gone and found
+26, between AppImages of 120 to 250 MB. With the rule the same 11 steps fail as without it, so it is not in. 10 of the 11 have a
+real loss. One of these depends on a library that its program may be able to do without. The false alarm was a rise of `CXXABI` that
+the last release needed already under another name. None of the 6 steps that only warn has a real loss. 1 of the 79 results was wrong: the release
+was called 1.9.7.0 and its program 1.9.7. Version 0.4.2 has repairs for both.
 
 After the first test 0.3.1 and 0.3.2 got rules for its false alarms in the same way.
 
