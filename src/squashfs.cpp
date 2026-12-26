@@ -219,17 +219,29 @@ private:
 
 }  // namespace
 
+// Where the ELF file ends, and that is the section table.
+static uint64_t program_end(Bytes program) {
+    const bool wide = program.u8(4) == 2;
+    return (wide ? program.u64(40) : program.u32(32)) + uint64_t{program.u16(wide ? 58 : 46)} * program.u16(wide ? 60 : 48);
+}
+
 std::optional<uint64_t> find_image(Bytes program) {
     try {
         if (program.u32(0) != 0x464c457f) return std::nullopt;
-        const bool wide = program.u8(4) == 2;
-        // The image starts where the ELF file ends, and that is the section table.
-        const uint64_t at = (wide ? program.u64(40) : program.u32(32)) +
-                            uint64_t{program.u16(wide ? 58 : 46)} * program.u16(wide ? 60 : 48);
+        const uint64_t at = program_end(program);
         if (program.u32(at) == 0x73717368) return at;
     } catch (const Damaged&) {
     }
     return std::nullopt;
+}
+
+bool is_appimage(Bytes program) {
+    if (program.size() < 64 || program.u32(0) != 0x464c457f) return false;
+    const uint64_t at = program_end(program);
+    if (at == program.size()) return false;  // only the part in front
+    // Some makers clear the bytes "AI" that mark an AppImage.
+    if (program.u8(8) == 'A' && program.u8(9) == 'I') return true;
+    return program.has(at, 6) && program.u32(at) == 0x52415744 && program.u16(at + 4) == 0x5346;  // "DWARFS"
 }
 
 std::unique_ptr<Release> open_squashfs(std::vector<uint8_t> data, uint64_t offset) {

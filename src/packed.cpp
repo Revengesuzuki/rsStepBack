@@ -5,6 +5,7 @@
 
 #include "binary.hpp"
 #include "inflate.hpp"
+#include "release.hpp"
 
 namespace rsb {
 namespace {
@@ -99,7 +100,7 @@ void mark_start(std::vector<Inner>& inner, const std::string& python) {
 
 void read_packed(Bytes file, Binary& out) {
     if (!out.program) return;
-    if (out.format == Format::elf && file.u8(8) == 'A' && file.u8(9) == 'I') {
+    if (out.format == Format::elf && is_appimage(file)) {
         out.packed = "AppImage";
         return;
     }
