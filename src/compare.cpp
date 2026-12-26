@@ -22,6 +22,9 @@ std::string lower(std::string s) {
 std::string folder(const std::string& path) { return path.substr(0, path.rfind('/') + 1); }
 std::string base_name(const std::string& path) { return path.substr(path.rfind('/') + 1); }
 
+// How open_release() calls the program in front of an AppImage.
+constexpr const char* image_front = "AppImage runtime";
+
 struct File {
     const Entry* entry;
     std::string path;
@@ -149,7 +152,7 @@ struct Side {
     // What is known after align().
     void find_places() {
         for (size_t i = 0; i < files.size(); ++i) {
-            if (files[i].entry->opened) images.push_back(files[i].path == "AppImage runtime" ? "" : files[i].path + '/');
+            if (files[i].entry->opened) images.push_back(files[i].path == image_front ? "" : files[i].path + '/');
             by_path[files[i].path] = i;
             if (files[i].binary.program) program_folders.insert(folder(files[i].path));
             if (files[i].path.ends_with(".deps.json")) packages.emplace_back(folder(files[i].path), lower(text(i)));
@@ -356,6 +359,19 @@ bool compiler_runtime(const std::string& library) {
         if (library.starts_with(name)) return true;
     return visual_studio(library);
 }
+
+// The libraries an AppImage should not bring, because every desktop has them. This is the list
+// "excludelist" of the AppImage project, as of December 2026.
+constexpr std::array<const char*, 52> of_every_desktop{
+    "ld-linux.so.2", "ld-linux-x86-64.so.2", "libanl.so.1", "libBrokenLocale.so.1", "libcidn.so.1", "libc.so.6",
+    "libdl.so.2", "libm.so.6", "libmvec.so.1", "libnss_compat.so.2", "libnss_dns.so.2", "libnss_files.so.2",
+    "libnss_hesiod.so.2", "libnss_nisplus.so.2", "libnss_nis.so.2", "libpthread.so.0", "libresolv.so.2", "librt.so.1",
+    "libthread_db.so.1", "libutil.so.1", "libstdc++.so.6", "libGL.so.1", "libEGL.so.1", "libGLdispatch.so.0",
+    "libGLX.so.0", "libOpenGL.so.0", "libdrm.so.2", "libglapi.so.0", "libgbm.so.1", "libxcb.so.1", "libX11.so.6",
+    "libX11-xcb.so.1", "libwayland-client.so.0", "libasound.so.2", "libfontconfig.so.1", "libfreetype.so.6",
+    "libharfbuzz.so.0", "libcom_err.so.2", "libexpat.so.1", "libgcc_s.so.1", "libgpg-error.so.0", "libICE.so.6",
+    "libSM.so.6", "libusb-1.0.so.0", "libuuid.so.1", "libz.so.1", "libjack.so.0", "libpipewire-0.3.so.0",
+    "libxcb-dri3.so.0", "libxcb-dri2.so.0", "libfribidi.so.0", "libgmp.so.10"};
 
 // macOS has the Swift libraries since 10.14.4. The ones for compatibility are not among them.
 const Version first_swift{10, 14, 4};
@@ -861,6 +877,7 @@ private:
     void compare_needs(const File& file, const std::map<std::string, Need>& a,
                        const std::map<std::string, Need>& b, bool at_start) {
         const std::string& path = file.path;
+        const std::map<std::string, Need>& first = first_program(file);
         for (const auto& [group, now] : b) {
             const auto it = a.find(group);
             if (it != a.end() && now.version <= it->second.version) continue;
@@ -876,11 +893,41 @@ private:
                 add(Level::note, "macos", path, before, after);
             } else if (!at_start) {
                 add(Level::note, "plugin", path, group + " " + before, group + " " + after);
+            } else if (const auto known = first.find(group); known != first.end() && now.version <= known->second.version) {
+                add(Level::note, check, path, before, after + ", but the program that the AppImage starts needed as much before");
             } else {
                 add(options_.accepted.version(check, now.version) ? Level::accepted : Level::lost, check, path, before,
                     after, same);
             }
         }
+    }
+
+    // What the program that the last AppImage starts needed from the system. Where that one does not start,
+    // nobody could use the other programs in there. Of several it is the one that needs the least.
+    const std::map<std::string, Need>& first_program(const File& file) {
+        static const std::map<std::string, Need> none;
+        if (file.entry->opened ? old_.images.empty() : !new_.image_of(file.path)) return none;
+        const std::string place = !file.entry->opened ? *new_.image_of(file.path) : file.path == image_front ? "" : file.path + '/';
+        const auto same = std::find_if(old_.images.begin(), old_.images.end(), [&](const std::string& i) { return without_versions(i) == without_versions(place); });
+        if (same == old_.images.end()) return none;
+        const auto [known, added] = first_.emplace(*same, none);
+        if (!added) return known->second;
+        std::optional<std::map<std::string, Need>> least;
+        for (size_t i = 0; i < old_.files.size(); ++i) {
+            const File& f = old_.files[i];
+            // One called AppRun only starts another.
+            if (!f.binary.program || f.entry->opened || old_.image_of(f.path) != &*same || base_name(f.path) == "AppRun" || !started(f)) continue;
+            auto all = needs(old_, old_.loaded_with(i));
+            if (!least) {
+                least = std::move(all);
+                continue;
+            }
+            std::erase_if(*least, [&](const auto& item) { return !all.contains(item.first); });
+            for (auto& [group, need] : *least)
+                if (all[group].version < need.version) need = all[group];
+        }
+        if (least) known->second = std::move(*least);
+        return known->second;
     }
 
     void requirements() {
@@ -1191,6 +1238,15 @@ private:
             lost("gone", f.path, f.path, f.binary.program ? "program" : "library", "not in the new release");
     }
 
+    void still_needed(const File& f, const std::string& user) {
+        const std::string now = "not in the new release, but " + user + " loads it at start";
+        const bool everywhere = old_.image_of(f.path) && std::find(of_every_desktop.begin(), of_every_desktop.end(), base_name(f.path)) != of_every_desktop.end();
+        if (everywhere && !options_.accepted.name("gone", f.path))
+            add(Level::warning, "gone", f.path, "library", now + ". Every desktop should have it");
+        else
+            lost("gone", f.path, f.path, "library", now);
+    }
+
     // Whether the menu entry or the first script of its AppImage names the program, or is a link to it.
     bool started(const File& program) const {
         const std::string top = *old_.image_of(program.path), name = base_name(program.path);
@@ -1417,7 +1473,7 @@ private:
             else if (part_of_windows_10(lower(base_name(path))))
                 runtime.push_back(path), runtime_loaded |= still_loaded.contains(i);
             else if (user_at_start != still_loaded.end())
-                lost("gone", path, path, "library", "not in the new release, but " + user_at_start->second + " loads it at start");
+                still_needed(f, user_at_start->second);
             else if (inside.contains(i) || elsewhere.contains(i))
                 linked.push_back(path);
             else if (unpacked.contains(i))
@@ -1574,6 +1630,7 @@ private:
     std::unordered_map<std::string, size_t> places_;  // of the findings in out_ that others can join
     std::map<std::string, std::vector<size_t>> namesakes_;  // plain_library -> files of the new release
     std::map<size_t, bool> whole_;
+    std::map<std::string, std::map<std::string, Need>> first_;  // see first_program()
 };
 
 }  // namespace
@@ -1640,6 +1697,11 @@ static bool of_another(const std::string& text, size_t at, size_t end, const std
     if (before.ends_with("\tv") && end < text.size() && text[end] == '\t') {
         const size_t line = text.rfind('\n', at);
         return line == std::string::npos || text.compare(line + 1, 4, "mod\t") != 0;
+    }
+    // "libpart.so.1.4.0"
+    if (before.ends_with(".so.")) {
+        const std::string word = word_before(at - 4);
+        return !mine(word.starts_with("lib") ? word.substr(3) : word);
     }
     // Rust and others: ".../some-lib-1.4.0/src/lib.rs".
     if (before.ends_with('-') && end < text.size() && (text[end] == '/' || text[end] == '\\')) return !mine(word_before(at - 1));
@@ -1810,11 +1872,11 @@ public:
         std::string hidden;  // no path starts with this one
         for (size_t i = 0; i < all.entries().size(); ++i) {
             Entry e = all.entries()[i];
-            const bool image = images.contains(i), front = image && e.path == runtime;
+            const bool image = images.contains(i), front = image && e.path == image_front;
             if (!hidden.empty() && !image && (hidden == "/" || e.path.starts_with(hidden))) continue;
             hidden = front ? "/" : image ? e.path + '/' : "";
             if (image) e.opened = false, e.closed = true;
-            if (e.path == runtime) e.size = 0;  // says nothing about the release
+            if (e.path == image_front) e.size = 0;  // says nothing about the release
             const auto first = here.find(e.same);
             e.same = image || first == here.end() ? no_entry : first->second;
             if (!image) here[i] = entries_.size();  // a copy of it can be open
@@ -1824,8 +1886,6 @@ public:
     std::vector<uint8_t> read(size_t index, uint64_t limit) const override { return all_.read(places_.at(index), limit); }
     void check(size_t index) const override { all_.check(places_.at(index)); }
     bool knows_executable() const override { return all_.knows_executable(); }
-
-    static constexpr const char* runtime = "AppImage runtime";
 
 private:
     const Release& all_;
