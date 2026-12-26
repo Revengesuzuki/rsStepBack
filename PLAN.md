@@ -540,7 +540,7 @@ Small files that cost too much, on a machine with two cores and 7 GB of memory. 
 | AppImage of 164 KB, 163 names for one program, just below 16 GB | not done after 100 s | 1.2 s |
 | AppImage of 19 MB with 300,000 pieces in its table | 4.4 GB of memory | 0.3 GB |
 
-Memory has no check in the tests, only by hand. The checks for control characters that 0.3.4 lacked are there now, and
+In 0.3.5 memory had no check in the tests, only by hand. The checks for control characters that 0.3.4 lacked are there now, and
 they fail without its repair.
 
 The comparison got faster because files with the same content in an archive are known as such and read once. That
@@ -555,10 +555,60 @@ blocks. A small archive with 16 GB of files that all differ was not measured.
 - Not done: the packages of 0.3.4 were not unpacked by hand, and there was no test on a second set of unused releases.
   The files for both were not at hand. The packages workflow unpacks each package before a release.
 
+## Tests for memory and time, 26 December 2026
+
+`tests/test_memory.cpp` reads six small archives with little memory to spare. The test program counts what it
+holds, and `new` fails above the limit. All six fail with 0.3.4:
+
+| Archive | Size | Memory in 0.3.5 | Limit |
+| --- | ---: | ---: | ---: |
+| list of 100,000 holes, 1000 hard links | 259 KB | 4 MB | 64 MB |
+| one such list for 300 files | 81 KB | 1 MB | 64 MB |
+| header of 17 MB | 161 KB | 30 MB | 64 MB |
+| 200 names for an AppImage of 1 MB | 62 KB | 4 MB | 64 MB |
+| AppImage with 16,000 pieces in its table | 808 KB | 94 MB | 128 MB |
+| 1000 names for a program with 5000 functions | 435 KB | 4 MB | 64 MB |
+
+`tests/test_limits.cpp` also counts how often the program inside an image with 163 names is read, and measures
+100,000 links that lead nowhere. 0.3.4 fails both. It found one more: 10,000 names for a program with 5000
+functions took 17 seconds in 0.3.5, because every name was judged anew. Now it is one.
+
+## A second set of unused releases, 26 December 2026
+
+This part was written before the first comparison. It asks how often 0.3.5 is wrong, on kinds of releases that
+no earlier test had: packages of registries, which are zip or tar.gz files with programs or libraries in them.
+
+The set: 780 steps between releases of 225 projects, from six public places.
+
+| Place | Projects | Steps |
+| --- | ---: | ---: |
+| npm, packages for one system and processor | 60 | 209 |
+| NuGet, tools for .NET | 40 | 155 |
+| Open VSX, extensions for one system | 40 | 153 |
+| PyPI, wheels for one system | 40 | 116 |
+| GitLab, files at the releases of a project | 30 | 89 |
+| one vendor with many products | 15 | 58 |
+
+A script lists the candidates, shuffles them with a fixed seed and takes the first ones with at least two plain version
+numbers. Where a project has files for several systems, the lot decides on one. It takes the newest five versions, with files
+up to 120 MB. The SHA-256 of the list of versions and addresses is
+`b222a98d5915e69d324102ec1f18bc96842c970d8a6f058e9de44c153c1a22fa`.
+
+Two things are weaker than in the first test. The names of earlier projects are no longer at hand, so a project may
+have been used before in another form. And there is no macOS application and hardly an AppImage in it, because
+no list of these with older versions was in reach.
+
+How it is measured: as in the first test, with the Linux program of 0.3.5, the two files and the two version
+numbers. Every result that fails a step is checked with other tools. A result is wrong when they
+read something else. A failing step is a false alarm when the files are as we say, but
+everyone who could use the old release can use the new one in the same way.
+
+Limits, as before: at most 1 in 20 results wrong and at most 1 in 10 failing steps a false alarm. The numbers of the
+first run go into README.md, and repairs do not change them.
+
 ## Next
 
-1. A second set of unused releases for the repaired rules, if there is time before 20 January. The two
-   lists of names used so far are not in this repository.
+1. The second set of unused releases above, and repairs for what it shows.
 2. Until 20 January otherwise only bugs, unless one of the open questions is answered: the
    licence of the Windows function table, and a trial of the closest other tool.
 3. From 21 January audit and bug fixes only. Last release on 23 January, and only

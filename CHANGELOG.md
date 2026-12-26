@@ -2,6 +2,11 @@
 
 All versions so far are private releases. Dates are in UTC.
 
+## Not released yet
+
+- Many hard links to one program with many functions no longer take long.
+- Tests for the memory that small archives may cost.
+
 ## 0.3.5, 26 December 2026
 
 `--json` could overwrite a release. In `rsstepback old.zip --json new.zip` the
