@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <optional>
 
 namespace rsb {
 namespace {
@@ -55,7 +56,8 @@ public:
             if (room < 0) throw Damaged("impossible deflate code");
             next[l] = static_cast<uint16_t>((next[l - 1] + count[l - 1]) << 1);
         }
-        table_.assign(1u << 15, 0);
+        while (longest_ && !count[longest_]) --longest_;
+        table_.assign(size_t{1} << longest_, 0);
         for (size_t s = 0; s < lengths.size(); ++s) {
             const unsigned l = lengths[s];
             if (!l) continue;
@@ -66,13 +68,14 @@ public:
         }
     }
     unsigned read(Bits& in) const {
-        const uint16_t e = table_[in.peek(15)];
+        const uint16_t e = table_[in.peek(longest_)];
         if (!(e & 15)) throw Damaged("unused deflate code");
         in.drop(e & 15);
         return e >> 4;
     }
 
 private:
+    unsigned longest_ = 15;
     std::vector<uint16_t> table_;
 };
 
@@ -141,7 +144,9 @@ std::vector<uint8_t> unpack(Bits& in, uint64_t limit) {
             }
             continue;
         }
-        const auto [literal, distance] = kind == 1 ? fixed_codes() : sent_codes(in);
+        static const auto fixed = fixed_codes();
+        const auto sent = kind == 1 ? std::nullopt : std::optional(sent_codes(in));
+        const auto& [literal, distance] = sent ? *sent : fixed;
         for (;;) {
             if (out.size() == limit) return out;
             const unsigned s = literal.read(in);
@@ -168,6 +173,18 @@ std::vector<uint8_t> inflate(Bytes packed, uint64_t limit, uint64_t* used) {
     Bits in(packed);
     auto out = unpack(in, limit);
     if (used) *used = in.used();
+    return out;
+}
+
+std::vector<uint8_t> unzlib(Bytes packed, uint64_t limit) {
+    if (packed.size() < 2) throw Damaged("ends too early");
+    uint64_t used = 0;
+    // One byte more than allowed, so that the end is reached.
+    auto out = inflate(packed.part(2, packed.size() - 2), limit + 1, &used);
+    if (out.size() > limit) throw Damaged("unpacks to more than expected");
+    uint32_t a = 1, b = 0;
+    for (const uint8_t v : out) a = (a + v) % 65521, b = (b + a) % 65521;
+    if (packed.u32(2 + used, true) != (b << 16 | a)) throw Damaged("zlib checksum does not match");
     return out;
 }
 

@@ -144,10 +144,11 @@ static void packed() {
     CHECK(lost(r) == 0);
     CHECK(find(r, Level::note, "macos")->now.ends_with("in b.so, packed inside"));
 
-    // A damaged archive is only reported.
+    // A damaged archive does not start. When it was so before, it is only reported.
     Data broken = tool("GLIBC_2.35");
     broken[broken.size() - 79] = 0xff;  // length of the archive
-    r = run({{"tool", tool("GLIBC_2.31")}}, {{"tool", broken}});
+    CHECK(find(run({{"tool", tool("GLIBC_2.31")}}, {{"tool", broken}}), Level::lost, "damaged"));
+    r = run({{"tool", broken}}, {{"tool", broken}});
     CHECK(lost(r) == 0);
     CHECK(find(r, Level::unknown, "packed")->now.ends_with("not read"));
 
@@ -678,8 +679,8 @@ static void apple_version() {
         return std::vector<ZipItem>{{"T.app/Contents/Info.plist", Data(text.begin(), text.end())}};
     };
     CHECK(find(run(needs("11.0"), needs("13.0")), Level::lost, "macos")->now == "13.0  LSMinimumSystemVersion");
-    CHECK(run(needs("11"), needs("11.0")).empty());
-    CHECK(run(needs("13.0"), needs("11.0")).empty());
+    CHECK(!find(run(needs("11"), needs("11.0")), Level::note, "macos") && lost(run(needs("11"), needs("11.0"))) == 0);
+    CHECK(!find(run(needs("13.0"), needs("11.0")), Level::note, "macos") && lost(run(needs("13.0"), needs("11.0"))) == 0);
     CHECK(find(run(needs("none"), needs("11.0")), Level::note, "macos")->before == "not named");
     Options o;
     o.accepted = accept("macos 13.0");
@@ -700,7 +701,52 @@ static void lists() {
     DAMAGED("line 1", WindowsTable(table));
 }
 
+// Each name in the table of README.md can stand in the accept file, and its line is used.
+static void every_name() {
+    const Data tool = elf("GLIBC_2.17");
+    PeOptions is_signed, old_kind, new_kind;
+    is_signed.is_signed = true, is_signed.version = {1, 0, 0, 0}, old_kind.machine = 0x14c, old_kind.wide = false;
+    old_kind.library = new_kind.library = true;
+    struct Case {
+        std::string line;
+        ZipItem before, after;
+    };
+    const std::vector<Case> cases{
+        {"windows 10.0", {"t.exe", exe(1)}, {"t.exe", exe(2, {"ExitProcess"}, 10)}},
+        {"glibc 2.38", {"t", tool}, {"t", elf("GLIBC_2.38")}},
+        {"glibcxx 3.4.30", {"t", elf("GLIBCXX_3.4.1")}, {"t", elf("GLIBCXX_3.4.30")}},
+        {"cxxabi 1.3.9", {"t", elf("CXXABI_1.3")}, {"t", elf("CXXABI_1.3.9")}},
+        {"arch x86", {"t.dll", make_pe(old_kind)}, {"t.dll", make_pe(new_kind)}},
+        {"signature t.exe", {"t.exe", make_pe(is_signed)}, {"t.exe", exe(1, {"ExitProcess"}, 6)}},
+        {"system Linux", {"t", tool}, {"t2.exe", exe(1)}},
+        {"gone t", {"t", tool}, {"text", {'a'}}},
+        {"library cygwin1.dll", {"t.exe", exe(1)}, {"t.exe", [] {
+             PeOptions o;
+             o.version = {1, 0, 2, 0}, o.imports = {{"KERNEL32.dll", {"ExitProcess"}}, {"cygwin1.dll", {"f"}}};
+             return make_pe(o);
+         }()}},
+        {"empty data", {"data", {'a'}}, {"data", {}}},
+        {"permission t", {"t", tool, 0100755}, {"t", tool, 0100644}},
+        {"macos 14.0", {"t", make_macho()}, {"t", [] {
+             MachOptions o;
+             o.minimum = 14u << 16;
+             return make_macho(o);
+         }()}},
+        {"damaged t", {"t", tool}, {"t", {'a', 'b', 'c', 'd', 'e'}}},
+        {"version t.exe", {"t.exe", exe(5)}, {"t.exe", exe(4)}}};
+    const ZipItem same{"readme", {'a'}};
+    for (const Case& c : cases) {
+        Options o;
+        CHECK(lost(run({c.before, same}, {c.after, same})) == 1);
+        o.accepted = accept(c.line);
+        const auto r = run({c.before, same}, {c.after, same}, o);
+        if (lost(r) || !find(r, Level::accepted, c.line.substr(0, c.line.find(' '))) || find(r, Level::note, "accept"))
+            std::cerr << "not accepted: " << c.line << '\n', ++failures;
+    }
+}
+
 int main() {
+    every_name();
     windows();
     glibc();
     packed();

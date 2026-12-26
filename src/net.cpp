@@ -61,6 +61,7 @@ public:
     void names(size_t table, std::string_view skip, std::set<std::string>& out) const {
         const uint64_t row = width(tables[table]), column = width(skip);
         data_.part(start_[table], rows_[table] * row);  // all of it must be there
+        if (rows_[table] > 100'000) throw Damaged("list of references far too large");
         for (uint64_t i = 0; i < rows_[table]; ++i) {
             const uint64_t at = start_[table] + i * row + column;
             const uint32_t name = heaps_ & 1 ? data_.u32(at) : data_.u16(at);

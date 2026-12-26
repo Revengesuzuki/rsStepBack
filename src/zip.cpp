@@ -35,16 +35,17 @@ public:
     std::vector<uint8_t> read(size_t index, uint64_t limit) const override {
         const Item& it = items_.at(index);
         if (it.flags & 1) throw Unsupported("encrypted");
-        const Bytes packed = file_.part(data_start(it), it.packed);
         const uint64_t want = std::min(limit, it.size);
+        // Deflate cannot shrink by more than 1032 to 1.
+        if (it.method == 8 && it.size / 1032 > it.packed) throw Damaged("claims an impossible size");
+        if (want > uint64_t{2} << 30) throw Unsupported("larger than 2048 MB");
+        const Bytes packed = file_.part(data_start(it), it.packed);
         std::vector<uint8_t> out;
         if (it.method == 0) {
             if (it.packed != it.size) throw Damaged("stored size does not match");
             const auto raw = packed.part(0, want).raw();
             out.assign(raw.begin(), raw.end());
         } else if (it.method == 8) {
-            // Deflate cannot shrink by more than 1032 to 1.
-            if (it.size / 1032 > it.packed) throw Damaged("claims an impossible size");
             // One byte more than promised shows a wrong size.
             out = inflate(packed, want == it.size ? want + 1 : want);
             if (out.size() != want) throw Damaged("unpacked size does not match");
@@ -54,6 +55,8 @@ public:
         if (want == it.size && crc32(out) != it.crc) throw Damaged("checksum does not match");
         return out;
     }
+
+    void check(size_t index) const override { (void)read(index, UINT64_MAX); }
 
 private:
     uint64_t find_end() const {

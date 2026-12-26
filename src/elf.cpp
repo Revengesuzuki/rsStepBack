@@ -126,6 +126,7 @@ void read_elf(Bytes file, Binary& out) {
         uint64_t block = e.place(needs), read = 0;
         std::map<std::string, uint16_t> entry_of;
         for (uint64_t i = 0; i < need_count; ++i) {
+            if (++read > 100'000) throw Damaged("version list far too large");
             const std::string library = file.text(names + e.u32(block + 4));
             uint64_t at = block + e.u32(block + 8);
             for (unsigned j = 0; j < e.u16(block + 2); ++j) {

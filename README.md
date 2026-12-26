@@ -40,13 +40,14 @@ To build it, you need a C++20 compiler and CMake 3.20 or newer:
 
 Run it after your build and before you publish:
 
-    - uses: Revengesuzuki/rsStepBack@v0.3.2
+    - uses: Revengesuzuki/rsStepBack@v0.3.3
       with:
         old: downloads/tool-1.4.zip
         new: dist/tool-1.5.zip
 
 The step fails when something was lost and writes the result to the run
-summary, with up to five files per finding. `main`, `accept` and `windows-table` are the options described below.
+summary, with up to five files per finding. The inputs `main`, `old-version`,
+`new-version`, `accept`, `changes` and `windows-table` are the options described below.
 The output `json` holds the path of the [result as JSON](#json). The action
 builds rsStepBack from source, which takes a few seconds. A job can use it
 several times, once for each package.
@@ -54,13 +55,14 @@ several times, once for each package.
 If the last release is on GitHub, the action can fetch it. Give the name of one
 file in it, with `*` for the parts that change:
 
-    - uses: Revengesuzuki/rsStepBack@v0.3.2
+    - uses: Revengesuzuki/rsStepBack@v0.3.3
       with:
         old-asset: tool-*-linux.zip
         new: dist/tool-1.5-linux.zip
 
 It takes the newest full release whose tag is not the one being built, or the
-one named in `old-tag`. When there is no earlier release, the step says so and passes.
+one named in `old-tag`. When there is no earlier release, the step says so and
+passes, and the output `json` is empty.
 Our own packages are compared this way.
 
 So far the action has only run inside this repository. A
@@ -80,7 +82,7 @@ These end with exit code 1:
 | `signature` | a signed file is unsigned, or lost its certificate |
 | `signer` | a program is signed by someone else |
 | `system` | no program or library for Windows, Linux or macOS is left |
-| `gone` | a program or library is missing |
+| `gone` | a program or library is missing, or only a link that leads nowhere is left |
 | `library` | a program now needs a library that is neither in the release nor part of the system |
 | `empty` | a file had content and has none now |
 | `permission` | a program or script for Linux or macOS can no longer be started without `chmod` |
@@ -88,7 +90,8 @@ These end with exit code 1:
 | `damaged` | a file that could be read no longer can, or a program or library is now something else, such as one for another system |
 | `version` | the version number of the main program did not rise |
 
-A program is judged together with the shipped libraries it loads at start. A
+A program that is a link is compared by the file the link leads to. A program is
+judged together with the shipped libraries it loads at start. A
 higher need in any other library is a note, and so are other missing files and
 large size changes.
 
@@ -128,7 +131,12 @@ An Intel program for macOS that loses a signature without a certificate is also
 a note, because only Apple's own processors insist on one.
 
 Exit code 0 means nothing was lost in the checks that ran. Code 2 means the
-comparison did not finish. Anything that could not be checked is listed as `NOT CHECKED`.
+comparison did not finish. What rsStepBack finds but cannot check is listed as
+`NOT CHECKED`. That includes a broken file that is new in this release, and a last
+release without any program or library.
+
+Every file of the new release is unpacked once, so a data file that cannot be unpacked
+or has a wrong checksum counts as `damaged` too.
 
 ## The version check
 
@@ -164,7 +172,8 @@ programs and libraries in there and adds what they need from the system to the
 needs of the program: glibc on Linux, functions on Windows, and on macOS the
 version that the Python library and the libraries it loads were built for. It
 does not notice a module that is no longer in there, so such a program is still
-listed as `NOT CHECKED`.
+listed as `NOT CHECKED`. When a file inside is broken or all of them are cut off, the program is
+`damaged`.
 
 ## Who signed it
 
@@ -180,7 +189,7 @@ files with 31 different names, and all agreed.
 
 ## Intended changes
 
-Write them in a file and pass it with `--accept`:
+Write them in a UTF-8 file and pass it with `--accept`:
 
     # we dropped Windows 8 in 1.5
     windows 10.0
@@ -233,7 +242,7 @@ No table is included at the moment.
 
     {
       "format": 1,
-      "rsstepback": "0.3.2",
+      "rsstepback": "0.3.3",
       "result": "lost",
       "old": "tool-1.4.zip",
       "new": "tool-1.5.zip",
@@ -356,8 +365,13 @@ not checked in 244, and 220 listed new Windows functions.
 - A signature is reported as present or absent. It is not verified.
 - Input is a folder, a zip, tar.gz or tar.xz file, an AppImage or a single
   program. Unpack `.7z`, `.tar.zst` and installers first.
-- A tar.gz or tar.xz file is unpacked in memory and may hold up to 2 GB.
-- Zip files with encryption or a method other than deflate cannot be read.
+- A tar.gz or tar.xz file is unpacked in memory and may hold up to 2 GB. In a zip file each
+  file may have up to 2 GB.
+- Files in a zip file that are encrypted, or packed with something other than deflate, are not checked.
+- An archive or installer inside the release is one data file for rsStepBack.
+- A program on its own has no checksum. A changed byte in it is only noticed
+  where the file no longer makes sense.
+- Whether a program can be started without `chmod` is only known on Linux and macOS, or from an archive.
 
 ## Licence
 

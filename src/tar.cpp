@@ -259,6 +259,8 @@ private:
             if (const std::string folder = field(at + 345, 155); !folder.empty()) path = folder + "/" + path;
         path = extra("path").value_or(path);
         link = extra("linkpath").value_or(link);
+        // One record can hold for every file that follows.
+        if (path.size() > 65535 || link.size() > 65535) throw Damaged("name far too long");
         Item it{start, size, size, {0, size}, {}};
         if (kind == 'S' || extra("GNU.sparse.major") || extra("GNU.sparse.map") || extra("GNU.sparse.size")) {
             path = extra("GNU.sparse.name").value_or(path);

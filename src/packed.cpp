@@ -27,6 +27,7 @@ struct Member {
     Bytes stored;
     uint64_t size;
     bool packed;
+    bool binary;  // a program or library
 };
 
 std::vector<Member> pyinstaller_members(Bytes file, uint64_t end) {
@@ -39,9 +40,9 @@ std::vector<Member> pyinstaller_members(Bytes file, uint64_t end) {
         const uint32_t size = list.u32(at, true);
         if (size < 19) throw Damaged("PyInstaller entry too short");
         const Bytes entry = list.part(at, size);
-        if (entry.u8(17) == 'b')  // a program or library
-            out.push_back({entry.text(18), archive.part(entry.u32(4, true), entry.u32(8, true)), entry.u32(12, true),
-                           entry.u8(16) != 0});
+        const bool binary = entry.u8(17) == 'b', packed = entry.u8(16) != 0;
+        if (binary || packed)  // the others have no checksum
+            out.push_back({entry.text(18), archive.part(entry.u32(4, true), entry.u32(8, true)), entry.u32(12, true), packed, binary});
         at += size;
     }
     return out;
@@ -62,13 +63,20 @@ struct Inner {
 
 std::vector<Inner> read_members(const std::vector<Member>& members) {
     std::vector<Inner> out;
-    uint64_t total = 0;
+    uint64_t total = 0, functions = 0;
     for (const Member& m : members) {
         total += m.packed ? m.size : m.stored.size();
-        if (total > (uint64_t{1} << 30)) throw Damaged("PyInstaller archive far too large");
-        std::vector<uint8_t> data(m.stored.raw().begin(), m.stored.raw().end());
-        if (m.packed) data = inflate(m.stored.part(2, m.stored.size() - 2), m.size);  // after the zlib header
+        if (total > (uint64_t{1} << 30)) throw Unsupported("PyInstaller archive far too large");
+        std::vector<uint8_t> data;
+        if (m.packed)
+            data = unzlib(m.stored, m.size);  // also shows that nothing in it was changed
+        else
+            data.assign(m.stored.raw().begin(), m.stored.raw().end());
+        if (!m.binary) continue;
         out.push_back({m.name, read_binary(Bytes(data), false)});
+        // Many entries can share one library.
+        functions += out.back().binary.imports.size();
+        if (functions > 2'000'000) throw Unsupported("PyInstaller archive far too large");
     }
     return out;
 }
@@ -124,8 +132,10 @@ void read_packed(Bytes file, Binary& out) {
                 if (i.at_start && !brought.contains(file_name(l))) out.libraries.insert(l);
         }
         out.packed_read = true;
-    } catch (const Damaged&) {
+    } catch (const Unsupported&) {
         // What is packed is not checked then, and the result says so.
+    } catch (const Damaged& problem) {
+        out.packed_problem = problem.what();
     }
 }
 

@@ -288,6 +288,11 @@ inline Data make_pyinstaller(Data program, const std::vector<std::pair<std::stri
                 content.data.push_back(static_cast<uint8_t>(b));
         }
         content.data.insert(content.data.end(), data.begin(), data.end());
+        if (packed) {
+            uint32_t low = 1, high = 0;
+            for (const uint8_t v : data) low = (low + v) % 65521, high = (high + low) % 65521;
+            content.put(content.data.size(), high << 16 | low, 4);
+        }
         list.put(entry, 18 + name.size() + 1, 4), list.put(entry + 4, at, 4), list.put(entry + 8, content.data.size() - at, 4);
         list.put(entry + 12, data.size(), 4), list.put(entry + 16, packed, 1), list.put(entry + 17, 'b', 1), list.text(entry + 18, name);
     }

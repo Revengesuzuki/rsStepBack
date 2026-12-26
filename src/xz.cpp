@@ -39,7 +39,7 @@ public:
             range_ >>= 1;
             const bool one = code_ >= range_;
             if (one) code_ -= range_;
-            v = v << 1 | one;
+            v = v << 1 | (one ? 1u : 0u);
         }
         return v;
     }

@@ -34,10 +34,12 @@ struct Side {
     const Release& source;
     std::vector<File> files;
     std::multimap<std::string, size_t> by_name;  // lower case file name
+    std::map<std::string, size_t> by_path;  // known after align()
     std::set<std::string> program_folders;
     uint64_t total = 0;
 
-    explicit Side(const Release& release) : source(release) {
+    // With `whole` the content of every file is checked, not only of programs and libraries.
+    Side(const Release& release, bool whole) : source(release) {
         for (size_t i = 0; i < release.entries().size(); ++i) {
             const Entry& e = release.entries()[i];
             File f{&e, e.path, {}, {}, false, {}};
@@ -52,6 +54,8 @@ struct Side {
                         const auto data = release.read(i);
                         f.binary = read_binary(Bytes(data));
                         if (e.opened) f.binary.packed.clear();
+                    } else if (whole) {
+                        release.check(i);
                     }
                 } catch (const Unsupported& problem) {
                     f.error = problem.what(), f.unsupported = true;
@@ -128,10 +132,49 @@ struct Side {
         for (File& f : files) f.path.erase(0, letters);
     }
 
-    // Folders with a program in them. Known after align().
-    void find_programs() {
-        for (const File& f : files)
-            if (f.binary.program) program_folders.insert(folder(f.path));
+    // What is known after align().
+    void find_places() {
+        for (size_t i = 0; i < files.size(); ++i) {
+            by_path[files[i].path] = i;
+            if (files[i].binary.program) program_folders.insert(folder(files[i].path));
+        }
+    }
+
+    enum class End { file, folder, nowhere, outside };
+    // Where a link leads. Folders on the way can be links too, as in the frameworks of macOS.
+    std::pair<End, size_t> follow(size_t index) const {
+        std::string at = files[index].path, rest;
+        for (int links = 0; links < 40; ++links) {
+            const std::string& link = files[index].entry->link;
+            if (link.starts_with('/')) return {End::outside, 0};
+            rest = link + '/' + rest;
+            at = folder(at);
+            bool again = false;
+            while (!rest.empty()) {
+                const size_t cut = rest.find('/');
+                const std::string piece = rest.substr(0, cut);
+                rest.erase(0, cut + 1);
+                if (piece.empty() || piece == ".") continue;
+                if (piece == "..") {
+                    if (at.empty()) return {End::outside, 0};
+                    at = folder(at.substr(0, at.size() - 1));
+                    continue;
+                }
+                at += piece;
+                const auto known = by_path.find(at);
+                if (known != by_path.end() && !files[known->second].entry->link.empty()) {
+                    index = known->second, again = true;
+                    break;
+                }
+                at += '/';
+            }
+            if (again) continue;
+            if (at.empty()) return {End::folder, 0};
+            const auto known = by_path.find(at.substr(0, at.size() - 1));
+            if (known != by_path.end()) return {End::file, known->second};
+            return {has_folder(at) ? End::folder : End::nowhere, 0};
+        }
+        return {End::nowhere, 0};  // in a circle
     }
 
     // The library lies next to another program, as libexpat next to a Python that
@@ -344,13 +387,16 @@ std::vector<size_t> texts(const std::vector<uint8_t>& data) {
 class Comparison {
 public:
     Comparison(const Release& before, const Release& now, Options& options)
-        : old_(before), new_(now), options_(options) {}
+        : old_(before, false), new_(now, true), options_(options) {}
 
     std::vector<Finding> run() {
         align(old_, new_);
-        old_.find_programs(), new_.find_programs();
+        old_.find_places(), new_.find_places();
+        if (std::none_of(old_.files.begin(), old_.files.end(), [](const File& f) { return f.is_binary(); }))
+            add(Level::unknown, "release", "(release)", "", "the old one has no program or library that could be read, so only file names were compared");
         pair_files();
-        for (const auto& [a, b] : pairs_) same_file(old_.files[a], new_.files[b]);
+        for (const auto& [a, b] : pairs_) same_file(a, b);
+        new_files();
         requirements();
         applications();
         version();
@@ -365,6 +411,8 @@ public:
 private:
     void add(Level level, std::string check, std::string path, std::string before, std::string now,
              std::string same = {}) {
+        // A program and a link to it are one file.
+        if (!seen_.insert(std::to_string(static_cast<int>(level)) + '\n' + check + '\n' + path + '\n' + before + '\n' + now).second) return;
         if (same.empty()) same = before + '\n' + now;
         for (Finding& f : out_)
             if (f.level == level && f.check == check && f.same == same && check != "gone") {
@@ -406,12 +454,29 @@ private:
         match([](const std::string& p) { return without_numbers(p); }, true, true);
         // Two programs given on their own belong together under any name.
         if (old_.files.size() == 1 && new_.files.size() == 1 && old_.files[0].is_binary() && new_.files[0].is_binary()) to_new[0] = 0;
+        links(to_new);
         renamed(to_new, taken);
         for (const auto& [a, b] : other_names(to_new, true)) {
             to_new[a] = b;
             add(Level::note, "renamed", new_.files[b].path, old_.files[a].path, new_.files[b].path);
         }
         pairs_ = std::move(to_new);
+    }
+
+    // A program that is a link now is compared with the file the link leads to, and the other way round.
+    void links(std::map<size_t, size_t>& to_new) {
+        const auto pairs = to_new;
+        for (const auto& [a, b] : pairs) {
+            const File &x = old_.files[a], &y = new_.files[b];
+            if (x.is_binary() && !y.entry->link.empty()) {
+                if (const auto [end, place] = new_.follow(b); end == Side::End::file) to_new[a] = place;
+            } else if (!x.entry->link.empty() && y.is_binary()) {
+                const auto [end, place] = old_.follow(a);
+                if (end != Side::End::file || to_new.contains(place) || old_.files[place].binary.format != y.binary.format) continue;
+                to_new[place] = b;
+                add(Level::note, "renamed", y.path, old_.files[place].path, y.path);
+            }
+        }
     }
 
     // The only program of the release has a new name. Its needs are compared as before.
@@ -495,7 +560,46 @@ private:
         });
     }
 
-    void same_file(const File& a, const File& b) {
+    // The link leads nowhere now, and a program or library was there before.
+    bool dead_link(size_t a, size_t b) {
+        const File &x = old_.files[a], &y = new_.files[b];
+        if (y.entry->link.empty()) return false;
+        const File* was = &x;
+        if (!x.entry->link.empty()) {
+            const auto [end, place] = old_.follow(a);
+            if (end != Side::End::file) return false;
+            was = &old_.files[place];
+        }
+        if (!was->is_binary()) return false;
+        const auto end = new_.follow(b).first;
+        const std::string kind = was->binary.program ? "program" : "library", now = "link to " + y.entry->link;
+        if (end == Side::End::nowhere) return lost("gone", y.path, y.path, kind, now + ", which is not in the new release"), true;
+        if (end == Side::End::outside && x.entry->link.empty()) return add(Level::unknown, "file", y.path, kind, now + ", outside the release"), true;
+        return false;
+    }
+
+    // Files without a counterpart in the last release, when something is wrong with them.
+    void new_files() {
+        std::set<size_t> taken;
+        for (const auto& [a, b] : pairs_) taken.insert(b);
+        for (size_t i = 0; i < new_.files.size(); ++i)
+            if (const File& f = new_.files[i]; !taken.contains(i) && !f.error.empty())
+                add(Level::unknown, "file", f.path, "", "could not be read: " + f.error);
+    }
+
+    // The data file was fine before. Its content is only read when the new one is broken.
+    bool was_whole(size_t a) const {
+        try {
+            old_.source.check(a);
+            return true;
+        } catch (const Damaged&) {
+            return false;
+        }
+    }
+
+    void same_file(size_t old_index, size_t new_index) {
+        if (dead_link(old_index, new_index)) return;
+        const File &a = old_.files[old_index], &b = new_.files[new_index];
         const std::string& path = b.path;
         const bool started = (a.binary.program && a.binary.format != Format::pe) || !a.script.empty();
         if (started && a.entry->executable && !b.entry->executable && b.entry->link.empty() &&
@@ -508,8 +612,9 @@ private:
         if (a.entry->size && !b.entry->size && a.entry->link.empty() && b.entry->link.empty() && !a.is_binary())
             return lost("empty", path, path, std::to_string(a.entry->size) + " bytes", "empty");
         if (!a.is_binary()) {
-            if (!b.error.empty()) add(Level::unknown, "file", path, "", "could not be read: " + b.error);
-            return;
+            if (b.error.empty()) return;
+            if (!b.unsupported && was_whole(old_index)) return lost("damaged", path, path, "readable", b.error);
+            return add(Level::unknown, "file", path, "", "could not be read: " + b.error);
         }
         if (!b.entry->link.empty()) return;
         if (b.unsupported) return add(Level::unknown, "file", path, "", "could not be read: " + b.error);
@@ -529,6 +634,13 @@ private:
             if (repaired) return add(Level::note, "damaged", path, was, now);
             return lost("damaged", path, path, was, now);
         }
+        // PyInstaller packs everything behind this small program.
+        if (a.binary.packed == "PyInstaller" && b.binary.packed.empty() && starts_archive(new_.text(new_index)))
+            return lost("damaged", path, path, "program with other files inside", "the files inside are missing");
+        if (a.binary.packed_read && !b.binary.packed_problem.empty())
+            return lost("damaged", path, path, "the files inside can be read", b.binary.packed_problem);
+        if (unread_before(a, b))
+            add(Level::unknown, "packed", path, a.binary.packed + " put other files inside, which could not be read", "");
         if (!b.binary.packed.empty())
             add(Level::unknown, "packed", path, "",
                 b.binary.packed + (b.binary.packed_read ? " put other files inside, only what they need from the system was compared"
@@ -557,6 +669,16 @@ private:
         } else if (b.binary.signature == Signature::present && a.binary.signature == Signature::present) {
             signer(path, a.binary, b.binary);
         }
+    }
+
+    // Every need of the files inside would look new.
+    static bool unread_before(const File& a, const File& b) { return !a.binary.packed.empty() && !a.binary.packed_read && b.binary.packed_read; }
+
+    // What the program of PyInstaller says without its archive, in versions 3 to 6.
+    static bool starts_archive(const std::string& program) {
+        for (const char* words : {"PyInstaller's embedded PKG archive", "Cannot open PyInstaller archive", "Cannot open self %s or archive"})
+            if (program.find(words) != std::string::npos) return true;
+        return false;
     }
 
     // Shipped libraries often come signed by someone else, so there it is a note.
@@ -657,7 +779,7 @@ private:
         for (const auto& [a, b] : pairs_) {
             const File &x = old_.files[a], &y = new_.files[b];
             if (!x.is_binary() || x.binary.format != y.binary.format) continue;
-            if (programs && !x.binary.program) continue;
+            if ((programs && !x.binary.program) || unread_before(x, y)) continue;
             const auto before = old_.loaded_with(a), now = new_.loaded_with(b);
             started.insert(now.begin(), now.end());
             compare_needs(y, needs(old_, before), needs(new_, now), true);
@@ -1050,6 +1172,7 @@ private:
     Options& options_;
     std::map<size_t, size_t> pairs_;
     std::vector<Finding> out_;
+    std::set<std::string> seen_;
 };
 
 }  // namespace
