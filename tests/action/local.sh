@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Runs action/compare.sh without GitHub: local.sh <rsstepback> <new folder>.
+# A small script stands in for gh and finds its releases in folders.
+set -euo pipefail
+tool=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
+script=$(cd "$(dirname "$0")/../.." && pwd)/action/compare.sh
+mkdir -p "$2"
+cd "$2"
+mkdir -p bin temp/rsstepback/bin old/bin new/bin bad gh/v1.4.0 gh/v1.5.0
+cp "$tool" temp/rsstepback/bin/rsstepback
+cp "$tool" old/bin/tool
+cp "$tool" new/bin/tool
+echo text > bad/readme.txt
+cmake -E tar cf gh/v1.4.0/tool-1.4.0-linux.zip --format=zip old
+cp gh/v1.4.0/tool-1.4.0-linux.zip gh/v1.4.0/tool-1.4.0-debug.zip
+cat > bin/gh <<'END'
+#!/usr/bin/env bash
+if [ "$2" = list ]; then  # the newest first, like the filter in compare.sh
+    for tag in $RELEASES; do [ "$tag" = "$GITHUB_REF_NAME" ] || { echo "$tag"; exit; }; done
+    exit
+fi
+found=1
+for file in gh/"$3"/$5; do [ -e "$file" ] && cp "$file" "$7" && found=0; done
+exit $found
+END
+chmod +x bin/gh
+
+try() {  # exit code, text in the output, variables...
+    local code=0 want=$1 text=$2
+    shift 2
+    : > output
+    : > summary
+    env PATH="$PWD/bin:$PATH" RUNNER_TEMP="$PWD/temp" GITHUB_OUTPUT=output GITHUB_STEP_SUMMARY=summary \
+        GITHUB_REF_NAME=v1.5.0 GITHUB_REF_TYPE=tag RELEASES="v1.5.0 v1.4.0" OLD= NEW=new OLD_ASSET= OLD_TAG= MAIN=none \
+        OLD_VERSION= NEW_VERSION= ACCEPT= CHANGES= WINDOWS_TABLE= "$@" bash "$script" > log 2>&1 || code=$?
+    if [ "$code" != "$want" ] || ! grep -qF -- "$text" log; then
+        echo "$*: exit code $code, expected $want and \"$text\""
+        head -n 20 log
+        exit 1
+    fi
+}
+
+try 0 "Last release: v1.4.0, tool-1.4.0-linux.zip" OLD_ASSET='tool-*-linux.zip'
+grep -q "^json=.*/result-[0-9]*.json$" output
+grep -q "Nothing lost" summary
+try 1 "::error title=rsStepBack::Lost: 1." OLD_ASSET='tool-*-linux.zip' NEW=bad
+try 1 "LOST  gone  tool" OLD=old NEW=bad
+try 2 "matches 2 files" OLD_ASSET='tool-*.zip'
+try 2 "could not be downloaded from v1.4.0" OLD_ASSET='nothing-*'
+try 2 "could not be downloaded from v1.5.0" OLD_ASSET='tool-*-linux.zip' OLD_TAG=v1.5.0
+try 0 "no earlier release" OLD_ASSET='tool-*-linux.zip' RELEASES=v1.5.0
+try 2 "Set old or old-asset" MAIN=
+try 2 "did not finish" OLD=old NEW=missing
+
+# GitHub drops a summary of more than 1 MiB. Many short lines are the worst case.
+cat > temp/rsstepback/bin/rsstepback <<'END'
+#!/usr/bin/env bash
+yes "LOST  gone  a/b" | head -n 100000
+exit 1
+END
+try 1 "LOST" OLD=old
+size=$(wc -c < summary)
+if [ "$size" -gt 1048576 ] || [ "$size" -lt 900000 ]; then
+    echo "The summary has $size bytes."
+    exit 1
+fi
+echo "All results are right."
