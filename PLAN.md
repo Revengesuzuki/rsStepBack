@@ -664,7 +664,7 @@ The tests with the sanitizers took 4 minutes 39 seconds on the runner, close to 
   the assertions of the C++ library are on too, and they check every index of a span or vector.
 - The action builds with four compilers at a time.
 
-Here that is 103 seconds instead of 189. No round of `damage` was left out. To see that nothing gets past the
+Here that is 103 seconds instead of 189, and on the runner 2 minutes 36 seconds. No round of `damage` was left out. To see that nothing gets past the
 faster build, we switched off 14 checks of the readers, one at a time, and ran `damage` in both builds. Both
 noticed the same 5, and the other 9 got past both.
 
@@ -748,6 +748,9 @@ these, in two of the packages, belongs to a database layer that puts the name to
 without a number too, and a name without a number is still reported.
 
 On the same steps 81 fail now, with 195 results, none of them wrong. 10 are a false alarm. 605 of the steps say exactly the same as before.
+
+0.3.7 has these rules. All tests passed on the three systems, and nothing was lost against 0.3.6. Visual Studio refused
+the new test at first, so the Windows package was built one commit later than the other two. Only that test differs.
 
 The version check was also tried on each old build under the new number. 395 of the 621 were reported, 191 were
 `NOT CHECKED`, and the others have no program to check.
