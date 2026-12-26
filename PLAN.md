@@ -641,7 +641,9 @@ also holds a real loss that must still fail:
   name in front is the one of the program or the release.
 - The build tools of .NET write a list of all files from packages, `.deps.json`, and leave out what .NET has itself. A
   library that was on it and is on none now is a note. Still listed and not there is a loss.
-- A program for another system than the one the release names is a note, when a program for that system is there.
+- A program for another system than the one the release names is a note, when both releases have a program for that
+  system. The first form asked only the new one. Then a package for Linux compared with one for Windows passed, which
+  should fail. The 89 comparisons of the last audit showed it, and now they are all as in 0.3.4 again.
 
 On the same steps 21 fail now, with 94 results. None is wrong. Four steps are a false alarm: the three
 programs that need fewer libraries and the tool with a new name. The one about printing stays undecided. Four other steps no longer fail although old

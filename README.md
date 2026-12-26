@@ -129,8 +129,8 @@ A Windows program for x86 can take the place of one for x64,
 because every Windows for x64 starts it.
 
 When the name of the new release names one system, as in `tool-1.5-win32-x64.zip`, a program for
-another system in it was a left-over, and it is a note when it is gone. On Linux the same goes for
-a program for the other kind of processor.
+another system in the last release was a left-over, and it is a note when it is gone. On Linux the same goes for
+a program for the other kind of processor. Both releases need a program for the named one.
 
 An Intel program for macOS that loses a signature without a certificate is also
 a note, because only Apple's own processors insist on one.
