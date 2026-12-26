@@ -755,9 +755,48 @@ the new test at first, so the Windows package was built one commit later than th
 The version check was also tried on each old build under the new number. 395 of the 621 were reported, 191 were
 `NOT CHECKED`, and the others have no program to check.
 
+## A fourth set of unused releases, 26 December 2026
+
+This part was written before the first comparison. 0.3.7 still had a false alarm in 10 of 81 failing steps (12%), but its rules
+came from the same steps. This set asks for the number on others.
+
+The set: 567 steps between releases of 195 projects.
+
+| List | Taken from | Projects | Steps |
+| --- | --- | ---: | ---: |
+| macOS applications | Homebrew casks with a Sparkle feed | 60 | 185 |
+| AppImages | Arch User Repository, releases of projects on GitLab | 55 | 171 |
+| Linux archives | Arch User Repository, packages ending in `-bin` | 40 | 97 |
+| Windows zip files and single programs | winget | 40 | 114 |
+
+The script is the one of the third set with another seed. It leaves out every project of the third set, and for the lists of Linux
+also every name that starts with the same word. AppImages were the weakest there, with 10 false alarms in 21 failing steps, so
+there are twice as many now. The script took all that could be found, looked through all 4960 packages instead of 308, and allowed
+250 MB per file. The other limits are the same, and nothing from GitHub is in it again.
+The SHA-256 of the list of versions and addresses is
+`ed4a2f9c09ba7f52ddd635484be487c991738fb235e52ff5cd58bb418cadd603`.
+
+How it is measured: as in the third set, with the Linux program of 0.3.7. A signer that is the same company or person under
+another form of its name is a false alarm, any other new signer is not. Each list gets a line of its own.
+
+Limits, as before: at most 1 in 20 results wrong and at most 1 in 10 failing steps a false alarm. The numbers of the
+first run go into README.md, and repairs do not change them.
+
+A second question: most false alarms that stayed are libraries that nothing loads at start and the application no longer needs.
+Could these be notes? Two rules will be compared on this set:
+
+- wide: every missing library that nothing loads at start is a note.
+- narrow: only one that a program or script named before, when that file is still there and nothing in the new
+  release names the library any more.
+
+For both we count the false alarms that go away and the real losses that would pass. Then we take libraries out of
+releases that name them, one at a time. A rule comes in only when it hides no real loss of this set and
+at most 1 in 20 of the libraries taken out.
+
 ## Next
 
-1. Until 20 January only bugs, unless one of the open questions is answered: the
+1. The comparisons of the fourth set, and what follows from them.
+2. Until 20 January otherwise bugs, unless one of the open questions is answered: the
    licence of the Windows function table, and a trial of the closest other tool.
-2. From 21 January audit and bug fixes only. Last release on 23 January, and only
+3. From 21 January audit and bug fixes only. Last release on 23 January, and only
    if something changed since the last one. Deadline 25 January.
