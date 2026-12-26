@@ -1176,6 +1176,156 @@ private:
         return out;
     }
 
+    // A program or library that nothing loads at start. In an AppImage most of these are plugins of
+    // others that came and went with the build image, and the files do not say who needed them. Only
+    // a program that the AppImage starts itself is certain to be missed.
+    void missing(const File& f) {
+        const bool warn = old_.image_of(f.path) && !(f.binary.program && started(f)) && !options_.accepted.name("gone", f.path);
+        if (warn)
+            add(Level::warning, "gone", f.path, f.binary.program ? "program" : "library", "not in the new release");
+        else
+            lost("gone", f.path, f.path, f.binary.program ? "program" : "library", "not in the new release");
+    }
+
+    // Whether the menu entry or the first script of its AppImage names the program.
+    bool started(const File& program) const {
+        const std::string top = *old_.image_of(program.path), name = base_name(program.path);
+        const auto part = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '-' || c == '_' || c == '.'; };
+        for (size_t i = 0; i < old_.files.size(); ++i) {
+            const File& f = old_.files[i];
+            if (folder(f.path) != top || f.is_binary() || !(f.path.ends_with(".desktop") || base_name(f.path) == "AppRun")) continue;
+            const std::string all = f.entry->link.empty() ? old_.text(i) : old_.text_of(top + f.entry->link);
+            for (size_t at = all.find(name); at != std::string::npos; at = all.find(name, at + 1))
+                if ((at == 0 || !part(all[at - 1])) && (at + name.size() == all.size() || !part(all[at + name.size()]))) return true;
+        }
+        return false;
+    }
+
+    // Files of an AppImage whose content another file of the new one has now, such as the loaders
+    // for pictures that became part of their library. It has two in five of the texts that no
+    // other file had before.
+    std::set<size_t> joined(const std::map<size_t, std::string>& still_loaded) const {
+        std::map<size_t, std::vector<size_t>> left;
+        std::unordered_map<size_t, uint32_t> files;  // how many old files have the text
+        for (size_t i = 0; i < old_.files.size(); ++i) {
+            const File& f = old_.files[i];
+            if (!f.is_binary() || pairs_.contains(i) || still_loaded.contains(i) || f.entry->opened || !f.entry->link.empty() || !old_.image_of(f.path)) continue;
+            for (const size_t text : left[i] = texts(old_.source.read(i))) files[text] = 0;
+        }
+        if (left.empty()) return {};
+        const auto whole = [](const File& f) { return f.is_binary() && f.entry->link.empty() && f.entry->same == no_entry && !f.entry->opened; };
+        std::set<size_t> copied;
+        for (const File& f : old_.files) copied.insert(f.entry->same);
+        for (size_t i = 0; i < old_.files.size(); ++i)
+            if (whole(old_.files[i]))
+                for (const size_t text : texts(old_.source.read(i)))
+                    if (const auto it = files.find(text); it != files.end()) it->second += copied.contains(i) ? 2 : 1;
+        for (auto& [i, own] : left) std::erase_if(own, [&](size_t text) { return files.at(text) != 1; });
+        std::erase_if(left, [](const auto& item) { return item.second.size() < 5; });
+        std::set<size_t> out;
+        for (size_t k = 0; k < new_.files.size() && out.size() < left.size(); ++k) {
+            const File& f = new_.files[k];
+            if (!whole(f) || !new_.image_of(f.path)) continue;
+            const auto all = texts(new_.source.read(k));
+            for (const auto& [i, own] : left) {
+                const auto both = std::count_if(own.begin(), own.end(), [&](size_t text) { return std::binary_search(all.begin(), all.end(), text); });
+                if (old_.files[i].binary.format == f.binary.format && static_cast<size_t>(both) * 5 >= own.size() * 2) out.insert(i);
+            }
+        }
+        return out;
+    }
+
+    // The list of files in an .asar archive, the format of Electron: sizes, then JSON.
+    // Empty when it is cut off.
+    static std::string asar_list(const std::string& archive) {
+        if (archive.size() < 16) return {};
+        uint32_t size = 0;
+        for (int i = 3; i >= 0; --i) size = size << 8 | static_cast<uint8_t>(archive[12 + static_cast<size_t>(i)]);
+        if (size > archive.size() - 16) return {};
+        const std::string list = archive.substr(16, size);
+        size_t depth = 0;
+        for (size_t at = 0; at < list.size(); ++at) {
+            if (list[at] == '"')
+                for (++at; at < list.size() && list[at] != '"'; ++at) at += list[at] == '\\';
+            else if (list[at] == '{')
+                ++depth;
+            else if (list[at] == '}' && depth-- == 0)
+                return {};
+        }
+        return depth ? std::string{} : list;
+    }
+
+    // Whether the list has this folder. Nothing when the list cannot be read.
+    static std::optional<bool> asar_has(const std::string& list, const std::string& folder) {
+        const std::string open = "{\"files\":{";
+        const auto text_end = [&](size_t at) {  // behind the closing quote
+            for (++at; at < list.size() && list[at] != '"'; ++at)
+                if (list[at] == '\\') ++at;
+            return at + 1;
+        };
+        size_t at = 0;
+        for (size_t from = 0; from < folder.size();) {
+            if (list.compare(at, open.size(), open) != 0) return from ? std::optional(false) : std::nullopt;
+            at += open.size();
+            const size_t slash = std::min(folder.find('/', from), folder.size());
+            const std::string wanted = '"' + folder.substr(from, slash - from) + '"';
+            from = slash + 1;
+            for (bool found = false; !found;) {
+                if (at < list.size() && list[at] == '}') return false;
+                if (at >= list.size() || list[at] != '"') return std::nullopt;
+                const size_t name = at;
+                at = text_end(at);
+                found = list.compare(name, at - name, wanted) == 0;
+                if (at >= list.size() || list[at++] != ':') return std::nullopt;
+                if (found) break;
+                size_t depth = 0;
+                do {
+                    if (at >= list.size()) return std::nullopt;
+                    if (list[at] == '"') {
+                        at = text_end(at);
+                        continue;
+                    }
+                    depth += list[at] == '{', depth -= list[at] == '}' && depth;
+                    ++at;
+                } while (depth);
+                if (at < list.size() && list[at] == ',') ++at;
+            }
+        }
+        return true;
+    }
+
+    // Native parts of a package that an application with Electron no longer has. They lie next to
+    // its archive, and the archive lists them, so a forgotten one is still in the list.
+    std::set<size_t> dropped_from_asar() const {
+        std::map<std::string, std::vector<std::pair<size_t, std::string>>> left;  // archive -> files and their packages
+        for (size_t i = 0; i < old_.files.size(); ++i) {
+            const std::string &path = old_.files[i].path, next = ".asar.unpacked/", modules = "node_modules/";
+            const size_t at = path.find(next), last = path.rfind(modules);
+            if (pairs_.contains(i) || !old_.files[i].is_binary() || at == std::string::npos || last == std::string::npos || last < at) continue;
+            size_t end = path.find('/', last + modules.size());
+            if (end != std::string::npos && path[last + modules.size()] == '@') end = path.find('/', end + 1);
+            if (end == std::string::npos) continue;
+            left[path.substr(0, at) + ".asar"].emplace_back(i, path.substr(at + next.size(), end - at - next.size()));
+        }
+        std::set<size_t> out;
+        for (const auto& [archive, all] : left) {
+            const std::string before = asar_list(old_.text_of(archive)), now = new_.text_of(archive), list = asar_list(now);
+            for (const auto& [i, package] : all) {
+                if (asar_has(before, package) != std::optional(true) || asar_has(list, package) != std::optional(false)) continue;
+                const std::string name = package.substr(package.rfind("node_modules/") + 13);
+                const bool asked = [&] {
+                    for (const std::string front : {"require(", "import(", "from", "from ", "import", "import "})
+                        for (const char quote : {'"', '\'', '`'})
+                            for (const char* const end : {"/", "\"", "'", "`"})
+                                if (now.find(front + quote + name + end) != std::string::npos) return true;
+                    return false;
+                }();
+                if (!asked) out.insert(i);
+            }
+        }
+        return out;
+    }
+
     void gone() {
         // Who loads each old library at start, before and now.
         std::set<size_t> was_loaded;
@@ -1220,7 +1370,8 @@ private:
 
         const std::set<size_t> unnamed = never_named(was_loaded);
         const std::set<size_t> inside = linked_in(was_loaded);
-        std::vector<std::string> files, unused, runtime, dropped, linked;
+        const std::set<size_t> elsewhere = joined(still_loaded), unpacked = dropped_from_asar();
+        std::vector<std::string> files, unused, runtime, dropped, linked, packages;
         std::map<Format, std::vector<std::string>> systems;  // nothing left for these
         bool runtime_loaded = false;
         for (size_t i = 0; i < old_.files.size(); ++i) {
@@ -1240,14 +1391,16 @@ private:
                 runtime.push_back(path), runtime_loaded |= still_loaded.contains(i);
             else if (user_at_start != still_loaded.end())
                 lost("gone", path, path, "library", "not in the new release, but " + user_at_start->second + " loads it at start");
-            else if (inside.contains(i))
+            else if (inside.contains(i) || elsewhere.contains(i))
                 linked.push_back(path);
+            else if (unpacked.contains(i))
+                packages.push_back(path);
             else if (!f.binary.program && (was_loaded.contains(i) || unnamed.contains(i) || compiler_runtime(lower(base_name(path)))))
                 unused.push_back(path);
             else if (dropped_package(f, unlisted))
                 dropped.push_back(path);
             else if (shipped.contains(plain))  // the same name for another system or processor
-                lost("gone", path, path, f.binary.program ? "program" : "library", "not in the new release");
+                missing(f);
             else if (const auto user = refers.find(plain); user != refers.end())
                 lost("gone", path, path, "library", "not in the new release, but " + user->second + " refers to it");
             else if (!f.binary.program && known && referred.contains(plain))
@@ -1255,7 +1408,7 @@ private:
             else if (const auto other = libraries.find(i); other != libraries.end())
                 add(Level::note, "renamed", new_.files[other->second].path, path, new_.files[other->second].path);
             else
-                lost("gone", path, path, f.binary.program ? "program" : "library", "not in the new release");
+                missing(f);
         }
         for (const auto& [format, list] : systems) {
             const std::string system = system_name(format);
@@ -1272,7 +1425,8 @@ private:
         }
         list("files", files, "not at the same place in the new release");
         list("unused", unused, "no longer in the release, and nothing there loads or mentions it");
-        list("unused", linked, "no longer in the release, a program there contains it now");
+        list("unused", linked, "no longer in the release, another file there contains it now");
+        list("unused", packages, "no longer in the release, nor is the package it belonged to in the .asar archive");
         list("unused", dropped, "no longer in the release, nor in the list of packages the application needs (.deps.json)");
     }
 
@@ -1587,7 +1741,7 @@ void mention(std::vector<Finding>& findings, std::istream& notes) {
         return nullptr;
     };
     for (Finding& f : findings) {
-        if (f.level != Level::lost && f.level != Level::accepted) continue;
+        if (f.level != Level::lost && f.level != Level::warning && f.level != Level::accepted) continue;
         std::vector<std::string> words;
         const bool file = f.check == "gone" || f.check == "empty";
         if (file) {
@@ -1619,7 +1773,31 @@ void mention(std::vector<Finding>& findings, std::istream& notes) {
     }
 }
 
+namespace {
+
+// The first file of a release, as if nothing had been found inside.
+class Front : public Release {
+public:
+    explicit Front(const Release& all) : all_(all) {
+        entries_.push_back(all.entries()[0]);
+        entries_[0].opened = false;
+        entries_[0].size = 0;  // says nothing about the release
+    }
+    std::vector<uint8_t> read(size_t index, uint64_t limit) const override { return all_.read(index, limit); }
+    void check(size_t index) const override { all_.check(index); }
+    bool knows_executable() const override { return all_.knows_executable(); }
+
+private:
+    const Release& all_;
+};
+
+}  // namespace
+
 std::vector<Finding> compare(const Release& before, const Release& now, Options& options) {
+    // When only one of two AppImages can be read, the programs in front are all there is to compare.
+    const auto image = [](const Release& r) { return r.entries().size() && r.entries()[0].path == "AppImage runtime"; };
+    if (image(before) && image(now) && before.entries()[0].opened != now.entries()[0].opened)
+        return Comparison(Front(before), Front(now), options).run();
     return Comparison(before, now, options).run();
 }
 

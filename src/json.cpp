@@ -47,18 +47,18 @@ std::string quoted(const std::string& s) {
 }  // namespace
 
 std::string to_json(const Report& r) {
-    static constexpr std::array<const char*, 4> levels{"lost", "accepted", "note", "not checked"};
-    std::array<size_t, 4> count{};
+    static constexpr std::array<const char*, 5> levels{"lost", "warning", "accepted", "note", "not checked"};
+    std::array<size_t, levels.size()> count{};
     for (const Finding& f : r.findings) ++count[static_cast<size_t>(f.level)];
     const bool finished = r.error.empty();
 
     std::string out = "{\n  \"format\": 1,\n  \"rsstepback\": " + quoted(r.version);
-    out += ",\n  \"result\": " + quoted(!finished ? "not finished" : count[0] ? "lost" : "nothing lost");
+    out += ",\n  \"result\": " + quoted(!finished ? "not finished" : count[0] ? "lost" : count[1] ? "warning" : "nothing lost");
     if (!finished) out += ",\n  \"error\": " + quoted(r.error);
     out += ",\n  \"old\": " + quoted(r.before) + ",\n  \"new\": " + quoted(r.now);
     if (finished) {
         out += ",\n  \"count\": {";
-        for (size_t i = 0; i < 4; ++i) out += (i ? ", " : "") + quoted(levels[i]) + ": " + std::to_string(count[i]);
+        for (size_t i = 0; i < count.size(); ++i) out += (i ? ", " : "") + quoted(levels[i]) + ": " + std::to_string(count[i]);
         out += "},\n  \"findings\": [";
         const char* comma = "\n";
         for (const Finding& f : r.findings) {

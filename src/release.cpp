@@ -165,7 +165,10 @@ std::unique_ptr<Release> open_release(const fs::path& path) {
             data = read_file(path, UINT64_MAX);  // only the program in front can be compared
         }
     }
-    if (looks_like_binary(Bytes(data))) return std::make_unique<Single>(utf8(path.filename()), std::move(data));
+    if (looks_like_binary(Bytes(data))) {
+        const bool image = data.size() > 10 && data[8] == 'A' && data[9] == 'I';
+        return std::make_unique<Single>(image ? "AppImage runtime" : utf8(path.filename()), std::move(data));
+    }
     return open_images(packed_tar(Bytes(data)) ? open_tar(data) : open_zip(std::move(data)));
 }
 

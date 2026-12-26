@@ -45,7 +45,8 @@ private:
     std::vector<Line> lines_;
 };
 
-enum class Level { lost, accepted, note, unknown };
+// A warning is a loss that does not fail the run.
+enum class Level { lost, warning, accepted, note, unknown };
 
 struct Finding {
     Level level;
