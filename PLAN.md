@@ -419,14 +419,44 @@ repaired rules. The first form of the framework rule hid 9 of 134 missing progra
 now it asks for another build of the framework. After that the one step back
 is two Swift libraries that are a note now.
 
-False alarms that stay: a program or library that was replaced by one with another
+False alarms that stayed in 0.3.1: a program or library that was replaced by one with another
 name (5 steps), test programs, updater parts that moved into a framework, and
 libraries that only their own project can judge.
 
+## 0.3.1 and the nine false alarms that stayed, 26 December 2026
+
+0.3.1 is out with packages for the three systems. The comparison with the last release
+through `old-asset` took 0.3.0 on all three, although 0.3.1 was already the newest release.
+The Windows program ran under Wine on 23 steps between real releases, 3 of them unpacked too, and wrote the same as the Linux
+program each time. Names with letters outside ASCII and paths with backslashes work.
+The Intel half of the macOS program starts under Rosetta on the runner and compares two releases. The packages
+workflow does that each time now.
+
+The list of the nine steps is not here, so the new rules come from the reasons noted above and from
+other releases. `tests/test_unused.cpp` has them. 12 checks failed before.
+
+- New names. Programs of one project share libraries and runtime, so two
+  different ones can have 99% of their texts in common. Only the texts that no other program
+  of the release has say which is which. We compared 16,244 pairs of different
+  programs from 13 projects this way. With a limit of 9 in 10 none was taken for the other, with 8 in
+  10 it was three pairs. Two versions of the same program often stay below it when the
+  compiler or a library changed too, and then the old program is reported as before.
+- Among 588,134 pairs of libraries the limit let four through. They were copies or other builds
+  of the same library.
+- A library with a new name only counts when nothing loads the old name and the
+  release has a program.
+- Test programs are found by their name. A lone `test` stays a loss, because shells have a program
+  called so, and so does `speed-test`.
+- Sparkle 2 moved its services into its framework and renamed them in 2.2. The rule asks for the
+  same makers in both `Info.plist` files and for more programs in the framework than
+  before. One real step of this kind failed with 8 results and passes now.
+
+Not solved: a replacement that is a different program, and libraries that nothing in the release mentions.
+README.md says so under "Limits".
+
 ## Next
 
-1. Publish 0.3.1: the action workflow, the release, then the packages workflow
-   from the tag. README.md already names it.
+1. Publish 0.3.2 in the same way as 0.3.1.
 2. A second set of unused releases for the repaired rules, if there is time before 20 January. The list
    of names used so far is not in this repository.
 3. Until 20 January otherwise only bugs, unless one of the open questions is answered: the

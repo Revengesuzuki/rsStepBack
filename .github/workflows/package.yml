@@ -63,6 +63,12 @@ jobs:
           tool="$PACKAGE/rsstepback"
           ls -l "$PACKAGE"
           test "$("$tool" --version | tr -d '\r')" = "rsStepBack $VERSION"
+          if [ "$NAME" = macos ]; then
+            # The Intel half, translated by Rosetta because the runner has an Apple processor.
+            arch -x86_64 "$tool" --version
+            code=0; arch -x86_64 "$tool" "../$PACKAGE.zip" "$PACKAGE" --main none || code=$?
+            test "$code" = 0
+          fi
           mkdir without && cp ../README.md without
           code=0; "$tool" "../$PACKAGE.zip" without || code=$?
           test "$code" = 1
