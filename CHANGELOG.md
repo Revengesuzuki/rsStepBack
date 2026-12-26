@@ -2,10 +2,20 @@
 
 All versions so far are private releases. Dates are in UTC.
 
-## Not released yet
+## 0.3.6, 26 December 2026
 
-- Many hard links to one program with many functions no longer take long.
-- Tests for the memory that small archives may cost.
+0.3.5 was tested on 771 steps between releases that no rule had seen, mostly packages
+of registries. 18 of its 39 failing steps were false alarms. This version knows 14 of them.
+
+- The version of a library or a licence inside a program is no longer taken for the one of
+  the program. That also hid old builds under a new number.
+- A .NET library that no `.deps.json` lists any more is a note. .NET has it itself
+  or the application no longer needs it.
+- A program for another system than the one in the name of the release was a left-over. It
+  is a note when it is gone.
+- A source file in Rust that starts with `#![` is no script.
+- 10,000 hard links to a program with 5000 functions take a second instead of 17.
+- New tests for the memory and time that small archives may cost.
 
 ## 0.3.5, 26 December 2026
 

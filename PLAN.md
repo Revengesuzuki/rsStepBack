@@ -606,9 +606,56 @@ everyone who could use the old release can use the new one in the same way.
 Limits, as before: at most 1 in 20 results wrong and at most 1 in 10 failing steps a false alarm. The numbers of the
 first run go into README.md, and repairs do not change them.
 
+### Result of 0.3.5
+
+At 9 steps of three projects the address led to a web page instead of an archive. That leaves 771 steps of 222 projects.
+39 failed, with 154 results. All were checked with pefile, dnfile, lief, readers for zip, tar and squashfs in Python and
+by looking at the bytes.
+
+| | Found | Limit |
+| --- | ---: | ---: |
+| Wrong results | 35 of 154 (23%) | 5% |
+| Failing steps that are a false alarm | 18 of 39 (46%) | 10% |
+
+One more step stayed undecided: a plugin for printing is gone, and the newer library may have it inside.
+
+Wrong were:
+
+- 27 results that called a .NET library missing because something refers to it. The new release runs on a newer
+  .NET, and that has the library. The reference packages of .NET 3 to 10 show it.
+- 7 version numbers. They belonged to libraries in Rust and Go programs, and once to a licence. The other way round, a
+  library with the new number could hide an old build.
+- 1 source file in Rust, taken for a script because it starts with `#![`.
+
+The other false alarms:
+
+- 3 packages for one system without a program for another one, which had been left in them.
+- 3 .NET tools without libraries they no longer need.
+- 3 programs in Python or with a plugin, without libraries they no longer need or now get another way.
+- 1 tool with a new name, once for each of six versions of .NET.
+
+What changed after it. `tests/test_registry.cpp` has the cases, 24 checks failed before the repair, and each block
+also holds a real loss that must still fail:
+
+- Numbers in the path of a library, in the module list of Go and behind a licence are left out, unless the
+  name in front is the one of the program or the release.
+- The build tools of .NET write a list of all files from packages, `.deps.json`, and leave out what .NET has itself. A
+  library that was on it and is on none now is a note. Still listed and not there is a loss.
+- A program for another system than the one the release names is a note, when a program for that system is there.
+
+On the same steps 21 fail now, with 94 results. None is wrong. Four steps are a false alarm: the three
+programs that need fewer libraries and the tool with a new name. The one about printing stays undecided. Four other steps no longer fail although old
+versions of .NET are not enough any more. 0.3.5 had failed them for a wrong reason. README.md says that rsStepBack does not see this.
+
+The version check was also tried on each old build under the new number. 0.3.5 reported 289 of the 556 steps with
+a program and said "not checked" for 267. Now it is 296 and 260: 16 old builds are new on the list, and 9 are off it that
+only the number of a library had given away.
+
+Not measured: what 0.3.5 and the repaired version both miss. The second program of the first test is not at hand.
+
 ## Next
 
-1. The second set of unused releases above, and repairs for what it shows.
+1. A third set for the repaired rules, if there is time before 20 January, with macOS applications and AppImages in it.
 2. Until 20 January otherwise only bugs, unless one of the open questions is answered: the
    licence of the Windows function table, and a trial of the closest other tool.
 3. From 21 January audit and bug fixes only. Last release on 23 January, and only

@@ -40,7 +40,7 @@ To build it, you need a C++20 compiler and CMake 3.20 or newer:
 
 Run it after your build and before you publish:
 
-    - uses: Revengesuzuki/rsStepBack@v0.3.5
+    - uses: Revengesuzuki/rsStepBack@v0.3.6
       with:
         old: downloads/tool-1.4.zip
         new: dist/tool-1.5.zip
@@ -55,7 +55,7 @@ several times, once for each package.
 If the last release is on GitHub, the action can fetch it. Give the name of one
 file in it, with `*` for the parts that change:
 
-    - uses: Revengesuzuki/rsStepBack@v0.3.5
+    - uses: Revengesuzuki/rsStepBack@v0.3.6
       with:
         old-asset: tool-*-linux.zip
         new: dist/tool-1.5-linux.zip
@@ -109,7 +109,8 @@ a second copy of a library, Swift libraries that macOS has itself, and helpers o
 a framework that was updated. If something still loads it, the finding
 says which file. The system may have its own copy, and rsStepBack cannot know that.
 For .NET files the list of assemblies and native libraries they refer to counts
-in the same way.
+in the same way. A library from a package is a note when the old `.deps.json` lists it and no
+new one does. Then .NET has it itself, or the application does not need it any more.
 
 More than five programs or libraries missing from the same folder are one finding.
 
@@ -126,6 +127,10 @@ the same makers in their `Info.plist`.
 
 A Windows program for x86 can take the place of one for x64,
 because every Windows for x64 starts it.
+
+When the name of the new release names one system, as in `tool-1.5-win32-x64.zip`, a program for
+another system in it was a left-over, and it is a note when it is gone. On Linux the same goes for
+a program for the other kind of processor.
 
 An Intel program for macOS that loses a signature without a certificate is also
 a note, because only Apple's own processors insist on one.
@@ -151,12 +156,18 @@ searched for the number as text. The numbers to look for come from the names, su
 `tool-1.4.0.zip` or a single folder `tool-1.4.0` inside, or from `--old-version` and `--new-version`. If the old
 number is still in its old place and the new one is nowhere, that is a loss.
 An Electron application for Linux is listed as `NOT CHECKED`, because its number
-is in another file.
+is in another file. A number in the path of a library such as `some-lib-1.4.0/src`,
+in the module list of a Go program or behind the name of a licence does not count.
 
 We tried this on 193 steps between real releases. It confirmed 161 and said
 `NOT CHECKED` for 32, with no false loss. When the same old build was
 compared under the new number, it reported 158 of 193 and said `NOT CHECKED`
 for the other 35. Numbers with a single dot, such as 4.8, are too short to search for.
+
+On packages of registries it can check less. 556 steps of the second test below have a
+program. 0.3.6 confirmed 306 of them, failed 2 rightly, and said `NOT CHECKED` for 248. The
+same old build under the new number was reported in 296 and `NOT CHECKED` in 260. A release
+without a program has no version check.
 
 An AppImage often has its version in its menu entry as `X-AppImage-Version`. That
 number is compared when the last release had the right one there.
@@ -248,7 +259,7 @@ result, but not a file that is no JSON, such as a release:
 
     {
       "format": 1,
-      "rsstepback": "0.3.5",
+      "rsstepback": "0.3.6",
       "result": "lost",
       "old": "tool-1.4.zip",
       "new": "tool-1.5.zip",
@@ -265,16 +276,34 @@ it. `format` goes up when a field changes its meaning or disappears.
 
 ## How often it is wrong
 
-Expect about one false alarm in five failing runs from version 0.3.0. We
-took 1516 steps between releases of 330 projects by lot, none of which we had used before. 126 steps failed.
-In 25 of them nobody loses anything, for example because a program only got a new
-name or macOS now brings the library itself. 15 of the 214 single results were
-wrong. We wrote the limits down before the test, and both were missed.
+That depends on the kind of release. Twice we took steps between releases by lot,
+and wrote down before that at most 1 in 20 results may be wrong and at
+most 1 in 10 failing steps a false alarm. Both tests missed both limits.
 
-Version 0.3.1 knows 16 of those 25 cases. Version 0.3.2 has rules for new names, test
-programs and helpers that moved into a framework, the reasons behind most of the
-other nine. We have not run it on those steps again or on new releases, so we
-cannot say how often it is wrong now.
+| | 0.3.0 | 0.3.5 |
+| --- | ---: | ---: |
+| Releases | programs to download | mostly packages of registries |
+| Projects | 330 | 222 |
+| Steps | 1516 | 771 |
+| Steps that failed | 126 | 39 |
+| False alarms among them | 25 (20%) | 18 (46%) |
+| Wrong results | 15 of 214 (7%) | 35 of 154 (23%) |
+
+A false alarm is a step in which nobody loses anything, for example because a program only
+got a new name or macOS now brings the library itself. A wrong result says
+something that is not so.
+
+The second set came from npm, NuGet, Open VSX, PyPI, GitLab and one vendor. 27 of its wrong
+results were libraries that newer versions of .NET have themselves. Seven times
+rsStepBack took the version of a library or a licence for the one of the program.
+Most of the other false alarms were clean-ups: programs for
+another system that had been left in a package, and libraries the application
+no longer needed.
+
+Version 0.3.6 has rules for these. On the same steps 21 fail, four of them false alarms, and no
+result is wrong. The rules were made on these steps, so expect more elsewhere.
+
+After the first test 0.3.1 and 0.3.2 got rules for its false alarms in the same way.
 
 We tried the rule for new names on a project that had renamed 35 programs at once.
 It paired 27 of them on Linux, 34 on Windows and 2 on macOS, all correctly, and
@@ -366,6 +395,7 @@ not checked in 244, and 220 listed new Windows functions.
   loads or mentions but that nobody needs any more. Accept these in the file for `--accept`.
 - It reads files and never runs them, so it cannot promise that a program starts.
 - Functions looked up while running and files downloaded later are invisible.
+- It does not notice that a program needs a newer .NET.
 - AppImages of the first kind, with an ISO image inside, and those with LZ4, LZO
   or LZMA1 compression are listed as `NOT CHECKED`.
 - A signature is reported as present or absent. It is not verified.
