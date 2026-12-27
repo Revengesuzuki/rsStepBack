@@ -61,6 +61,8 @@ public:
         // Zeros mark the end. Some writers leave them out, and the
         // checksum of the packed file has already shown that nothing was cut off.
         while (at < file_.size() && !zeros(at)) at = header(at);
+        // Unless the program that wrote it was stopped behind a header for the next file.
+        if (at >= file_.size() && !next_.empty()) throw Damaged("ends too early");
         std::map<uint64_t, size_t> first;  // hard links start where their file does
         for (size_t i = 0; i < items_.size(); ++i)
             if (entries_[i].link.empty() && items_[i].problem.empty())
