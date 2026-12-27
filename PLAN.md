@@ -1124,7 +1124,32 @@ The pictures in the README came on the same day. The README has no section about
 
 This time the release was a draft until its packages were there. The workflow compared each package with the last release, 0.4.2, and lost nothing on any of the three
 systems. Then it added them, and after that the draft was published. The step that stops the workflow was skipped, because no comparison failed. So
-nobody has seen it stop one yet.
+nobody has seen it stop one yet. (Now it has been tried, see below.)
+
+## What the tests do not notice, 27 December 2026
+
+The step that stops the workflow was tried outside of GitHub. A script took the last three steps of `package.yml` with their order, conditions and commands,
+and ran them with a stand-in for `gh`. When the new package lacks its program, the comparison ends with 1, the step ends with 1 and nothing is added to the
+release. A package that is cut off gives 2, then 1, and nothing is added either. Without a loss the step is skipped and the package is added. GitHub itself
+has still not run into it.
+
+Then we changed `src/compare.cpp` and `src/squashfs.cpp` in 2032 places, one at a time: another comparison, "or" for "and", a number one higher, a line less. The
+quick tests noticed 1545 of these changes. We wrote tests for the rules that nothing watched, and now they notice 1664. We read through the other 368. Many of them change nothing that a
+release could show, or move a limit by one. A few rules for frameworks of macOS and for PyInstaller programs still have no test that notices every change. None of the new tests found a fault in the two files.
+
+`tests/test_rules.cpp` has most of the new tests. The others are in `tests/test_image.cpp`: an image that mksquashfs made with extended attributes, one with
+600 fragments, files that just fill a block, and the place of the image behind a program for x86.
+
+38 archives made by tar, xz, gzip, zip and mksquashfs in different ways served for the next trial. Read back, the files of the 36 that we can read were the
+same as before packing. We damaged copies of all of them in 201,519 ways, with checksums that fit again where the format has them, and read and compared them with
+the address and undefined behaviour checks. Nothing crashed and nothing took more than 2.3 GB at once.
+
+We also cut 23 of them, most at 4000 to 5700 places each. The packed ones are refused at every place but one, which is the seam between two xz streams. The plain
+tar archives, packed again after the cut, showed a fault: one that ends behind the long name of the next file was read without a word. 0.4.4 refuses it. One that ends
+between two files still looks complete, as it does for GNU tar.
+
+Last we followed README.md in an empty folder. The first example and the one for `--json` no longer matched the output, and nothing said where the program
+is after building it. The commands all worked. The packages and the action from another repository could not be tried here.
 
 ## Next
 
