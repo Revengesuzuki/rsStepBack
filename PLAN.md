@@ -1218,9 +1218,119 @@ libraries. On 1086 for Linux pyelftools agreed about the libraries and versions 
 file version. For 162 of them it listed other functions, mostly because it gives names to functions that a program asks for by number. llvm-objdump gave our list for 154 of these, and none for the
 other 8. dnfile agreed on the 11 with .NET code.
 
+### The command line, the JSON file and the folders, 27 December 2026
+
+The last four files, `main.cpp`, `json.cpp`, `binary.cpp` and `release.cpp`: 655 changes, and the quick tests with the one of the command line noticed 473. Now they notice 606 of 656.
+14 of the other 50 are in lines that only Windows runs or only a warning reaches. Most of the rest change a limit that never matters or one of two checks for the same thing.
+
+Two faults came out:
+
+- `rsstepback tool-1.4/ tool-1.5/`, with the slash that a shell adds at the end, did not know the name of the new release. With several programs in it the version was `NOT CHECKED` instead of a loss, and a program for
+  another system was not seen as a left-over. The same went for `.` as the new release. The test that failed is in `tests/cli.cmake`.
+- The files of a folder were read in the order in which the file system lists them, so the same two folders could give their findings in another order on another computer.
+
+`tests/test_compare.cpp` compares the check for UTF-8 with one that computes the number of each letter.
+
+## Fewer false alarms, for 0.4.6, 27 December 2026
+
+This part was written before any of the rules below existed. Development goes on until 20 January, so new rules are allowed again. The 22 false alarms
+of the eighth set are the reason for them, and we looked at the files of 15 of these steps before writing this down.
+
+The rules to try. Each turns a loss into a note or a warning, so the file is still listed:
+
+- number: a library for Windows or macOS that lies in the same folder under the same name with other numbers, when no other file fits and nothing in the new release
+  loads or names the old one. `libdemo.so.2` for `libdemo.so.1` is a note already.
+- ending: the same for a Python module that was a `.dll` and is a `.pyd` now.
+- unnamed: a library that a file of the last release named, when that file is still there and nothing in the new release names the library any more. The fourth
+  set had this rule under the name "narrow". It hid nothing there, but it turned no step either.
+- runtime: `mingwm10.dll` and `pthreadgc2.dll` belong to a compiler, as `libgcc_s` does. And a numbered library of MinGW, such as `libreadline8.dll`, that no file of the last release loaded or named.
+- field: a version of only zeros is none. When the version field of a Windows program is gone, that is a warning. A release called `tool-1_3_1.zip` has the version 1.3.1.
+
+How they are measured, on the 430 steps of the eighth set with the judgements from there:
+
+- All 38 steps with a real loss must still fail. Every finding that is no loss any more is looked at, and a rule that lowers a real one is out.
+- From each new release of the set we take libraries out that lie in the last release too, one at a time and at most three from each step. The same libraries must be reported as a loss as without the rules,
+  and at most 1 in 20 may become less.
+- A rule that turns no failing step stays out.
+
+What is left is then compared once on projects that no rule has seen, a ninth set. Its number goes into README.md as it is.
+
+### What the rules do on the eighth set
+
+This time all 616 files arrived, so 353 steps count instead of 345. 63 of them fail with 0.4.5. The two new ones have a real loss, which makes 40.
+
+| | 0.4.5 | All rules | Without "unnamed" | Limit |
+| --- | ---: | ---: | ---: | ---: |
+| Steps that fail | 63 | 48 | 50 | |
+| False alarms among them | 22 | 7 | 9 | |
+| Steps with a real loss that fail | 40 of 40 | 40 of 40 | 40 of 40 | all |
+| Libraries taken out that are still a loss | 625 of 625 | 611 of 625 | 612 of 625 | 95% |
+
+"unnamed" went out after the ninth set, see below. The numbered libraries of MinGW stayed.
+
+Two forms of the rules were too wide, and the trial with the libraries showed it:
+
+- "number" took `lang_18.dll` for the old name of `lang_13.dll`. These are languages. Now neither release may have a third file of the kind.
+- "unnamed" was content with a text that had the word "java" to excuse `libJava.so`. Now the file of the last release has to name the library with its ending. Only a program that names a Python module may leave the ending out.
+
+With all rules, each of the 14 libraries that became a note is one that no file of its release loads or names. 191 of the 205 that nothing loads at start are still a loss, and so are all 420 that something loads.
+
+By rule: "number" turned 6 steps, "ending" 1, "unnamed" 2, "runtime" 2 and "field" 4. "unnamed" and the numbered libraries of MinGW needed each other in one of them.
+
+Of the 7 false alarms that are left with all rules, 3 are programs that were dropped or replaced, in 2 the list that named the plugins is gone too or another file has the word, in 1 several numbers of one library lie side by
+side, and 1 is the step with the four scripts.
+
+## A ninth set, for 0.4.6, 27 December 2026
+
+This part was written before the first comparison and before we looked at any of its files. It asks how many false alarms are left on projects that
+the rules above have not seen.
+
+The set: 412 steps between releases of 120 projects on SourceForge, 595 files in all. The script is the one of the eighth set. It goes on where that one stopped in the list of Ubuntu 24.04,
+and then takes the projects that only the universe sections of 22.04, 20.04, 18.04, 16.04 and 14.04 name. No project of the eighth set is in it.
+The SHA-256 of the list of projects, versions, paths, sizes and MD5 is
+`0f3c78aae0915301e4bf69c412683940a94fea297664874ed3e1a8aa15013cbd`.
+
+How it is measured: once, as the eighth set, with the Linux program built from this branch after the rules are finished, and with 0.4.5 for comparison. Every step that fails with either of them is judged with the
+words of the sixth set. Every loss that became a note or a warning is judged too.
+
+Limits: at most 1 in 10 of the steps that fail is a false alarm, at most 1 in 20 results is wrong, and at least 19 in 20 of the steps with a real loss that fail with 0.4.5 still fail. The numbers go into
+README.md as they are, also when they break a limit. If the last limit breaks, the rule that hides the losses goes out again, and the README says what is left.
+
+### Result of the ninth set
+
+All 595 files arrived. 6 steps did not finish: five files are damaged and one has another format than its name says, and `gzip`, `xz` and Python refuse them too. In 60 the last release has no program or library. Two more
+are no steps between releases, because the script took the 64 in `x86.64` for a part of the version and compared files for two processors. We leave them out, although both fail. That leaves 344 steps of 99 projects.
+
+| | 0.4.5 | All rules | Without "unnamed" | Limit |
+| --- | ---: | ---: | ---: | ---: |
+| Steps that fail | 57 | 51 | 52 | |
+| False alarms among them | 22 | 17 | 17 | |
+| Undecided | 2 | 2 | 2 | |
+| False alarms without the undecided steps | 40% | 35% | 34% | 10% |
+| Steps with a real loss that fail | 33 of 33 | 32 of 33 | 33 of 33 | 95% |
+| Wrong results | | | 0 of 95 | 5% |
+
+The limit for false alarms is broken by far, and the rules do much less here than on the steps they were made from.
+
+The rule "unnamed" hid a real loss. An application for macOS had lost all 15 loaders for pictures. Its list of loaders was there, with nothing in it, because the tool that writes the list
+looks into the folder. The next release has them again. So a list that has forgotten a file does not show that somebody wanted that, and the same goes for the list of modules in a program made with PyInstaller. One hidden loss in 33 keeps the limit of 95%, but the rule is out: it turned
+no false alarm of this set, and the plan was to take no rule that hides a real loss.
+
+The other rules turned 5 steps, all of them false alarms. "number" turned 2, "field" 2 and the numbered libraries of MinGW 1. From the new releases we took libraries out as before: 635 of 638 are still a loss, and nothing names the other three.
+
+The 17 false alarms:
+
+- In 5 a program or library has a new name that no rule pairs. Three times a whole folder of them lost or got a few letters in front, such as `lib`.
+- In 5 another file does the work now, for example one library instead of 27 small ones.
+- In 6 nothing in the new release uses the missing files any more.
+- In 1 a script for installing a package is empty now. It had only printed a text.
+
+The results were checked with pefile, pyelftools, macholib and `unsquashfs`. Two steps lost a plugin that has another one for the same job next to it, and we could not decide whether anyone misses it.
+
+The mark of 1 in 10 may be out of reach for releases like these. What is left needs knowledge that the files do not have. README.md says so with the number.
+
 ## Next
 
-1. Until 20 January bugs, unless one of the open questions is answered: the
-   licence of the Windows function table, and a trial of the closest other tool.
+1. Until 20 January bugs. The trial with changes in the code is done for all files, and rules for new names of whole folders are the only idea left against false alarms.
 2. From 21 January audit and bug fixes only. Last release on 23 January, and only
    if something changed since the last one. Deadline 25 January.
