@@ -96,12 +96,17 @@ std::istringstream open_text(const std::string& path) {
     return std::istringstream(std::move(text));
 }
 
-// From "tool-1.2.3.zip", or else from a single folder "tool-1.2.3" inside.
-std::string version_of(const std::string& path, const rsb::Release& release) {
-    std::filesystem::path name = as_path(path);
+// "tool-1.5" for "tool-1.5/" too, and for "." in that folder.
+std::string name_of(const std::string& path) {
+    std::filesystem::path name = std::filesystem::absolute(as_path(path)).lexically_normal();
     if (!name.has_filename()) name = name.parent_path();
     const std::u8string text = name.filename().u8string();
-    if (const std::string found = rsb::version_in({text.begin(), text.end()}); !found.empty()) return found;
+    return {text.begin(), text.end()};
+}
+
+// From "tool-1.2.3.zip", or else from a single folder "tool-1.2.3" inside.
+std::string version_of(const std::string& path, const rsb::Release& release) {
+    if (const std::string found = rsb::version_in(name_of(path)); !found.empty()) return found;
     const std::string& first = release.entries()[0].path;
     const std::string top = first.substr(0, first.find('/') + 1);
     for (const rsb::Entry& e : release.entries())
@@ -194,8 +199,7 @@ int run(const std::vector<std::string>& args, std::string& json, rsb::Report& re
         if (releases[i]->entries().empty()) throw rsb::Damaged(paths[i] + ": has no files");
     }
 
-    const std::u8string name = as_path(paths[1]).filename().u8string();
-    options.name.assign(name.begin(), name.end());
+    options.name = name_of(paths[1]);
     for (size_t i = 0; i < 2; ++i) {
         std::string& version = i ? options.new_version : options.old_version;
         if (version.empty()) version = version_of(paths[i], *releases[i]);
