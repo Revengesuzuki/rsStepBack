@@ -1099,6 +1099,27 @@ The release was published before its packages were built. So the workflow wanted
 failed as it should, but the workflow went on and added them. The Linux package was compared with 0.4.1 afterwards. The workflow stops now when the
 comparison fails, and the next release has to be a draft until its packages are there. That has not been tried yet.
 
+## Audit of 0.4.2, 27 December 2026
+
+The code that came with 0.4.2: which AppImages of two releases belong together, what a program in one of them can load, what an AppImage
+starts, the versions with a zero at the end, the packages in `.asar` archives and the mark of an AppImage. CHANGELOG.md has the
+faults under 0.4.3. Their tests are in `tests/test_catalogue.cpp`, and each one failed before the repair.
+
+The worst one is older again. rsStepBack looked for the old copy of a library from the place where the program is now. When a
+folder between the top of the release and the program had the version in its name, it took the library for the one of
+another program, and the loss was only a note. No set showed that. A zip file with one folder is compared without that
+folder, and the AppImages were compared as single files.
+
+We tried two properties on random releases. An AppImage must lose the same alone, under a new name and next to another one.
+In 5 of 40,000 it did not, all with two programs of one name or with a new name. rsStepBack compares the texts of such a program with all others in the
+release, and the second AppImage has some of them too. That stays as it is. And a release must lose the same whether the folder in it is called `tool-1.4`, `tool-1.5` or nothing. That held for all 40,000.
+
+Then we compared 0.4.2 with this version on 493 steps between releases of 232 projects on SourceForge, 71 of them AppImages. The findings are the same in
+every step, and 29 steps fail. The rule for two programs with one name was in for the last 231 of them. So the repairs brought no new false alarm there, and none of these releases
+shows one of the faults. We did not judge the findings again.
+
+The pictures in the README came on the same day. The README has no section about use, so that picture is not in the repository, and neither is the drawing without words.
+
 ## Next
 
 1. Until 20 January bugs, unless one of the open questions is answered: the

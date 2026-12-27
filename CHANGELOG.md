@@ -2,6 +2,22 @@
 
 All versions so far are private releases. Dates are in UTC.
 
+## 0.4.3, 27 December 2026
+
+An audit of the code that came with 0.4.2. Every fault has a test that failed before. Some are older and
+do not need an AppImage.
+
+- A lost library was only a note when it lay next to its program in a folder with the number of the release in its name,
+  such as `app-1.4.0/`. That includes an AppImage in a zip file or folder. The folder that holds the whole
+  release was never affected. Now the loss fails the run when the new program still loads the library.
+- When one AppImage lost a program or library and another one in the same release got one with that name, nothing was reported.
+- When all AppImages of a release put the same program into another folder, its needs were not compared.
+- When one of several AppImages got a new name, a library that it lost was only a note.
+- When two programs had one name and only one of that name was left in a new folder, both counted as moved. Now one of them is missing.
+- A library for another processor counted as shipped. So a higher need for libstdc++ was not reported when only a copy for x86 was left.
+- A Python script in an AppImage that lost its mark as executable fails the run again when the AppImage starts a link to it.
+- From 1.9.7.0 to 1.9.7.1 a program that only says 1.9.7 was called the old version. Now that is `NOT CHECKED`.
+
 ## 0.4.2, 26 December 2026
 
 An audit of 0.4.1, and a test on 26 steps between AppImages that lost a numbered library. Every fault has a test that failed before.

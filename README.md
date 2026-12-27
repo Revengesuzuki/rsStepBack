@@ -46,7 +46,7 @@ To build it, you need a C++20 compiler and CMake 3.20 or newer:
 
 Run it after your build and before you publish:
 
-    - uses: Revengesuzuki/rsStepBack@v0.4.2
+    - uses: Revengesuzuki/rsStepBack@v0.4.3
       with:
         old: downloads/tool-1.4.zip
         new: dist/tool-1.5.zip
@@ -61,7 +61,7 @@ processors. A job can use it several times, once for each package, and builds it
 If the last release is on GitHub, the action can fetch it. Give the name of one
 file in it, with `*` for the parts that change:
 
-    - uses: Revengesuzuki/rsStepBack@v0.4.2
+    - uses: Revengesuzuki/rsStepBack@v0.4.3
       with:
         old-asset: tool-*-linux.zip
         new: dist/tool-1.5-linux.zip
@@ -114,9 +114,10 @@ fails the run, and so does everything else in the table. [How often it is wrong]
 
 An AppImage starts one program, and that one starts the others. When another one needs a newer
 glibc or libstdc++ now, but no newer one than the first program did in the last release, it is a note.
-A module of Python or an example under `share/doc` that is no longer marked as executable is a note there too.
+A module of Python or an example under `share/doc` that is no longer marked as executable is a note there too, unless the
+AppImage starts a link that leads to it.
 
-When a release has several AppImages, a library that only another one of them brings counts as missing.
+When a release has several AppImages, a program or library that only another one of them brings counts as missing.
 
 `GLIBCXX` and `CXXABI` are both versions of libstdc++. When one of them rises, but the last release already needed a
 libstdc++ that has it, that is a note.
@@ -127,7 +128,7 @@ new list does not have its package any more and no code in the archive asks for 
 A newly needed library fails the run only when the system certainly does not
 have it: on Windows a name such as `libusb-1.0.dll` and the Visual Studio
 runtime, on macOS a path of Homebrew or MacPorts, or one next to the program
-where no file is. Any other one is a note. If the last release already made
+where no file is. A library for another processor does not count as being there. Any other one is a note. If the last release already made
 people install the Visual Studio runtime, more files of the same runtime are
 fine. When it was another program that needed it, there is a note.
 
@@ -295,7 +296,7 @@ result, but not a file that is no JSON, such as a release:
 
     {
       "format": 1,
-      "rsstepback": "0.4.2",
+      "rsstepback": "0.4.3",
       "result": "lost",
       "old": "tool-1.4.zip",
       "new": "tool-1.5.zip",
