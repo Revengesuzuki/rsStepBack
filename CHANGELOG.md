@@ -2,6 +2,13 @@
 
 All versions so far are private releases. Dates are in UTC.
 
+## 0.4.4, 27 December 2026
+
+- A tar archive that ends behind the header with a long name or other details of the next file is refused with code 2. That happens when
+  the program that writes it is stopped, and the packed file around it is whole. Before, the files that never came were only listed as missing.
+- README.md shows what the program prints today for its first example and for `--json`, and says where the program is after building it.
+- More tests for rules in `src/compare.cpp` and for AppImages.
+
 ## 0.4.3, 27 December 2026
 
 An audit of the code that came with 0.4.2. Every fault has a test that failed before. Some are older and

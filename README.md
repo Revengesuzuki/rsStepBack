@@ -16,8 +16,8 @@ Output for two small test archives:
         old  2.34  GLIBC_2.34 from libc.so.6 (__libc_start_main)
         new  2.38  GLIBC_2.38 from libc.so.6 (__isoc23_strtol)
         also bin/tool-helper
-    NOT CHECKED  version  (release)
-        new  several programs, name one with --main
+    NOT CHECKED  version  bin/tool
+        new  no version field inside, and 1.5 is too short to search for
 
     Lost: 1. Warnings: 0, accepted: 0, notes: 0, not checked: 1.
 
@@ -39,6 +39,9 @@ To build it, you need a C++20 compiler and CMake 3.20 or newer:
     cmake -S . -B build
     cmake --build build --config Release
     ctest --test-dir build -C Release
+    cmake --install build --config Release --prefix here
+
+The program is then `here/bin/rsstepback`, and `--help` lists its options.
 
 ## In a GitHub workflow
 
@@ -46,7 +49,7 @@ To build it, you need a C++20 compiler and CMake 3.20 or newer:
 
 Run it after your build and before you publish:
 
-    - uses: Revengesuzuki/rsStepBack@v0.4.3
+    - uses: Revengesuzuki/rsStepBack@v0.4.4
       with:
         old: downloads/tool-1.4.zip
         new: dist/tool-1.5.zip
@@ -61,7 +64,7 @@ processors. A job can use it several times, once for each package, and builds it
 If the last release is on GitHub, the action can fetch it. Give the name of one
 file in it, with `*` for the parts that change:
 
-    - uses: Revengesuzuki/rsStepBack@v0.4.3
+    - uses: Revengesuzuki/rsStepBack@v0.4.4
       with:
         old-asset: tool-*-linux.zip
         new: dist/tool-1.5-linux.zip
@@ -296,13 +299,15 @@ result, but not a file that is no JSON, such as a release:
 
     {
       "format": 1,
-      "rsstepback": "0.4.3",
+      "rsstepback": "0.4.4",
       "result": "lost",
       "old": "tool-1.4.zip",
       "new": "tool-1.5.zip",
-      "count": {"lost": 1, "warning": 0, "accepted": 0, "note": 0, "not checked": 0},
+      "count": {"lost": 1, "warning": 0, "accepted": 0, "note": 1, "not checked": 1},
       "findings": [
-        {"level": "lost", "check": "gone", "files": ["bin/helper"], "old": "program", "new": "not in the new release"}
+        {"level": "lost", "check": "gone", "files": ["bin/helper"], "old": "program", "new": "not in the new release"},
+        {"level": "note", "check": "size", "files": ["(release)"], "old": "31.9 kB", "new": "16.0 kB, 0.50 times the old size"},
+        {"level": "not checked", "check": "version", "files": ["bin/tool"], "old": "", "new": "no version field inside, and 1.5 is too short to search for"}
       ]
     }
 
@@ -484,6 +489,9 @@ not checked in 244, and 220 listed new Windows functions.
 - A signature is reported as present or absent. It is not verified.
 - Input is a folder, a zip, tar.gz or tar.xz file, an AppImage or a single
   program. Unpack `.7z`, `.tar.zst` and installers first.
+- When a tar archive ends between two files because writing it was stopped, it looks complete. The files that never came are missing then,
+  and missing data files are only notes.
+- A tar.xz file that was packed with a filter such as `xz --x86` cannot be read, and the comparison stops with code 2.
 - A tar.gz or tar.xz file is unpacked in memory and may hold up to 2 GB. In a zip file each
   file may have up to 2 GB.
 - Hard links count with their full size. All files of a tar archive may have 16 GB

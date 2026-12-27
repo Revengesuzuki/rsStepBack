@@ -49,6 +49,71 @@ static void images() {
     DAMAGED("compression 5", open_squashfs(other, 0));
 }
 
+// The longer forms for files, links and folders, which come with extended attributes.
+static void attributes() {
+    const auto r = open_squashfs(image_attributes, 0);
+    const auto& e = r->entries();
+    CHECK(e.size() == 6 && e[0].path == "a/big" && e[0].executable && e[0].size == 4500);
+    const auto big = r->read(0);
+    CHECK(big.size() == 4500 && std::string(big.begin(), big.begin() + 10) == "big1 big2 " && std::string(big.end() - 10, big.end()) == "big9 big0 ");
+    CHECK(e[3].path == "a/link" && e[3].link == "one" && r->read(1) == bytes("step back") && r->read(5) == bytes("another end"));
+    // A file, one with the same content, another name for that one, and one with a content of its own.
+    CHECK(e[1].path == "a/copy" && e[2].path == "a/hard" && e[4].path == "a/one" && e[1].same == no_entry && e[2].same == 1 && e[4].same == 1 && e[5].same == no_entry);
+}
+
+// The last block of a file is shorter, or it is just full.
+static void blocks() {
+    for (const size_t size : {size_t{1}, size_t{131071}, size_t{131072}, size_t{131073}, size_t{262144}}) {
+        Data content(size);
+        for (size_t i = 0; i < size; ++i) content[i] = static_cast<uint8_t>(i * i >> 7);
+        const auto r = open_squashfs(make_squashfs(content, 1, false), 0);
+        CHECK(r->read(0) == content && r->read(0, 5) == Data(content.begin(), content.begin() + static_cast<std::ptrdiff_t>(std::min<size_t>(size, 5))));
+    }
+}
+
+static void many_fragments() {
+    // The place of 512 of them fits into one piece of the table.
+    const Data image = make_fragments(600);
+    const auto r = open_squashfs(image, 0);
+    CHECK(r->entries().size() == 600);
+    for (const uint32_t i : {0u, 1u, 511u, 512u, 513u, 599u}) CHECK(r->read(i) == Data{static_cast<uint8_t>(i)});
+    const auto changed = [&](size_t at, uint64_t value, unsigned size) {
+        Maker m;
+        m.data = image, m.put(at, value, size);
+        return m.data;
+    };
+    DAMAGED("fragment does not exist", open_squashfs(changed(16, 599, 4), 0)->read(599));
+    DAMAGED("folder inside itself", open_squashfs(make_fragments(1, true), 0));
+    DAMAGED("not a squashfs 4 image", open_squashfs(changed(28, 3, 2), 0));
+    DAMAGED("not a squashfs 4 image", open_squashfs(changed(0, 0x73717369, 4), 0));
+    for (const uint32_t size : {4095u, (1u << 20) + 1}) DAMAGED("block size", open_squashfs(changed(12, size, 4), 0));
+    CHECK(open_squashfs(changed(12, 1 << 20, 4), 0)->entries().size() == 600);
+}
+
+// The image starts behind the section table, whose place and size are at other places in a program for x86.
+static void where_it_starts() {
+    for (const bool wide : {true, false}) {
+        ElfOptions o;
+        o.wide = wide, o.machine = wide ? 62 : 3;
+        const Data program = make_elf(o);
+        const size_t end = program.size() + 3 * 40;
+        Maker m;
+        m.data = program;
+        m.put(wide ? 40 : 32, program.size(), wide ? 8 : 4), m.put(wide ? 58 : 46, 40, 2), m.put(wide ? 60 : 48, 3, 2), m.put(end - 1, 0, 1);
+        CHECK(!find_image(Bytes(m.data)) && !is_appimage(Bytes(m.data)));
+        const std::string mark = "DWARFS", close = "DWARFT";
+        Data other = m.data, text = m.data;
+        other.insert(other.end(), mark.begin(), mark.end()), text.insert(text.end(), close.begin(), close.end());
+        CHECK(is_appimage(Bytes(other)) && !is_appimage(Bytes(text)));
+        text[8] = 'A';
+        CHECK(!is_appimage(Bytes(text)));
+        text[9] = 'I';
+        CHECK(is_appimage(Bytes(text)));
+        m.data.insert(m.data.end(), image_zstd.begin(), image_zstd.end());
+        CHECK(find_image(Bytes(m.data)) == end);
+    }
+}
+
 static void releases() {
     const Data app = appimage(image_zstd);
     const auto r = open_images(release({{"a.txt", {'x'}}, {"Tool.AppImage", app}, {"b.txt", {'y'}}}));
@@ -199,6 +264,10 @@ static void marks() {
 
 int main() {
     unpacking();
+    attributes();
+    blocks();
+    many_fragments();
+    where_it_starts();
     many_in_archives();
     marks();
     images();

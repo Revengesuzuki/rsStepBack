@@ -85,6 +85,9 @@ static void names() {
 
 static void contents() {
     CHECK(open_tar(make_gz(make_tar({{"a", bytes("hello")}}, false)))->read(0) == bytes("hello"));
+    // But a longer name with no file behind it can only be half an archive.
+    DAMAGED("ends too early", open_tar(make_gz(make_tar({{"a", bytes("hello")}, pax("path", "b")}, false))));
+    DAMAGED("ends too early", open_tar(make_gz(make_tar({{"a", bytes("hello")}, {"././@LongLink", bytes("b"), 'L'}}, false))));
     // The size as a pax record and as a binary number.
     Data tar = make_tar({pax("size", "5"), {"a", bytes("hello")}});
     std::fill_n(tar.begin() + 1024 + 124, 11, uint8_t{'0'});

@@ -569,6 +569,50 @@ inline Data make_squashfs(const Data& content, size_t count, bool apart) {
     return m.data;
 }
 
+// A squashfs image in which every file is one byte, the lowest one of its number, in a fragment of its own.
+// Nothing in it is packed. With `loop` the only entry is the folder itself.
+inline Data make_fragments(size_t count, bool loop = false) {
+    const auto number = [](Data& d, uint64_t v, unsigned bytes) {
+        for (; bytes; --bytes, v >>= 8) d.push_back(static_cast<uint8_t>(v));
+    };
+    // Tables are cut into pieces of 8 KB with their size in front.
+    const auto pieces = [&](const Data& d) {
+        Data out;
+        for (size_t at = 0; at < d.size(); at += 8192) {
+            const size_t n = std::min<size_t>(8192, d.size() - at);
+            number(out, 0x8000 | n, 2);
+            out.insert(out.end(), d.begin() + static_cast<std::ptrdiff_t>(at), d.begin() + static_cast<std::ptrdiff_t>(at + n));
+        }
+        return out;
+    };
+    const auto place = [](size_t at) { return at / 8192 * 8194 << 16 | at % 8192; };
+    Data content, inodes, list, parts;
+    for (size_t i = 0; i < count; ++i) {
+        const std::string name = std::to_string(100'000 + i);
+        number(list, 0, 4), number(list, (loop ? 0 : place(inodes.size())) >> 16, 4), number(list, 1, 4);
+        number(list, loop ? 0 : place(inodes.size()) & 0xffff, 2), number(list, 0, 2), number(list, loop ? 1 : 2, 2), number(list, name.size() - 1, 2);
+        list.insert(list.end(), name.begin(), name.end());
+        number(parts, 96 + i, 8), number(parts, 1 << 24 | 1, 4), number(parts, 0, 4);
+        content.push_back(static_cast<uint8_t>(i));
+        if (loop) break;
+        number(inodes, 2, 2), number(inodes, 0644, 2), number(inodes, 0, 8), number(inodes, i + 1, 4);
+        number(inodes, 0, 4), number(inodes, i, 4), number(inodes, 0, 4), number(inodes, 1, 4);
+    }
+    const uint64_t root = place(inodes.size());
+    number(inodes, 8, 2), number(inodes, 0755, 2), number(inodes, 0, 8), number(inodes, count + 1, 4);
+    number(inodes, 2, 4), number(inodes, list.size() + 3, 4), number(inodes, 0, 8), number(inodes, 0, 8);
+    const Data table = pieces(inodes), names = pieces(list), places = pieces(parts);
+    Data index;
+    const size_t at = 96 + content.size(), third = at + table.size() + names.size();
+    for (size_t i = 0; i < parts.size(); i += 8192) number(index, third + i / 8192 * 8194, 8);
+    Maker m;
+    m.put(0, 0x73717368, 4), m.put(12, 4096, 4), m.put(16, content.size(), 4), m.put(20, 1, 2), m.put(28, 4, 2), m.put(32, root, 8);
+    m.put(40, third + places.size() + index.size(), 8), m.put(64, at, 8), m.put(72, at + table.size(), 8);
+    m.put(80, third + places.size(), 8), m.put(95, 0, 1);
+    for (const Data& part : {content, table, names, places, index}) m.data.insert(m.data.end(), part.begin(), part.end());
+    return m.data;
+}
+
 // A release that lives in memory.
 inline std::unique_ptr<rsb::Release> release(const std::vector<ZipItem>& items) {
     return rsb::open_zip(make_zip(items));
