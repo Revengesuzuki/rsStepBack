@@ -1083,6 +1083,20 @@ private:
         return nullptr;
     }
 
+    // The oldest macOS for the main program of an application. When its Info.plist does not
+    // say which one that is, the one for the oldest macOS counts.
+    std::optional<Version> main_program_macos(const std::string& plist) const {
+        const auto main = plist_text(old_.text_of(plist), "CFBundleExecutable");
+        std::optional<Version> out;
+        for (const File& f : old_.files) {
+            if (!f.binary.program || folder(f.path) != folder(plist) + "MacOS/") continue;
+            const auto oldest = old_.oldest_macos(f);
+            if (main && base_name(f.path) == *main) return oldest;
+            if (oldest && (!out || newer(*out, *oldest))) out = oldest;
+        }
+        return out;
+    }
+
     // The Finder refuses to open an application on an older macOS than this.
     void applications() {
         for (const auto& [a, b] : pairs_) {
@@ -1092,9 +1106,7 @@ private:
             auto before = plist_number(old_.text(a), key);
             const auto now = plist_number(new_.text(b), key);
             const bool named = before.has_value();
-            if (!named)  // then the main program says it
-                for (const File& f : old_.files)
-                    if (f.binary.program && folder(f.path) == folder(old_.files[a].path) + "MacOS/") before = old_.oldest_macos(f);
+            if (!named) before = main_program_macos(old_.files[a].path);
             if (!now || (before && !newer(*now, *before))) continue;
             if (const size_t outer = path.find(".app/Contents/"); outer + 24 != path.size()) {
                 // An application inside another one is not started where the outer one is refused.

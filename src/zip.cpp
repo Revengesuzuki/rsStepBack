@@ -22,8 +22,11 @@ public:
         uint64_t count = file_.u16(end + 10), size = file_.u32(end + 12), start = file_.u32(end + 16);
         uint64_t stop = end, most = 0xffff;
         if (end >= 20 && file_.u32(end - 20) == 0x07064b50) {  // zip64
+            const auto record = [&](uint64_t at) { return file_.has(at, 56) && file_.u32(at) == 0x06064b50; };
             uint64_t at = file_.u64(end - 12);
-            if (!file_.has(at, 56) || file_.u32(at) != 0x06064b50) throw Damaged("zip64 end record missing");
+            // With other data in front the place is wrong, but the record still lies right before this one.
+            if (!record(at) && end >= 76) at = end - 76;
+            if (!record(at)) throw Damaged("zip64 end record missing");
             count = file_.u64(at + 32), size = file_.u64(at + 40), start = file_.u64(at + 48);
             stop = at, most = UINT64_MAX;
         }
