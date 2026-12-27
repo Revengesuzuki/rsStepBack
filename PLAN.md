@@ -1329,6 +1329,11 @@ The results were checked with pefile, pyelftools, macholib and `unsquashfs`. Two
 
 The mark of 1 in 10 may be out of reach for releases like these. What is left needs knowledge that the files do not have. README.md says so with the number.
 
+### The packages of 0.4.6
+
+The workflow compared each package with 0.4.5 and lost nothing on any of the three systems. The step that stops it was skipped again. The tests on GitHub
+took 4 minutes and 54 seconds of the 5 that they had, on a slow day with a long queue, so they have 8 now.
+
 ## Next
 
 1. Until 20 January bugs. The trial with changes in the code is done for all files, and rules for new names of whole folders are the only idea left against false alarms.
