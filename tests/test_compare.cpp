@@ -263,6 +263,47 @@ static void json() {
     r.error = "why";
     CHECK(to_json(r).find("\"result\": \"not finished\",\n  \"error\": \"why\"") != std::string::npos);
     CHECK(to_json(r).find("findings") == std::string::npos);
+
+    r = {};
+    CHECK(to_json(r).ends_with("  \"findings\": []\n}\n"));
+    r.now = "\x0f\x10\x1f \x7f\x80";
+    CHECK(to_json(r).find("\"new\": \"\\u000f\\u0010\\u001f \\u007f\\ufffd\"") != std::string::npos);
+}
+
+// Every start of up to four bytes that UTF-8 has a rule for. What counts as valid is computed
+// from the number of the letter here, not looked up byte by byte.
+static void letters() {
+    const auto valid = [](const std::string& s) {
+        const auto byte = [&](size_t i) { return static_cast<uint8_t>(s[i]); };
+        uint32_t letter = s.size() == 2 ? byte(0) & 0x1f : s.size() == 3 ? byte(0) & 0x0f : byte(0) & 0x07;
+        for (size_t i = 1; i < s.size(); ++i) {
+            if (byte(i) >> 6 != 2) return false;
+            letter = letter << 6 | (byte(i) & 0x3f);
+        }
+        if (static_cast<unsigned>(byte(0) >> (7 - s.size())) != (1u << (s.size() + 1)) - 2) return false;
+        const uint32_t least = s.size() == 2 ? 0x80 : s.size() == 3 ? 0x800 : 0x10000;
+        return letter >= least && letter <= 0x10ffff && letter >> 11 != 0x1b;
+    };
+    size_t wrong = 0;
+    const auto look = [&](const std::string& s) {
+        const auto first = static_cast<uint8_t>(s[0]);
+        if (first >= 0xc0 && first < (s.size() == 3 ? 0xe0 : s.size() == 4 ? 0xf0 : 0)) return;  // a shorter letter and more
+        Report r;
+        r.before = s;
+        // A piece at the end of the text must not take the quotation mark with it.
+        const bool whole = to_json(r).find("\"old\": \"" + s + "\",\n") != std::string::npos;
+        wrong += whole != valid(s);
+    };
+    for (int first = 0x80; first < 0x100; ++first)
+        for (const int second : {0x41, 0x7f, 0x80, 0x8f, 0x90, 0x9f, 0xa0, 0xbf, 0xc0}) {
+            const std::string two{static_cast<char>(first), static_cast<char>(second)};
+            look(two);
+            for (const char third : {'\x41', '\x7f', '\x80', '\xbf', '\xc0'}) {
+                look(two + third);
+                for (const char fourth : {'\x41', '\x7f', '\x80', '\xbf', '\xc0'}) look(two + third + fourth);
+            }
+        }
+    CHECK(wrong == 0);
 }
 
 static void mentions() {
@@ -763,6 +804,7 @@ int main() {
     absent_libraries();
     signers();
     json();
+    letters();
     mentions();
     files();
     permissions();

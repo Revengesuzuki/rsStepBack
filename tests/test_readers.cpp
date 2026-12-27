@@ -373,11 +373,14 @@ static void others() {
     CHECK(read(dos).format == Format::none);
     dos[0x18] = 0x40;
     DAMAGED("readable PE header", read(dos));
+    CHECK(read({'M', 'Z', 1, 2, 3, 4}).format == Format::none);  // too short for either
     // Java 17 class file: same start as a universal macOS file.
     CHECK(read({0xca, 0xfe, 0xba, 0xbe, 0, 0, 0, 61, 0, 1, 2, 3}).format == Format::none);
 
     CHECK((parse_version("2.34") == Version{2, 34}));
     for (const char* bad : {"", ".", "2.", "2..3", "a", "2.3a", "99999999999999999999"}) CHECK(!parse_version(bad));
+    for (const char* large : {"1844674407370955159", "18446744073709551609"}) CHECK(to_string(*parse_version(large)) == large);
+    CHECK(!parse_version("18446744073709551616"));
 }
 
 int main() {

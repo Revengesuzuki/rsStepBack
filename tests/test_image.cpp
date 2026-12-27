@@ -216,6 +216,85 @@ static void in_archives() {
     CHECK(!find(found, Level::note, "files") && lost(found) == 0 && find(found, Level::unknown, "packed"));
 }
 
+// An AppImage, and another name for it. The files inside the second one stand for those in the first.
+static void copies() {
+    const Data app = appimage(image_attributes);
+    const auto r = open_images(open_tar(make_gz(make_tar({{"text", {'x'}}, {"a", app}, {"b", {}, '1', "a"}, {"more", {}, '1', "text"}, {"last", {'y'}}, {"most", {}, '1', "last"}}))));
+    const auto& e = r->entries();
+    CHECK(e.size() == 18);
+    if (e.size() != 18) return;
+    CHECK(e[17].path == "most" && e[17].same == 16 && r->read(17) == bytes("y"));
+    CHECK(e[1].opened && e[8].path == "b" && e[8].opened && e[8].same == 1 && e[15].path == "more" && e[15].same == 0);
+    for (size_t i = 0; i < 6; ++i) {
+        CHECK(e[9 + i].path == "b" + e[2 + i].path.substr(1) && r->read(9 + i) == r->read(2 + i) && !e[2 + i].opened);
+        const size_t inside = i == 2 || i == 4 ? 3 : no_entry;  // twice in the image itself, see attributes()
+        CHECK(e[2 + i].same == inside && e[9 + i].same == (inside == no_entry ? 2 + i : inside));
+    }
+
+    // A broken file next to one is still noticed.
+    Data zip = make_zip({{"a", app}, {"b", bytes("step back")}});
+    const std::string stored = "step back";
+    *std::find_end(zip.begin(), zip.end(), stored.begin(), stored.end()) ^= 1;
+    const auto both = open_images(open_zip(zip));
+    both->check(1);
+    DAMAGED("checksum", both->check(both->entries().size() - 1));
+
+    // The reason why it cannot be read counts for both.
+    for (const bool broken : {false, true}) {
+        Data other = image_gzip;
+        if (broken)
+            other.resize(other.size() / 2);
+        else
+            other[20] = 5;
+        const auto closed = open_images(open_tar(make_gz(make_tar({{"a", appimage(other)}, {"b", {}, '1', "a"}}))));
+        CHECK(closed->entries().size() == 2 && !closed->entries()[0].problem.empty() && closed->entries()[1].problem == closed->entries()[0].problem);
+        CHECK(closed->entries()[0].broken == broken && closed->entries()[1].broken == broken);
+    }
+    // In a format that nobody here can read.
+    Data dwarfs = make_elf();
+    dwarfs[8] = 'A', dwarfs[9] = 'I', dwarfs[10] = 2;
+    dwarfs.resize(dwarfs.size() + 5000);
+    CHECK(open_images(release({{"a", dwarfs}}))->entries()[0].problem == "not a squashfs image");
+}
+
+// Folders, single files and what is neither.
+static void on_disk() {
+    namespace fs = std::filesystem;
+    const fs::path root = fs::temp_directory_path() / "rsstepback-folder-test";
+    fs::remove_all(root);
+    fs::create_directories(root / "b/c");
+    const auto write = [&](const std::string& name, const Data& d) {
+        std::ofstream(root / name, std::ios::binary).write(reinterpret_cast<const char*>(d.data()), static_cast<std::streamsize>(d.size()));
+    };
+    for (const char* name : {"z", "b/c/tool", "b/a", "a.txt"}) write(name, bytes(name));
+    const auto r = open_release(root);
+    const auto& e = r->entries();
+    // In the same order on every file system.
+    CHECK(e.size() == 4 && e[0].path == "a.txt" && e[1].path == "b/a" && e[2].path == "b/c/tool" && e[3].path == "z");
+    CHECK(e.size() == 4 && e[2].size == 8 && r->read(2) == bytes("b/c/tool") && r->read(2, 3) == bytes("b/c"));
+#ifndef _WIN32
+    CHECK(r->knows_executable());
+    fs::permissions(root / "z", fs::perms::owner_exec, fs::perm_options::add);
+    fs::permissions(root / "a.txt", fs::perms::group_exec, fs::perm_options::add);
+    fs::create_symlink("c/tool", root / "b/link");
+    const auto again = open_release(root);
+    const auto& f = again->entries();
+    CHECK(f.size() == 5 && f[4].executable && !f[0].executable && !f[1].executable);
+    CHECK(f.size() == 5 && f[3].path == "b/link" && f[3].link == "c/tool" && f[3].size == 0);
+#endif
+    // A download is one file without permissions, so it counts as one that can be started.
+    write("one", appimage(image_attributes));
+    const auto one = open_release(root / "one");
+    CHECK(one->entries().size() == 7 && one->entries()[0].path == "AppImage runtime" && one->entries()[0].executable && one->entries()[0].opened);
+    CHECK(one->entries().size() == 7 && one->entries()[2].same == no_entry && one->entries()[3].same == 2 && one->entries()[5].same == 2);
+    CHECK(one->entries().size() == 7 && one->read(3) == bytes("step back"));
+    DAMAGED("does not exist", open_release(root / "missing"));
+#ifndef _WIN32
+    DAMAGED("neither a folder nor a regular file", open_release("/dev/null"));
+#endif
+    fs::remove_all(root);
+}
+
 // Several AppImages whose names alone do not say which two belong together.
 static void many_in_archives() {
     const Data app = appimage(image_zstd);
@@ -273,5 +352,7 @@ int main() {
     images();
     releases();
     in_archives();
+    copies();
+    on_disk();
     return result();
 }

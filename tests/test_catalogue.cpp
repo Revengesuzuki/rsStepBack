@@ -558,6 +558,117 @@ static void name_of_another_processor() {
     CHECK(find(run({{"tool.exe", before}}, {{"tool.exe", now}, {"libshape.dll", make_pe(p)}}, numbers("", "")), Level::lost, "library"));
 }
 
+// A library for Windows and what others say about it.
+static Data dll(const std::string& says = {}, std::vector<std::string> loads = {"KERNEL32.dll"}, uint16_t machine = 0x8664) {
+    PeOptions o;
+    o.library = true, o.version = {}, o.machine = machine, o.wide = machine != 0x14c, o.imports = {};
+    for (const std::string& l : loads) o.imports.push_back({l, {"f"}});
+    Data d = make_pe(o);
+    d.insert(d.end(), says.begin(), says.end());
+    return d;
+}
+
+static Data windows_program(const std::string& loads) {
+    PeOptions o;
+    o.version = {}, o.imports = {{loads, {"f"}}};
+    return make_pe(o);
+}
+
+static void other_numbers() {
+    // The number of the release is part of the name.
+    const ZipItem demo13{"bin/az13_rt.dll", dll()}, demo14{"bin/az14_rt.dll", dll()}, demo15{"bin/az15_rt.dll", dll()}, readme{"readme.txt", text("text")};
+    const auto o = numbers("1.3", "1.4");
+    auto r = run({demo13, readme}, {demo14, readme}, o);
+    CHECK(lost(r) == 0 && find(r, Level::note, "renamed") && find(r, Level::note, "renamed")->before == demo13.name && find(r, Level::note, "renamed")->path == demo14.name);
+    // Something still names the old one, in capital letters or with two bytes for each.
+    CHECK(lost(run({demo13, readme}, {demo14, {"readme.txt", text("load AZ13_rt")}}, o)) == 1);
+    std::string wide;
+    for (const char c : std::string("az13_rt")) wide += c, wide += '\0';
+    CHECK(lost(run({demo13, readme}, {demo14, {"tool.dat", text(wide)}}, o)) == 1);
+    // Forgotten: the numbers stand for languages or kinds, so one more or less says nothing.
+    CHECK(lost(run({demo13, demo14}, {demo14, demo15}, o)) == 1);
+    CHECK(lost(run({demo13, demo14}, {demo14}, o)) == 1);
+    CHECK(lost(run({demo13}, {demo14, demo15}, o)) == 1);
+    // The other one is for another processor, in another folder, or a program.
+    CHECK(lost(run({demo13, readme}, {{demo14.name, dll({}, {"KERNEL32.dll"}, 0x14c)}, readme}, o)) == 1);
+    CHECK(lost(run({demo13, readme}, {{"lib/az14_rt.dll", dll()}, readme}, o)) == 1);
+    CHECK(lost(run({demo13, readme}, {{demo14.name, make_pe()}, readme}, o)) == 1);
+    // A program still loads it at start.
+    const ZipItem user{"bin/tool.exe", windows_program("az13_rt.dll")};
+    CHECK(find(run({demo13, user}, {demo14, user}, o), Level::lost, "gone"));
+
+    // Python 2.5 wants another ending.
+    const ZipItem code{"demo.py", text("import _demo")};
+    r = run({{"_demo.dll", dll()}, code}, {{"_demo.pyd", dll()}, code}, o);
+    CHECK(lost(r) == 0 && find(r, Level::note, "renamed"));
+    CHECK(lost(run({{"_demo.dll", dll()}, code}, {{"_demo.pyd", dll()}, {"demo.py", text("load('_demo.dll')")}}, o)) == 1);
+    CHECK(lost(run({{"_demo.dll", dll()}, code}, {code}, o)) == 1);
+}
+
+static void nobody_names_it() {
+    const auto o = numbers("", "");
+    const ZipItem tool{"tool.exe", windows_program("KERNEL32.dll")}, stray{"libhistory8.dll", dll()};
+    const auto list = [](const std::string& s) { return ZipItem{"list.txt", text(s)}; };
+    // Nothing ever loaded or named the numbered library of MinGW. It came along with others.
+    const auto r = run({tool, stray, list("nothing")}, {tool, list("nothing")}, o);
+    CHECK(lost(r) == 0 && find(r, Level::note, "unused") && find(r, Level::note, "unused")->path == stray.name);
+    // Something names it, in one of the two releases.
+    CHECK(lost(run({tool, stray, list("history8")}, {tool, list("history8")}, o)) == 1);
+    CHECK(lost(run({tool, stray, list("nothing")}, {tool, list("history8")}, o)) == 1);
+    // A program without files for its loaders writes an empty list of them, so an entry that went away with the file explains nothing.
+    CHECK(lost(run({tool, stray, list("history8")}, {tool, list("nothing")}, o)) == 1);
+    CHECK(lost(run({tool, {"loaders/draw.dll", dll()}, list("loaders/draw.dll")}, {tool, list("nothing")}, o)) == 1);
+    // Without a number or without the "lib" it can be a plugin, which programs find by its folder.
+    CHECK(lost(run({tool, {"libhistory.dll", dll()}}, {tool}, o)) == 1);
+    CHECK(lost(run({tool, {"history8.dll", dll()}}, {tool}, o)) == 1);
+    CHECK(lost(run({tool, {"libhistory8.so", elf("GLIBC_2.17", false)}}, {tool}, o)) == 1);
+    // Names that are too short turn up anywhere. One of these does not excuse the next one, in any order.
+    const ZipItem link{"a.link", text("tool.exe"), 0120777};
+    CHECK(lost(run({link, {"lib3d8.dll", dll()}, stray, {"libother9.dll", dll()}, list("other9")}, {tool, list("nothing")}, o)) == 2);
+
+    // A file that cannot be read could name anything.
+    const std::vector<ZipItem> without{tool, {"data", text("step back")}};
+    Data zip = make_zip(without);
+    const std::string stored = "step back";
+    *std::find_end(zip.begin(), zip.end(), stored.begin(), stored.end()) ^= 1;
+    Options copy = o;
+    const auto before = release({tool, stray});
+    CHECK(lost(compare(*before, *release(without), copy)) == 0);
+    CHECK(lost(compare(*before, *open_zip(zip), copy)) == 1);
+
+    // These two belong to compilers.
+    CHECK(lost(run({tool, {"mingwm10.dll", dll()}}, {tool}, o)) == 0);
+    CHECK(lost(run({tool, {"pthreadGC2.dll", dll()}}, {tool}, o)) == 0);
+    const ZipItem user{"tool.exe", windows_program("mingwm10.dll")};
+    CHECK(lost(run({user, {"mingwm10.dll", dll()}}, {user}, o)) == 1);
+}
+
+static void numbers_that_say_nothing() {
+    // 0.0.0 is what a tool wrote there that did not know better.
+    const auto app = [](const std::string& number, const std::string& build) {
+        return std::vector<ZipItem>{{"T.app/Contents/MacOS/T", make_macho()},
+                                    {"T.app/Contents/Info.plist", text("<dict><key>CFBundleShortVersionString</key><string>" + number +
+                                                                       "</string><key>CFBundleVersion</key><string>" + build + "</string></dict>")}};
+    };
+    const auto o = numbers("", "", "T.zip");
+    CHECK(!find(run(app("0.0.0", "0.0.0"), app("0.0.0", "0.0.0"), o), Level::lost, "version"));
+    CHECK(find(run(app("0.0.0", "0.0.0"), app("0.0.0", "0.0.0"), o), Level::unknown, "version"));
+    CHECK(find(run(app("0.0.0", "7"), app("0.0.0", "7"), o), Level::lost, "version"));
+    CHECK(find(run(app("1.0.0", "1.0.0"), app("0.0.0", "0.0.0"), o), Level::lost, "version"));
+
+    // The field is gone. Nobody can say that the number did not rise.
+    PeOptions with, without;
+    with.version = {1, 1, 0, 0}, without.version = {};
+    const auto r = run({{"T.exe", make_pe(with)}}, {{"T.exe", make_pe(without)}}, o);
+    CHECK(lost(r) == 0 && find(r, Level::warning, "version") && find(r, Level::warning, "version")->before == "1.1.0.0");
+
+    CHECK(version_in("tool-win-1_3_1.zip") == "1.3.1");
+    CHECK(version_in("tool_1_3_1_x86_64.zip") == "1.3.1");
+    CHECK(version_in("tool-1.3-x86_64_2_1.zip") == "1.3");
+    CHECK(version_in("9_0_1") == "9.0.1" && version_in("tool-1_2-for-x-1_9_0") == "1.9.0");
+    for (const char* none : {"tool-x86_64.zip", "tool-1_3.zip", "tool1_3_1.zip", "tool-1_3_1b.zip", "tool-1_3_1-for-10_4_11.zip", "a_b_c"}) CHECK(version_in(none).empty());
+}
+
 int main() {
     for (const auto block : {changed_sides, one_place_for_two, name_of_another_processor, beside_the_program, one_renamed, script_by_link, one_library, zeros_at_the_end, modules_marked, several, started_by_link, of_the_desktop_by_link, menu_version, other_processor, asked_in_other_ways, warnings, first_program, of_the_desktop, unreachable, linked_in, joined, packages_of_electron, image_is_for_linux, weak_libraries, companies, versions, runtimes, lists_of_net, python})
         try {
@@ -566,5 +677,8 @@ int main() {
             std::cerr << "refused: " << e.what() << '\n';
             ++failures;
         }
+    other_numbers();
+    nobody_names_it();
+    numbers_that_say_nothing();
     return result();
 }
