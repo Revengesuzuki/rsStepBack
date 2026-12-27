@@ -1120,6 +1120,12 @@ shows one of the faults. We did not judge the findings again.
 
 The pictures in the README came on the same day. The README has no section about use, so that picture is not in the repository, and neither is the drawing without words.
 
+### The packages of 0.4.3
+
+This time the release was a draft until its packages were there. The workflow compared each package with the last release, 0.4.2, and lost nothing on any of the three
+systems. Then it added them, and after that the draft was published. The step that stops the workflow was skipped, because no comparison failed. So
+nobody has seen it stop one yet.
+
 ## Next
 
 1. Until 20 January bugs, unless one of the open questions is answered: the
