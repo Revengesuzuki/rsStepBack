@@ -74,12 +74,12 @@ inline Data make_cms(const SignerOptions& o) {
                 parts.push_back(tagged(0x31, {tagged(0x30, {{6, 3, 0x55, 4, kind}, tagged(o.text, {{value.begin(), value.end()}})})}));
         return tagged(0x30, parts);
     };
-    const Data issuer = name("Some CA", "", ""), empty = tagged(0x30, {});
-    const auto certificate = [&](uint8_t serial, const Data& subject) {
-        return tagged(0x30, {tagged(0x30, {{0xa0, 3, 2, 1, 2}, {2, 1, serial}, empty, issuer, empty, subject, empty}), empty});
+    const Data issuer = name("Some CA", "", ""), other = name("Other CA", "", ""), empty = tagged(0x30, {});
+    const auto certificate = [&](uint8_t serial, const Data& by, const Data& subject) {
+        return tagged(0x30, {tagged(0x30, {{0xa0, 3, 2, 1, 2}, {2, 1, serial}, empty, by, empty, subject, empty}), empty});
     };
     const Data signed_data = tagged(0x30, {{2, 1, 1}, {0x31, 0}, empty,
-        tagged(0xa0, {certificate(1, issuer), certificate(7, name(o.common, o.organisation, o.unit, o.number, o.country))}, o.open_end),
+        tagged(0xa0, {{0xa1, 2, 5, 0}, certificate(1, issuer, issuer), certificate(7, other, other), certificate(7, issuer, name(o.common, o.organisation, o.unit, o.number, o.country))}, o.open_end),
         tagged(0x31, {tagged(0x30, {{2, 1, 1}, tagged(0x30, {issuer, {2, 1, o.wanted}}), empty})})}, o.open_end);
     return tagged(0x30, {{6, 9, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 1, 7, 2}, tagged(0xa0, {signed_data}, o.open_end)}, o.open_end);
 }

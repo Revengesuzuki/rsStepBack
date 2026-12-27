@@ -1,4 +1,4 @@
-foreach(name readers zip tar xz image damage compare unused quiet limits memory registry catalogue rules)
+foreach(name readers zip tar xz codes image damage compare unused quiet limits memory registry catalogue rules)
   add_executable(test_${name} test_${name}.cpp)
   target_link_libraries(test_${name} PRIVATE rsb)
   if(name STREQUAL "damage")
