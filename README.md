@@ -49,7 +49,7 @@ The program is then `here/bin/rsstepback`, and `--help` lists its options.
 
 Run it after your build and before you publish:
 
-    - uses: Revengesuzuki/rsStepBack@v0.4.4
+    - uses: Revengesuzuki/rsStepBack@v0.4.5
       with:
         old: downloads/tool-1.4.zip
         new: dist/tool-1.5.zip
@@ -64,7 +64,7 @@ processors. A job can use it several times, once for each package, and builds it
 If the last release is on GitHub, the action can fetch it. Give the name of one
 file in it, with `*` for the parts that change:
 
-    - uses: Revengesuzuki/rsStepBack@v0.4.4
+    - uses: Revengesuzuki/rsStepBack@v0.4.5
       with:
         old-asset: tool-*-linux.zip
         new: dist/tool-1.5-linux.zip
@@ -299,7 +299,7 @@ result, but not a file that is no JSON, such as a release:
 
     {
       "format": 1,
-      "rsstepback": "0.4.4",
+      "rsstepback": "0.4.5",
       "result": "lost",
       "old": "tool-1.4.zip",
       "new": "tool-1.5.zip",

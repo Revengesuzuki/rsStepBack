@@ -85,6 +85,10 @@ static void archives() {
     bad.data = make_zip({{"a", Data(100)}, {"b", Data(100)}});
     bad.put(262 + 47 + 42, 0, 4);
     DAMAGED("overlap", open_zip(bad.data));
+    // The same behind another file, where no place is zero.
+    bad.data = make_zip({{"a", Data(100)}, {"b", Data(100)}, {"c", Data(100)}});
+    bad.put(3 * 131 + 2 * 47 + 42, 131, 4);
+    DAMAGED("overlap", open_zip(bad.data));
 }
 
 // The count says two and the list holds three, as after a program that adds files by itself.
@@ -133,10 +137,76 @@ static void folders() {
     fs::remove_all(root);
 }
 
+// Two entries with extra fields and a comment, and sizes that are written the long way.
+struct Wide {
+    std::string archive_comment;
+    Data front;
+    bool signed_list = false;
+    uint32_t record = 0x06064b50;
+    uint8_t maker = 3;
+    size_t more = 0;  // bytes at the end of the record, for programs to come
+};
+static Data wide(const Wide& o = {}) {
+    Maker m, list;
+    m.data = o.front;
+    for (const std::string name : {"a", "b"}) {
+        const Data data = bytes("hello " + name), other{0x99, 0x99, 3, 0, 1, 0, 9};
+        const size_t at = m.data.size() - o.front.size(), here = m.data.size(), c = list.data.size();
+        m.put(here, 0x04034b50, 4), m.put(here + 26, 1, 2), m.put(here + 28, other.size(), 2);
+        for (const Data& part : {bytes(name), other, data}) m.data.insert(m.data.end(), part.begin(), part.end());
+        list.put(c, 0x02014b50, 4), list.put(c + 5, o.maker, 1), list.put(c + 16, crc32(data), 4), list.put(c + 20, 0xffffffff, 4);
+        list.put(c + 24, 0xffffffff, 4), list.put(c + 28, 1, 2), list.put(c + 30, other.size() + 28, 2), list.put(c + 32, 5, 2);
+        list.put(c + 38, uint64_t{0100755} << 16, 4), list.put(c + 42, 0xffffffff, 4);
+        list.data.insert(list.data.end(), name.begin(), name.end()), list.data.insert(list.data.end(), other.begin(), other.end());
+        const size_t extra = list.data.size();
+        list.put(extra, 1, 2), list.put(extra + 2, 24, 2), list.put(extra + 4, data.size(), 8), list.put(extra + 12, data.size(), 8);
+        list.put(extra + 20, at, 8), list.put(extra + 28, 0x2121212121, 5);
+    }
+    if (o.signed_list) list.put(list.data.size(), 0x05054b50, 4), list.put(list.data.size(), 0, 2);
+    const size_t start = m.data.size() - o.front.size();
+    m.data.insert(m.data.end(), list.data.begin(), list.data.end());
+    const size_t record = m.data.size(), locator = record + 56 + o.more, end = locator + 20;
+    m.put(record, o.record, 4), m.put(record + 4, 44 + o.more, 8), m.put(record + 24, 2, 8), m.put(record + 32, 2, 8);
+    m.put(record + 40, list.data.size(), 8), m.put(record + 48, start, 8);
+    m.put(locator, 0x07064b50, 4), m.put(locator + 8, record - o.front.size(), 8), m.put(locator + 16, 1, 4);
+    m.put(end, 0x06054b50, 4), m.put(end + 8, 0xffffffff, 4), m.put(end + 12, 0xffffffffffffffff, 8), m.put(end + 20, o.archive_comment.size(), 2);
+    m.data.insert(m.data.end(), o.archive_comment.begin(), o.archive_comment.end());
+    return m.data;
+}
+
+static void long_numbers() {
+    const auto check = [](const Data& zip) {
+        const auto r = open_zip(zip);
+        CHECK(r->entries().size() == 2 && r->entries()[1].path == "b" && r->entries()[0].size == 7 && r->entries()[1].executable);
+        CHECK(r->read(0) == bytes("hello a") && r->read(1) == bytes("hello b"));
+    };
+    Wide o;
+    check(wide());
+    o.more = 8;
+    check(wide(o));
+    o.more = 0;
+    o.maker = 19;  // macOS
+    check(wide(o));
+    o.archive_comment = "made on a Tuesday";
+    check(wide(o));
+    o.archive_comment = std::string(65535, 'c');
+    check(wide(o));
+    o.signed_list = true;
+    check(wide(o));
+    // A script in front of the archive, which no place in there knows about.
+    o.front = bytes("#!/bin/sh\nexec unpack \"$0\"\n");
+    check(wide(o));
+    o.record = 1;
+    DAMAGED("zip64 end record", open_zip(wide(o)));
+    o.front.clear();
+    DAMAGED("zip64 end record", open_zip(wide(o)));
+}
+
 int main() {
     unpacking();
     archives();
     counts();
+    long_numbers();
     unreadable_links();
     folders();
     return result();
