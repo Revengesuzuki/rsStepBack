@@ -2,6 +2,17 @@
 
 All versions so far are private releases. Dates are in UTC.
 
+## 0.4.5, 27 December 2026
+
+Three faults, each with a test that failed before.
+
+- A changed byte in a tar.xz file made with `xz --check=sha256` could go unnoticed, because rsStepBack did not check that checksum. Data
+  that xz stored without packing it, such as pictures, has nothing else that shows a change. The two usual checksums were always checked.
+- A zip file with more than 65,535 files or other long numbers (zip64) and a script in front of it was refused with code 2.
+- When the last `Info.plist` named no macOS, rsStepBack took the number from any program next to the main one. If that one needed a newer
+  macOS than the main program, a rise in the new `Info.plist` was not reported.
+- More tests for zip, tar and xz files, for frameworks and services of macOS, and for PyInstaller programs.
+
 ## 0.4.4, 27 December 2026
 
 - A tar archive that ends behind the header with a long name or other details of the next file is refused with code 2. That happens when

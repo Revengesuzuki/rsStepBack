@@ -1151,6 +1151,22 @@ between two files still looks complete, as it does for GNU tar.
 Last we followed README.md in an empty folder. The first example and the one for `--json` no longer matched the output, and nothing said where the program
 is after building it. The commands all worked. The packages and the action from another repository could not be tried here.
 
+### The files that read archives, 27 December 2026
+
+The same trial for `src/tar.cpp`, `src/zip.cpp`, `src/xz.cpp` and `src/packed.cpp` of 0.4.4: 1033 changes, and the quick tests noticed 713. The rules
+for frameworks, services and the `Info.plist` of macOS and for PyInstaller programs in `src/compare.cpp` had 23 of 145 that went unnoticed. 17 of
+these are noticed now, and the other 6 make no difference to these rules.
+
+Writing the missing tests showed three faults, which CHANGELOG.md has under 0.4.5. Two of them came up because nothing noticed a change in the lines for
+zip64 and for the kinds of checksums in xz files. The third was in the rule for an `Info.plist` that names no macOS.
+
+With the repairs and the new tests, 983 of 1199 changes to the four files are noticed. We read through the other 216. Most of them change a start value
+that is always replaced, move a limit by one, or lead to the same refusal by another way. Some are for kinds of xz checksums that nobody has defined
+yet. The line that tells tar.gz and tar.xz from other files is not in the quick tests. The test of the command line opens one of each.
+
+`tests/test_xz.cpp` is new. It puts xz files together piece by piece, and xz itself unpacks the LZMA2 data in there to the same text. We also damaged
+zip64 files in 400,000 ways and read them with the address and undefined behaviour checks. Nothing crashed. No real releases were compared for this version.
+
 ## Next
 
 1. Until 20 January bugs, unless one of the open questions is answered: the
