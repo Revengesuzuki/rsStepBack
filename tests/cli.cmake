@@ -26,6 +26,8 @@ execute_process(COMMAND ${CMAKE_COMMAND} -E tar czf ${WORK}/new.tar.gz --format=
 expect(0 "Nothing lost in what was checked" ${WORK}/old ${WORK}/new --main none)
 expect(0 "Nothing lost in what was checked" ${WORK}/old ${WORK}/new.zip --main none)
 expect(0 "Nothing lost in what was checked" ${WORK}/old ${WORK}/new.tar.gz --main none)
+execute_process(COMMAND ${CMAKE_COMMAND} -E tar cJf ${WORK}/new.tar.xz --format=pax new WORKING_DIRECTORY ${WORK})
+expect(0 "Nothing lost in what was checked" ${WORK}/old ${WORK}/new.tar.xz --main none)
 if(name MATCHES "[.]exe$")
   expect(1 "LOST  version  ${name}" ${WORK}/old ${WORK}/new)
 endif()

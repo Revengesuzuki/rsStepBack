@@ -284,9 +284,147 @@ static void spaces_in_the_accept_file() {
     CHECK(find(run({{"tool", old_glibc}, {"helper", old_glibc}}, {{"tool", old_glibc}}, o), Level::accepted, "gone"));
 }
 
+static Data mac(uint32_t minimum = 11, uint32_t type = 2, std::vector<std::string> loads = {}) {
+    MachOptions o;
+    o.signature = 0, o.libraries = std::move(loads), o.minimum = minimum << 16, o.type = type;
+    return make_macho(o);
+}
+static ZipItem info(const std::string& place, const std::string& key, const std::string& value) {
+    return {place + "Info.plist", text("<dict><key>" + key + "</key><string>" + value + "</string></dict>")};
+}
+
+// Another build of a framework may do without a helper, the same build may not.
+static void helpers_of_a_framework() {
+    const std::string app = "T.app/Contents/", f = app + "Frameworks/S.framework/Versions/";
+    const Data lib = mac(11, 6), newer = mac(11, 6, {"/usr/lib/libobjc.A.dylib"});
+    const ZipItem tool{app + "MacOS/T", mac()}, helper{f + "A/relaunch", mac()};
+    const std::vector<ZipItem> before{tool, {f + "A/S", lib}, {f + "A/Libraries/libpart.dylib", lib}, helper};
+    const auto gone = [&](const std::vector<ZipItem>& a, const std::vector<ZipItem>& b) { return about(plain(a, b), Level::lost, "gone", helper.name); };
+    CHECK(!gone(before, {tool, {f + "B/S", newer}, {f + "B/Libraries/libpart.dylib", lib}}));
+    CHECK(gone(before, {tool, before[1], {before[2].name, newer}}));  // only a part of it is new
+    CHECK(gone(before, {tool, before[2]}) && gone(before, {tool}));
+    CHECK(gone(before, {tool, before[1], before[2], {f + "A/Resources/S", text("a note")}}));
+    // A framework of the same name in another application.
+    std::vector<ZipItem> a = before, b{tool, before[1], before[2]};
+    a.push_back({"U.app/Contents/Frameworks/S.framework/Versions/A/S", lib}), b.push_back({"U.app/Contents/Frameworks/S.framework/Versions/A/S", newer});
+    CHECK(gone(a, b));
+
+    // An archive without links had the helper twice, and the one that is left is signed again. It has the same size.
+    const std::string copy = f + "Current/relaunch";
+    const auto copies = [&](const Data& now) {
+        const auto r = plain({tool, {f + "A/S", lib}, helper, {copy, helper.data}}, {tool, {f + "A/S", lib}, {helper.name, now}});
+        return find(r, Level::lost, "gone") != nullptr;
+    };
+    CHECK(mac(12).size() == helper.data.size() && !copies(mac(12)) && copies(mac(11, 2, {"/usr/lib/libobjc.A.dylib"})));
+}
+
+// A service that is now a part of the framework by the same makers.
+static void services_taken_over() {
+    const std::string id = "CFBundleIdentifier", app = "T.app/Contents/", f = app + "Frameworks/Up.framework/Versions/";
+    const auto lost_one = [&](const std::string& path, const ZipItem& about_it, const Data& program, const std::string& makers = "org.up.Up") {
+        std::vector<ZipItem> a{{app + "MacOS/T", mac()}, info(app, id, "net.demo.T"), {f + "A/Up", mac(11, 6)}, info(f + "A/Resources/", id, makers)}, b = a;
+        a.push_back({path, program}), a.push_back(about_it);
+        b.push_back({f + "A/XPCServices/Install.xpc/Contents/MacOS/Install", mac()});
+        return about(plain(a, b), Level::lost, "gone", path);
+    };
+    const std::string service = app + "XPCServices/Launcher.xpc/Contents/";
+    const ZipItem named = info(service, id, "org.up.Launcher");
+    CHECK(!lost_one(service + "MacOS/Launcher", named, mac()));
+    CHECK(lost_one(service + "MacOS/Launcher", named, mac(11, 6)));  // a library, which something may load
+    CHECK(lost_one(service + "Helpers/Launcher", named, mac()));
+    CHECK(lost_one("Launcher.xpc/Contents/MacOS/Launcher", info("Launcher.xpc/Contents/", id, "org.up.Launcher"), mac()));  // in no application
+    CHECK(lost_one(service + "MacOS/Launcher", info(service, id, "org.us.Launcher"), mac()));
+    CHECK(lost_one(service + "MacOS/Launcher", info(service, id, "Launcher"), mac(), "Up"));  // no makers in there
+    const std::string inside = app + "Frameworks/Other.framework/Versions/A/Launcher.xpc/Contents/";
+    CHECK(lost_one(inside + "MacOS/Launcher", info(inside, id, "org.up.Launcher"), mac()));  // another framework has it
+}
+
+// Which macOS an application needed when its Info.plist did not say it.
+static void macos_of_an_application() {
+    const std::string app = "T.app/Contents/", key = "LSMinimumSystemVersion";
+    const ZipItem silent = info(app, "CFBundleExecutable", "T");
+    const auto refused = [&](std::vector<ZipItem> files, const std::string& now, const ZipItem& before) {
+        auto next = files;
+        files.push_back(before), next.push_back(info(app, key, now));
+        return about(plain(files, next), Level::lost, "macos", app + "Info.plist");
+    };
+    const ZipItem tool{app + "MacOS/T", mac(11)};
+    CHECK(refused({tool}, "12.0", silent) && !refused({tool}, "11.0", silent));
+    // Another program there can be for a newer one, wherever it is in the archive.
+    const ZipItem first{app + "MacOS/A", mac(13)}, last{app + "MacOS/Z", mac(13)}, nowhere = info(app, "CFBundleName", "T");
+    for (const auto& files : {std::vector<ZipItem>{first, tool}, {tool, last}, {first, tool, last}})
+        for (const ZipItem& before : {silent, nowhere}) CHECK(refused(files, "12.0", before) && !refused(files, "11.0", before));
+    CHECK(!refused({{first.name, mac(10)}, tool}, "11.0", silent));  // nobody starts that one alone
+    // Neither a program elsewhere nor a library counts.
+    for (const ZipItem& before : {silent, nowhere})
+        CHECK(!refused({tool, {app + "Resources/Z", mac(10)}, {app + "MacOS/libz.dylib", mac(10, 6)}}, "11.0", before));
+    // A template for other applications is only data.
+    const std::string template_ = app + "Resources/Template/";
+    CHECK(lost(plain({tool, info(template_, key, "11.0")}, {tool, info(template_, key, "12.0")})) == 0);
+
+    // Behind the program of PyInstaller only what is loaded at start counts.
+    const auto packed = [](uint32_t python, uint32_t module) { return make_pyinstaller(mac(11), {{"Python", mac(python, 6)}, {"b.so", mac(module, 6)}}); };
+    CHECK(!refused({{tool.name, packed(13, 10)}}, "13.0", silent) && refused({{tool.name, packed(12, 14)}}, "13.0", silent));
+}
+
+// Which of the files behind a PyInstaller program count.
+static void inside_pyinstaller() {
+    const Data old_python = elf("GLIBC_2.17", false), start = elf("GLIBC_2.7");
+    const auto tool = [](const Data& d) { return std::vector<ZipItem>{{"tool", d}}; };
+    const std::vector<ZipItem> before = tool(make_pyinstaller(start, {{"libpython3.so", old_python}, {"part", library("GLIBC_2.17")}}));
+    const auto with = [&](const Data& part, char kind) { return tool(make_pyinstaller(start, {{"libpython3.so", old_python}, {"part", part}}, kind)); };
+    CHECK(lost(plain(before, with(library("GLIBC_2.38"), 'b'))) == 1);
+    // Data, such as an example, stored as it is or packed.
+    CHECK(lost(plain(before, with(library("GLIBC_2.38"), 'x'))) == 0);
+    const auto alone = [&](const Data& part, char kind) { return tool(make_pyinstaller(start, {{"part", part}}, kind)); };
+    CHECK(lost(plain(alone(old_python, 'x'), alone(library("GLIBC_2.38"), 'x'))) == 0 && lost(plain(alone(old_python, 'b'), alone(library("GLIBC_2.38"), 'b'))) == 1);
+    // A library for Windows says nothing about Linux, and the other way round.
+    CHECK(lost(plain({{"tool.exe", make_pyinstaller(make_pe(), {{"python3.dll", make_pe()}})}},
+                     {{"tool.exe", make_pyinstaller(make_pe(), {{"python3.dll", make_pe()}, {"part", library("GLIBC_2.38")}})}})) == 0);
+    // The Python library is in there, so nobody else has to bring it.
+    CHECK(!find(plain(tool(start), before), Level::note, "library") && lost(plain(tool(start), before)) == 1);
+
+    // Names of files for Windows can have other cases than the ones that load them.
+    const auto loads = [](std::vector<std::string> names) {
+        PeOptions o;
+        o.library = true;
+        for (const std::string& n : names) o.imports.push_back({n, {"f"}});
+        return std::vector<ZipItem>{{"tool.exe", make_pyinstaller(make_pe(), {{"python3.dll", make_pe(o)}, {"LIBAZ.DLL", make_pe()}})}};
+    };
+    CHECK(lost(plain(loads({}), loads({"libaz.dll"}))) == 0 && lost(plain(loads({}), loads({"libother.dll"}))) == 1);
+
+    // What could not be read before is said, because then every need looks new.
+    Data broken = before[0].data;
+    broken[broken.size() - 79] = 0xff;
+    const auto r = plain(tool(broken), before);
+    CHECK(lost(r) == 0 && std::any_of(r.begin(), r.end(), [](const Finding& f) {
+        return f.level == Level::unknown && f.check == "packed" && f.before == "PyInstaller put other files inside, which could not be read";
+    }));
+}
+
+// A library that is suddenly for another system, in a release that has programs for both now.
+static void for_another_system() {
+    PeOptions o;
+    o.library = true;
+    const ZipItem tool{"tool", old_glibc}, other{"tool.exe", make_pe()}, before{"part.node", library("GLIBC_2.17")}, now{"part.node", make_pe(o)};
+    CHECK(about(plain({tool, before}, {tool, other, now}), Level::lost, "damaged", "part.node"));
+    CHECK(about(plain({tool, now}, {tool, before}), Level::note, "damaged", "part.node"));  // it was the wrong one before
+    CHECK(about(plain({tool, now}, {other, before}), Level::lost, "damaged", "part.node"));
+    CHECK(about(plain({tool, {"part", old_glibc}}, {tool, {"part", make_pe()}}), Level::lost, "damaged", "part"));
+}
+
+static void newly_signed() {
+    MachOptions o;
+    const ZipItem with{"tool", make_macho(o)};
+    o.signature = 0;
+    const auto r = plain({{"tool", make_macho(o)}}, {with});
+    CHECK(lost(r) == 0 && !find(r, Level::unknown, "signer") && !find(r, Level::note, "signer"));
+}
+
 int main() {
     for (const auto block : {pairs, closest_library, equal_programs, windows_of_a_library, known_names, needed_before, unused_runtime, main_program, short_numbers, menu_entries, least_of_two,
-                             odd_names, where_the_menu_is, missing_test_program, named_in_a_licence, taken_in, packages_with_a_scope, wrong_processor, sizes, words_in_notes, spaces_in_the_accept_file})
+                             odd_names, where_the_menu_is, missing_test_program, named_in_a_licence, taken_in, packages_with_a_scope, wrong_processor, sizes, words_in_notes, spaces_in_the_accept_file, helpers_of_a_framework, services_taken_over,
+                             macos_of_an_application, inside_pyinstaller, for_another_system, newly_signed})
         try {
             block();
         } catch (const std::exception& e) {

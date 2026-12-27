@@ -280,7 +280,8 @@ inline Data make_elf(const ElfOptions& o = {}) {
 
 // `program` with files packed behind it the way PyInstaller does it. The first one is compressed
 // and named as the Python library.
-inline Data make_pyinstaller(Data program, const std::vector<std::pair<std::string, Data>>& files) {
+// `last` is the kind of the last file: b for a program or library, x for data.
+inline Data make_pyinstaller(Data program, const std::vector<std::pair<std::string, Data>>& files, char last = 'b') {
     Maker content(0, true), list(0, true);
     for (const auto& [name, data] : files) {
         const size_t at = content.data.size(), entry = list.data.size();
@@ -296,7 +297,7 @@ inline Data make_pyinstaller(Data program, const std::vector<std::pair<std::stri
             content.put(content.data.size(), high << 16 | low, 4);
         }
         list.put(entry, 18 + name.size() + 1, 4), list.put(entry + 4, at, 4), list.put(entry + 8, content.data.size() - at, 4);
-        list.put(entry + 12, data.size(), 4), list.put(entry + 16, packed, 1), list.put(entry + 17, 'b', 1), list.text(entry + 18, name);
+        list.put(entry + 12, data.size(), 4), list.put(entry + 16, packed, 1), list.put(entry + 17, static_cast<uint8_t>(&data == &files.back().second ? last : 'b'), 1), list.text(entry + 18, name);
     }
     const size_t where = content.data.size();
     content.data.insert(content.data.end(), list.data.begin(), list.data.end());
