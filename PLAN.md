@@ -1167,6 +1167,57 @@ yet. The line that tells tar.gz and tar.xz from other files is not in the quick 
 `tests/test_xz.cpp` is new. It puts xz files together piece by piece, and xz itself unpacks the LZMA2 data in there to the same text. We also damaged
 zip64 files in 400,000 ways and read them with the address and undefined behaviour checks. Nothing crashed. No real releases were compared for this version.
 
+## An eighth set, for 0.4.5, 27 December 2026
+
+This part was written before the first comparison. No real releases were compared for 0.4.5, and this set makes up for that.
+
+The set: 430 steps between releases of 120 projects on SourceForge. A script takes every project there that a source package in the universe section of Ubuntu
+24.04 names, in an order by lot, and the newest 100 files of each. It keeps zip, tar.gz, tar.xz and AppImage files from 20 kB to 60 MB whose name has the
+name of a system or processor, `bin` or `portable`, and leaves out names with words for source code, tests or versions before a release. Files whose names differ only in
+the version belong together. Of these it takes the newest four versions, and at most two kinds of files for each project. The first 120 projects with
+at least two versions are the set, 616 files in all. The lists of the earlier sets were not kept, so some projects can have been in one of them.
+The SHA-256 of the list of projects, versions, paths, sizes and MD5 is
+`5eb0d273c99a65f705df94bba417c9e50c5e87c319fd38ee3f2bbf939d33d534`. Each file is compared with the size and MD5 that SourceForge names.
+
+How it is measured: with the program built from this branch, with 0.4.5 and with 0.4.4. A step counts when both files are there and the older one has a program or
+library. Every step whose findings differ between the versions is explained. Every step that fails is judged, with the words of the sixth set, and each
+of its losses is checked with other tools or by looking into the files.
+
+Limits: at most 1 in 10 of the steps that fail is a false alarm, and at most 1 in 20 results is wrong. The numbers of the first run go into README.md, and repairs do not change
+them. A new rule against false alarms would be a new feature, so only a wrong result leads to a repair.
+
+### Result of the eighth set
+
+422 steps could be compared. For the other 8 one of 7 files did not arrive with the right MD5. Two steps did not finish, because one release of a project ends too early to be a zip file.
+In 75 the last release has no program or library. That leaves 345 steps between releases of 103 projects.
+
+0.4.4 and 0.4.5 give the same findings in all 422 steps, and so does the program built from this branch, which only has more tests.
+
+61 steps fail, with 128 results. None of them is wrong: every file that is called missing is missing, and what the programs need was read by other tools
+too, see below. 38 of the steps have a real loss and 22 are false alarms. One is undecided, because some libraries for pictures and sound are gone and nothing says whether anyone used them.
+So the limit for wrong results holds, and the one for false alarms is broken by far, with 22 of 60.
+
+- In 7 the libraries have the version in their names, as in `part412.dll` and `part413.dll`. In 3 more a program or library has another new name.
+- In 7 the missing files are left-overs that nothing in the new release loads or names, such as image loaders that the toolkit has inside now.
+- In 4 the number inside the program has nothing to do with the release. It stayed the same or its field is gone.
+- In 1 four scripts are no longer marked as executable, but another script reads them.
+
+These releases are older and smaller than those of the first set, which had 25 false alarms in 126 failing steps with 0.3.0. No rule comes from this, as said above.
+
+### The files that read programs, and other tools, 27 December 2026
+
+The trial with changes in the code went on with `elf.cpp`, `pe.cpp`, `macho.cpp`, `signer.cpp`, `net.cpp`, `inflate.cpp` and `zstd.cpp`. The quick tests noticed 1222 of 1916 changes. Now they
+notice 1608. No fault came out. Most of the others change a start value that is always replaced or move a limit by one. In `zstd.cpp`
+some are left in the tables for blocks that do not bring their own.
+
+`tests/test_codes.cpp` is new. It tries every length and distance that deflate and zstd have a code for, with tables computed from the rules in the RFCs.
+`tests/test_readers.cpp` has more kinds of programs, and every width that a column in the tables of .NET can have.
+
+Then we compared with other tools. 6000 random texts packed by zlib, zstd and xz with all kinds of settings came out the same. From the eighth set we took 4106 different programs and
+libraries. On 1086 for Linux pyelftools agreed about the libraries and versions they need, and on 483 for macOS macholib about the libraries and the oldest macOS. On 2537 for Windows pefile agreed about processor, Windows version and
+file version. For 162 of them it listed other functions, mostly because it gives names to functions that a program asks for by number. llvm-objdump gave our list for 154 of these, and none for the
+other 8. dnfile agreed on the 11 with .NET code.
+
 ## Next
 
 1. Until 20 January bugs, unless one of the open questions is answered: the

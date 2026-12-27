@@ -322,19 +322,19 @@ it. `format` goes up when a field changes its meaning or disappears.
 
 <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/art/measured-light.webp"><img align="right" width="110" src="docs/images/art/measured-dark.webp" alt=""></picture>
 
-That depends on the kind of release. Six times we took steps between releases by lot,
+That depends on the kind of release. Seven times we took steps between releases by lot,
 and wrote down before that at most 1 in 20 results may be wrong and at
 most 1 in 10 failing steps a false alarm. The first two tests missed both limits, the
-other four only the one for false alarms.
+other five only the one for false alarms.
 
-| | 0.3.0 | 0.3.5 | 0.3.6 | 0.3.7 | before 0.4.0 | 0.4.0 |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Releases | programs to download | mostly packages of registries | macOS applications, AppImages, Linux archives, Windows programs | the same kinds, twice as many AppImages | AppImages only | AppImages only |
-| Projects | 330 | 222 | 216 | 195 | 60 | 69 |
-| Steps | 1516 | 771 | 621 | 567 | 175 | 224 |
-| Steps that failed | 126 | 39 | 92 | 102 | 43 | 26 |
-| False alarms among them | 25 (20%) | 18 (46%) | 21 (23%) | 18 (18%) | 12 (28%) | 7 (27%) |
-| Wrong results | 15 of 214 (7%) | 35 of 154 (23%) | 1 of 216 (0.5%) | 0 of 194 | 4 of 108 (4%) | 1 of 78 (1%) |
+| | 0.3.0 | 0.3.5 | 0.3.6 | 0.3.7 | before 0.4.0 | 0.4.0 | 0.4.5 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Releases | programs to download | mostly packages of registries | macOS applications, AppImages, Linux archives, Windows programs | the same kinds, twice as many AppImages | AppImages only | AppImages only | programs to download, many old and small |
+| Projects | 330 | 222 | 216 | 195 | 60 | 69 | 103 |
+| Steps | 1516 | 771 | 621 | 567 | 175 | 224 | 345 |
+| Steps that failed | 126 | 39 | 92 | 102 | 43 | 26 | 61 |
+| False alarms among them | 25 (20%) | 18 (46%) | 21 (23%) | 18 (18%) | 12 (28%) | 7 (27%) | 22 (36%) |
+| Wrong results | 15 of 214 (7%) | 35 of 154 (23%) | 1 of 216 (0.5%) | 0 of 194 | 4 of 108 (4%) | 1 of 78 (1%) | 0 of 128 |
 
 A false alarm is a step in which nobody loses anything, for example because a program only
 got a new name or macOS now brings the library itself. A wrong result says
@@ -387,6 +387,11 @@ AppImage still has its name. That would have caught the 20th loss of the sixth s
 real loss. One of these depends on a library that its program may be able to do without. The false alarm was a rise of `CXXABI` that
 the last release needed already under another name. None of the 6 steps that only warn has a real loss. 1 of the 79 results was wrong: the release
 was called 1.9.7.0 and its program 1.9.7. Version 0.4.2 has repairs for both.
+
+The last set in the table came with 0.4.5, which gave the same findings as 0.4.4 on it. It has zip, tar.gz, tar.xz and AppImage files of projects on SourceForge, most of
+them for Windows and many from small projects. More than a third of the failing steps were false alarms, the worst number for programs to download so far. In 10 of the 22 a library or program only has a new name,
+often because the version is part of it. In 7 nothing in the new release uses the missing files any more, in 4 the program has a number of its own that never followed the
+release, and in 1 scripts are no longer marked as executable that nobody starts. If your files have the version in their names, list the old ones in the file for `--accept`. 38 steps have a real loss, and one we could not decide.
 
 After the first test 0.3.1 and 0.3.2 got rules for its false alarms in the same way.
 
