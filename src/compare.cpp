@@ -375,7 +375,7 @@ bool never_in_system(Format format, const std::string& path) {
 // Libraries that come with a compiler. They are loaded at start or not at all, never
 // by name like a plugin.
 bool compiler_runtime(const std::string& library) {
-    for (const char* name : {"libgcc_s", "libstdc++", "libwinpthread", "libssp", "libswift"})
+    for (const char* name : {"libgcc_s", "libstdc++", "libwinpthread", "libssp", "libswift", "mingwm10.dll", "pthreadgc2.dll"})
         if (library.starts_with(name)) return true;
     return visual_studio(library);
 }
@@ -467,6 +467,28 @@ std::vector<size_t> texts(const std::vector<uint8_t>& data) {
     }
     std::sort(out.begin(), out.end());
     out.erase(std::unique(out.begin(), out.end()), out.end());
+    return out;
+}
+
+// The words that a file contains, in small or large letters and with one or two bytes for each. A word can be a piece of
+// a longer one.
+std::set<std::string> words_in(std::vector<uint8_t> data, const std::multimap<uint32_t, std::string>& words) {
+    std::erase(data, uint8_t{0});
+    for (uint8_t& c : data)
+        if (c >= 'A' && c <= 'Z') c = static_cast<uint8_t>(c - 'A' + 'a');
+    std::vector<bool> starts(size_t{1} << 16);
+    const auto slot = [](uint32_t four) { return (four * 0x9e3779b1u) >> 16; };
+    for (const auto& [four, word] : words) starts[slot(four)] = true;
+    std::set<std::string> out;
+    const std::string_view text(reinterpret_cast<const char*>(data.data()), data.size());
+    uint32_t four = 0;
+    for (size_t i = 0; i < data.size(); ++i) {
+        four = four << 8 | data[i];
+        if (i < 3 || !starts[slot(four)]) continue;
+        const auto [from, to] = words.equal_range(four);
+        for (auto it = from; it != to; ++it)
+            if (text.substr(i - 3).starts_with(it->second)) out.insert(it->second);
+    }
     return out;
 }
 
@@ -1195,16 +1217,19 @@ private:
         };
         if (was_field && *was_field != none && !(now_field && unused(*was_field, *now_field))) {
             const auto& now = now_field;
+            if (!now) return add(Level::warning, "version", b.path, to_string(*was_field), "no version field any more");
             // The number of the tool that made a setup program, for example.
-            if (now && !options_.old_version.empty() && !options_.new_version.empty() && *now < *was_field &&
+            if (!options_.old_version.empty() && !options_.new_version.empty() && *now < *was_field &&
                 !build_of(*was_field, *parse_version(options_.old_version)) && !build_of(*now, *parse_version(options_.new_version)))
                 return add(Level::note, "version", b.path, to_string(*was_field), to_string(*now) + ", and neither is the number of the release");
-            if (!now || *now <= *a.binary.file_version)
-                lost("version", b.path, b.path, to_string(*a.binary.file_version), now ? to_string(*now) : "none");
+            if (*now <= *was_field) lost("version", b.path, b.path, to_string(*was_field), to_string(*now));
             return;
         }
         const std::string plist_a = old_.plist(a), plist_b = new_.plist(b);
-        const auto was = plist_version(plist_a), now = plist_version(plist_b);
+        auto was = plist_version(plist_a), now = plist_version(plist_b);
+        // Some tools for applications write 0.0.0 there.
+        const auto zero = [](const Version& v) { return std::all_of(v.begin(), v.end(), [](uint64_t part) { return part == 0; }); };
+        if (was && now && zero(was->first) && zero(was->second) && *was == *now) was.reset();
         if (was && !(now && was->second == now->second && unused(was->first, now->first))) {
             if (!now && plist_b.find("CFBundleShortVersionString") != std::string::npos)
                 add(Level::unknown, "version", b.path, "Info.plist " + shown(*was), "Info.plist without a number");
@@ -1338,6 +1363,85 @@ private:
         return out;
     }
 
+    // `name` is what the file asks for. The library itself can have a longer number, as libz.so.1.3 for libz.so.1.
+    struct User {
+        std::string path, name;
+    };
+
+    // Libraries for Windows and macOS without a counterpart that nothing in the new release names, when the files explain it.
+    struct Unnamed {
+        std::map<size_t, size_t> renamed;  // the one with another number or ending in its place
+        std::set<size_t> strays;  // that nothing in the last release loaded or named either
+    };
+    Unnamed unnamed_now(const std::set<size_t>& was_loaded, const std::map<size_t, User>& still_loaded) const {
+        Unnamed out;
+        std::map<size_t, std::string> left, modules;  // without the ending, and a .dll with it
+        std::multimap<uint32_t, std::string> words;
+        const auto look_for = [&](const std::string& word) {
+            uint32_t four = 0;
+            for (size_t k = 0; k < 4; ++k) four = four << 8 | static_cast<uint8_t>(word[k]);
+            if (const auto [from, to] = words.equal_range(four); std::none_of(from, to, [&](const auto& w) { return w.second == word; })) words.emplace(four, word);
+        };
+        for (size_t i = 0; i < old_.files.size(); ++i) {
+            const File& f = old_.files[i];
+            if (!f.is_binary() || f.binary.program || f.binary.format == Format::elf || f.image || pairs_.contains(i) || was_loaded.contains(i) || still_loaded.contains(i)) continue;
+            const std::string plain = plain_library(f.path), word = plain.substr(0, plain.find('.')), name = lower(base_name(f.path));
+            if (word.size() < 4) continue;  // turns up anywhere
+            look_for(left[i] = word);
+            if (name.ends_with(".dll")) look_for(modules[i] = name);
+        }
+        const auto whole = [](const File& f) { return f.entry->link.empty() && f.entry->same == no_entry && !f.entry->opened && f.entry->size; };
+        const auto read = [&](const Side& side, size_t i) {
+            try {
+                return words_in(side.source.read(i), words);
+            } catch (const Damaged&) {  // it could name all of them
+                std::set<std::string> all;
+                for (const auto& [four, word] : words) all.insert(word);
+                return all;
+            }
+        };
+        for (size_t k = 0; k < new_.files.size() && !(left.empty() && modules.empty()); ++k)
+            if (whole(new_.files[k])) {
+                const std::set<std::string> now = read(new_, k);
+                const auto named = [&](const auto& item) { return now.contains(item.second); };
+                std::erase_if(left, named), std::erase_if(modules, named);
+            }
+
+        std::set<size_t> taken;
+        for (const auto& [a, b] : pairs_) taken.insert(b);
+        const auto fits = [&](size_t i, size_t k) {
+            const Binary &a = old_.files[i].binary, &b = new_.files[k].binary;
+            return !taken.contains(k) && a.format == b.format && !b.program && (b.arch.contains("any") || std::ranges::includes(b.arch, a.arch));
+        };
+        // demo13.dll and demo14.dll, when neither release has another one. With more of them the numbers can stand for
+        // languages or kinds, and a program puts the name together.
+        std::map<std::string, std::array<std::vector<size_t>, 2>> numbered;
+        for (size_t i = 0; i < old_.files.size() && !left.empty(); ++i)
+            if (old_.files[i].is_binary()) numbered[lower(without_numbers(old_.files[i].path))][0].push_back(i);
+        for (size_t k = 0; k < new_.files.size() && !left.empty(); ++k)
+            if (new_.files[k].is_binary()) numbered[lower(without_numbers(new_.files[k].path))][1].push_back(k);
+        for (const auto& [name, both] : numbered)
+            if (base_name(name).find('#') != std::string::npos && both[0].size() == 1 && both[1].size() == 1 && left.contains(both[0][0]) && fits(both[0][0], both[1][0]))
+                out.renamed.insert({both[0][0], both[1][0]});
+        // demo.dll and demo.pyd. Python code names both without the ending.
+        for (const auto& [i, name] : modules)
+            if (const auto other = new_.by_path.find(old_.files[i].path.substr(0, old_.files[i].path.size() - 3) + "pyd"); other != new_.by_path.end() && fits(i, other->second))
+                out.renamed.insert({i, other->second});
+
+        // The linker names a numbered library of MinGW, such as libhistory8.dll, in every file that uses it.
+        std::erase_if(left, [&](const auto& item) {
+            const std::string name = lower(base_name(old_.files[item.first].path));
+            return !name.starts_with("lib") || !name.ends_with(".dll") || !std::isdigit(static_cast<unsigned char>(name[name.size() - 5]));
+        });
+        for (size_t i = 0; i < old_.files.size() && !left.empty(); ++i)
+            if (whole(old_.files[i])) {
+                const std::set<std::string> before = read(old_, i);
+                std::erase_if(left, [&](const auto& item) { return before.contains(item.second) && plain_library(old_.files[item.first].path) != plain_library(old_.files[i].path); });
+            }
+        for (const auto& [i, word] : left) out.strays.insert(i);
+        return out;
+    }
+
     // A program or library that nothing loads at start. In an AppImage most of these are plugins of
     // others that came and went with the build image, and the files do not say who needed them. Only
     // a program that the AppImage starts itself is certain to be missed.
@@ -1350,10 +1454,6 @@ private:
             lost("gone", f.path, f.path, f.binary.program ? "program" : "library", "not in the new release");
     }
 
-    // `name` is what the file asks for. The library itself can have a longer number, as libz.so.1.3 for libz.so.1.
-    struct User {
-        std::string path, name;
-    };
     void still_needed(const File& f, const User& user) {
         const std::string now = "not in the new release, but " + user.path + " loads it at start";
         const bool everywhere = f.image && std::find(of_every_desktop.begin(), of_every_desktop.end(), base_name(user.name)) != of_every_desktop.end();
@@ -1611,6 +1711,7 @@ private:
 
         const std::set<size_t> unnamed = never_named(was_loaded);
         const std::set<size_t> inside = linked_in(was_loaded);
+        const Unnamed now_unnamed = known ? unnamed_now(was_loaded, still_loaded) : Unnamed{};
         const std::set<size_t> elsewhere = joined(still_loaded), unpacked = dropped_from_asar();
         std::vector<std::string> files, unused, runtime, dropped, linked, packages;
         std::map<Format, std::vector<std::string>> systems;  // nothing left for these
@@ -1648,6 +1749,10 @@ private:
                 unused.push_back(path);
             else if (const auto other = libraries.find(i); other != libraries.end())
                 add(Level::note, "renamed", new_.files[other->second].path, path, new_.files[other->second].path);
+            else if (const auto next = now_unnamed.renamed.find(i); next != now_unnamed.renamed.end())
+                add(Level::note, "renamed", new_.files[next->second].path, path, new_.files[next->second].path);
+            else if (now_unnamed.strays.contains(i))
+                unused.push_back(path);
             else
                 missing(i);
         }
@@ -1821,6 +1926,21 @@ std::string without_versions(const std::string& path) {
     return out;
 }
 
+// "tool-1_3_1.zip" -> "tool-1.3.1.zip". Two numbers are not enough, as in x86_64.
+static std::string dotted(std::string name) {
+    const auto digit = [&](size_t i) { return i < name.size() && name[i] >= '0' && name[i] <= '9'; };
+    const auto letter = [&](size_t i) { return i < name.size() && std::isalpha(static_cast<unsigned char>(name[i])); };
+    for (size_t i = 0; i < name.size(); ++i) {
+        if (!digit(i)) continue;
+        const size_t start = i;
+        while (digit(i) || (name[i] == '_' && digit(i + 1))) ++i;
+        if (std::count(name.begin() + static_cast<std::ptrdiff_t>(start), name.begin() + static_cast<std::ptrdiff_t>(i), '_') < 2) continue;
+        if (!letter(i) && (start == 0 || !letter(start - 1)))
+            std::replace(name.begin() + static_cast<std::ptrdiff_t>(start), name.begin() + static_cast<std::ptrdiff_t>(i), '_', '.');
+    }
+    return name;
+}
+
 std::string version_in(const std::string& name) {
     std::string found;
     for (size_t i = 0; i < name.size();) {
@@ -1834,7 +1954,9 @@ std::string version_in(const std::string& name) {
         }
         i = end == i ? i + 1 : end;
     }
-    return found;
+    if (!found.empty()) return found;
+    const std::string other = dotted(name);
+    return other == name ? found : version_in(other);
 }
 
 // Whether the number at this place is the one of a library or a licence.

@@ -2,6 +2,21 @@
 
 All versions so far are private releases. Dates are in UTC.
 
+## 0.4.6, 27 December 2026
+
+Two faults, each with a test that failed before, and rules against false alarms. On 344 steps between releases that these rules had
+not seen, 17 of 52 failing steps are still false alarms (33%), see README.md. With 0.4.5 it was 22 of 57.
+
+- When the new release was given as a folder with a slash at the end, as in `tool-1.5/`, or as `.`, rsStepBack did not know its name. With several programs in it an
+  old build under the new number was `NOT CHECKED` and did not fail the run.
+- The files of a folder are read in the order of their names. Before, the order of the findings depended on the file system.
+- A library for Windows or macOS with another number in its name, as `demo14.dll` for `demo13.dll`, is a note when neither release has a third one of
+  the kind and nothing names the old one any more. So is a Python module that was a `.dll` and is a `.pyd` now.
+- `mingwm10.dll` and `pthreadgc2.dll` count as parts of a compiler. A numbered library of MinGW that nothing in either release loads or names is a note.
+- When a Windows program has no version field any more, that is a warning instead of a loss.
+- An `Info.plist` with the version 0.0.0 says nothing about the version. In names such as `tool-1_3_1.zip` rsStepBack finds the number 1.3.1.
+- More tests for the command line, the JSON file, folders and AppImages with two names.
+
 ## 0.4.5, 27 December 2026
 
 Three faults, each with a test that failed before.

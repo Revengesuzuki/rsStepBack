@@ -30,8 +30,11 @@ std::vector<uint8_t> read_file(const fs::path& path, uint64_t limit) {
 class Folder : public Release {
 public:
     explicit Folder(const fs::path& root) {
-        for (const auto& item : fs::recursive_directory_iterator(root)) {
-            Entry e{utf8(item.path().lexically_relative(root)), 0, {}, false};
+        // Every file system lists them in another order, and the output should not depend on that.
+        std::map<std::string, fs::directory_entry> items;
+        for (const auto& item : fs::recursive_directory_iterator(root)) items.emplace(utf8(item.path().lexically_relative(root)), item);
+        for (const auto& [name, item] : items) {
+            Entry e{name, 0, {}, false};
             if (item.is_symlink()) {
                 e.link = utf8(fs::read_symlink(item.path()));
             } else if (item.is_regular_file()) {

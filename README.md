@@ -49,7 +49,7 @@ The program is then `here/bin/rsstepback`, and `--help` lists its options.
 
 Run it after your build and before you publish:
 
-    - uses: Revengesuzuki/rsStepBack@v0.4.5
+    - uses: Revengesuzuki/rsStepBack@v0.4.6
       with:
         old: downloads/tool-1.4.zip
         new: dist/tool-1.5.zip
@@ -64,7 +64,7 @@ processors. A job can use it several times, once for each package, and builds it
 If the last release is on GitHub, the action can fetch it. Give the name of one
 file in it, with `*` for the parts that change:
 
-    - uses: Revengesuzuki/rsStepBack@v0.4.5
+    - uses: Revengesuzuki/rsStepBack@v0.4.6
       with:
         old-asset: tool-*-linux.zip
         new: dist/tool-1.5-linux.zip
@@ -154,6 +154,12 @@ at least nine in ten of the texts that no other program there has are in
 both files. The second way also finds plugins with a new name. A script that starts
 the program by its old name still breaks.
 
+Some libraries for Windows and macOS have the version in their names, as `demo13.dll` and `demo14.dll`. The new one takes the place of the old one, and the name is a note, when neither release has a third
+file of this kind in the folder and nothing in the new release loads or names the old one. A Python module that was a `.dll` and is a `.pyd` now is a note too.
+
+A numbered library of MinGW, such as `libhistory8.dll`, is a note when nothing in either release loads or names it. rsStepBack looks for the
+name in every file, but it cannot see into a packed one, such as a `.zip` in the release. Neither rule is used inside an AppImage.
+
 An empty `__init__.py` or `__init__.pyi` is a note, because these files often are.
 
 A missing test program is a note. That means a file in a folder called `test` or `tests`, or a name
@@ -189,9 +195,10 @@ release has several programs, the one called like the release is checked, such a
 A Windows program has a version field and a macOS application has an
 `Info.plist` in XML form; there the number must rise. A number that stays the same
 and never matched the one of the release is ignored, and one that never matched and falls is a note,
-because some setup programs have the number of the tool that made them. Other programs are
+because some setup programs have the number of the tool that made them. When a Windows program has no version field any more, that is a warning.
+A version of only zeros in an `Info.plist` counts as none. Other programs are
 searched for the number as text. The numbers to look for come from the names, such as
-`tool-1.4.0.zip` or a single folder `tool-1.4.0` inside, or from `--old-version` and `--new-version`. If the old
+`tool-1.4.0.zip`, `tool-1_4_0.zip` or a single folder `tool-1.4.0` inside, or from `--old-version` and `--new-version`. If the old
 number is still in its old place and the new one is nowhere, that is a loss. For 1.9.7.0 it also looks for 1.9.7.
 An Electron application for Linux is listed as `NOT CHECKED`, because its number
 is in another file. A number in the path of a library such as `some-lib-1.4.0/src`,
@@ -299,7 +306,7 @@ result, but not a file that is no JSON, such as a release:
 
     {
       "format": 1,
-      "rsstepback": "0.4.5",
+      "rsstepback": "0.4.6",
       "result": "lost",
       "old": "tool-1.4.zip",
       "new": "tool-1.5.zip",
@@ -322,19 +329,19 @@ it. `format` goes up when a field changes its meaning or disappears.
 
 <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/art/measured-light.webp"><img align="right" width="110" src="docs/images/art/measured-dark.webp" alt=""></picture>
 
-That depends on the kind of release. Seven times we took steps between releases by lot,
+That depends on the kind of release. Eight times we took steps between releases by lot,
 and wrote down before that at most 1 in 20 results may be wrong and at
 most 1 in 10 failing steps a false alarm. The first two tests missed both limits, the
-other five only the one for false alarms.
+other six only the one for false alarms.
 
-| | 0.3.0 | 0.3.5 | 0.3.6 | 0.3.7 | before 0.4.0 | 0.4.0 | 0.4.5 |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Releases | programs to download | mostly packages of registries | macOS applications, AppImages, Linux archives, Windows programs | the same kinds, twice as many AppImages | AppImages only | AppImages only | programs to download, many old and small |
-| Projects | 330 | 222 | 216 | 195 | 60 | 69 | 103 |
-| Steps | 1516 | 771 | 621 | 567 | 175 | 224 | 345 |
-| Steps that failed | 126 | 39 | 92 | 102 | 43 | 26 | 61 |
-| False alarms among them | 25 (20%) | 18 (46%) | 21 (23%) | 18 (18%) | 12 (28%) | 7 (27%) | 22 (36%) |
-| Wrong results | 15 of 214 (7%) | 35 of 154 (23%) | 1 of 216 (0.5%) | 0 of 194 | 4 of 108 (4%) | 1 of 78 (1%) | 0 of 128 |
+| | 0.3.0 | 0.3.5 | 0.3.6 | 0.3.7 | before 0.4.0 | 0.4.0 | 0.4.5 | 0.4.6 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Releases | programs to download | mostly packages of registries | macOS applications, AppImages, Linux archives, Windows programs | the same kinds, twice as many AppImages | AppImages only | AppImages only | programs to download, many old and small | the same kind, other projects |
+| Projects | 330 | 222 | 216 | 195 | 60 | 69 | 103 | 99 |
+| Steps | 1516 | 771 | 621 | 567 | 175 | 224 | 345 | 344 |
+| Steps that failed | 126 | 39 | 92 | 102 | 43 | 26 | 61 | 52 |
+| False alarms among them | 25 (20%) | 18 (46%) | 21 (23%) | 18 (18%) | 12 (28%) | 7 (27%) | 22 (36%) | 17 (33%) |
+| Wrong results | 15 of 214 (7%) | 35 of 154 (23%) | 1 of 216 (0.5%) | 0 of 194 | 4 of 108 (4%) | 1 of 78 (1%) | 0 of 128 | 0 of 95 |
 
 A false alarm is a step in which nobody loses anything, for example because a program only
 got a new name or macOS now brings the library itself. A wrong result says
@@ -388,10 +395,20 @@ real loss. One of these depends on a library that its program may be able to do 
 the last release needed already under another name. None of the 6 steps that only warn has a real loss. 1 of the 79 results was wrong: the release
 was called 1.9.7.0 and its program 1.9.7. Version 0.4.2 has repairs for both.
 
-The last set in the table came with 0.4.5, which gave the same findings as 0.4.4 on it. It has zip, tar.gz, tar.xz and AppImage files of projects on SourceForge, most of
-them for Windows and many from small projects. More than a third of the failing steps were false alarms, the worst number for programs to download so far. In 10 of the 22 a library or program only has a new name,
+The set of 0.4.5 gave the same findings as 0.4.4 on it. It has zip, tar.gz, tar.xz and AppImage files of projects on SourceForge, most of
+them for Windows and many from small projects. More than a third of the failing steps were false alarms, the worst number for programs to download until then. In 10 of the 22 a library or program only has a new name,
 often because the version is part of it. In 7 nothing in the new release uses the missing files any more, in 4 the program has a number of its own that never followed the
-release, and in 1 scripts are no longer marked as executable that nobody starts. If your files have the version in their names, list the old ones in the file for `--accept`. 38 steps have a real loss, and one we could not decide.
+release, and in 1 scripts are no longer marked as executable that nobody starts. 38 steps have a real loss, and one we could not decide.
+
+Version 0.4.6 has rules for some of these. When that set was compared again, two more of its files arrived and 63 steps failed. 50 of them fail with the rules, and 9 of these are false alarms instead of 22. All 40 steps with a
+real loss still fail.
+
+The set of 0.4.6 is of the same kind, with projects that the rules had not seen. **The limit of 1 in 10 is still broken by far: 17 of the 52 failing steps are false alarms.** With 0.4.5 it
+was 22 of 57 on the same steps. 33 steps have a real loss and all of them fail. Two we could not decide. In 5 of the 17 a program or library has a new name that no rule
+pairs, in 5 another file does its work now, in 6 nothing uses the missing files any more, and in 1 a script for installing the package is empty now.
+
+There was one more rule at first. It made a missing library a note when a list of plugins had its name before and has it no longer. The set of 0.4.6 showed what is wrong with that: a program for pictures had lost all its loaders, and the
+tool that writes the list had written an empty one. The next release brought them back. So that rule is not in, and the numbers here are without it.
 
 After the first test 0.3.1 and 0.3.2 got rules for its false alarms in the same way.
 
