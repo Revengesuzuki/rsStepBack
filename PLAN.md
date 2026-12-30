@@ -1334,8 +1334,90 @@ The mark of 1 in 10 may be out of reach for releases like these. What is left ne
 The workflow compared each package with 0.4.5 and lost nothing on any of the three systems. The step that stops it was skipped again. The tests on GitHub
 took 4 minutes and 54 seconds of the 5 that they had, on a slow day with a long queue, so they have 8 now.
 
+## Audit of 0.4.6, 27 December 2026
+
+We read the code that came with 0.4.6 again. Three faults turned up, and for each there was a test that failed before the repair:
+
+- The rule for numbered libraries of MinGW excused a plugin too, when its name ends with a number and it lies in a folder of its own, such as `encoders/libencode264.dll`. A program finds those by
+  the folder, so nothing names them. Now the rule only takes libraries next to a program, which is where Windows looks for them.
+- The same rule worked in a release without any program. There the libraries are the product, and a missing one was only a note. Even a release that had lost its only library passed.
+- `tool_1_3_1_64.zip` had the version 1.3.1.64 for rsStepBack. So the 1.3.1.0 inside the program looked like a number that has nothing to do with the release, and an old build in the next
+  package was `NOT CHECKED` instead of a loss. A `_32` or `_64` at the end is the kind of processor now. `tool-v1_3_1.zip` gave no version at all and gives 1.3.1 now.
+
+Nothing was wrong in the search for words, in the name of a release given as a folder, and in the order of the files.
+
+## New names for a whole folder, 27 December 2026
+
+This part was written before the rule existed and before any release was compared with it. We know from the ninth set that in 3 of its 17 false alarms the libraries or programs of a whole folder lost or got a few letters in front.
+We did not look at these files again before writing this down.
+
+The rule: in one folder at least three programs or libraries of the last release have no counterpart, and each of them has a new file there whose name differs from its own by the same letters. The letters
+can be in front ("front", as `demo.dll` and `libdemo.dll`) or in front of the ending ("back", as `demo.dll` and `demo-mt.dll`). Then each of these pairs is a note. A file of that folder without such a partner stays a loss. The new file must have no counterpart, the same format and kind, and
+all processor types of the old one. A library that something still loads at start under the old name stays a loss as before, and so does one whose old name with the ending is still in another file of the new release. Programs that belong together this way are
+compared like all others. The rule is not used inside an AppImage.
+
+How it is measured, on the steps of the eighth and the ninth set:
+
+- All 73 steps with a real loss must still fail. We look at every loss that becomes a note, and if one is real the rule is out.
+- A trial with known answers: in new releases of both sets we put `wx` in front of (`lib` is a note already), or `-mt` behind, the names of all libraries of a folder with at least four of them that nothing loads at start, and take one out. The one taken out must be a loss every time.
+- "front" and "back" are counted on their own, and one that turns no failing step stays out.
+
+If something is left, it is compared once on projects that no rule has seen, and the numbers go into README.md as they are.
+
+### What the rule does on the eighth and ninth set
+
+All 1211 files arrived, and 0.4.6 fails the same 50 and 54 steps as before. The 54 include the two that are no steps between releases.
+
+- "front" turns one failing step, one of the false alarms of the ninth set: 21 programs got the name of the project in front. In a second one it turns one library of seven, and the step still fails.
+- "back" turns nothing and is out.
+- No step with a real loss changes, and no other finding does.
+- The trial had 36 folders in 29 steps. 33 of the 36 libraries that we took out are a loss. The other three are numbered libraries of MinGW that nothing names, and 0.4.6 calls them a note as well.
+  142 of the renamed ones are a note now, and 94 stay a loss, mostly because another file has the old name.
+
+The other two folders of the ninth set stay false alarms, and rightly so by the rule. In one the new libraries are for another processor, because the last release had libraries for x86 in a package for x64.
+In the other, four libraries have other letters at the end too and two have no partner at all. The files cannot tell these from libraries that were forgotten.
+
+The repairs from the audit change one of these steps. It has no program, and four of its libraries are a loss again. It failed before too.
+
+## A tenth set, 27 December 2026
+
+This part was written before the first comparison and before we looked at any of its files. It asks one question: does the rule for whole folders hide a real loss on projects that it has not seen?
+
+The set: 287 steps between releases of 93 projects on SourceForge, 426 files in all. The script is the one of the ninth set and goes on where that one stopped. When the universe sections were used up, it took the projects that only the main and multiverse sections of
+the same Ubuntu releases, older ones from 8.04, or Debian from 4.0 on name. No project of the eighth and ninth set is in it. The SHA-256 of the list of projects, versions, paths, sizes and MD5 is
+`ec04c98b5ca73ff28cc2364de89d8a64c648930636e3facd76e403e0acaed6ab`.
+
+How it is measured: once, with 0.4.6 and with the program built from this branch. Every finding that differs is judged. The other failing steps are not judged, because one step in a hundred does not move the rate of false alarms, so this set
+gives no new number for it. If the rule hides a real loss, it goes out.
+
+### Result of the tenth set
+
+All 426 files arrived with the size and MD5 of the list. Two steps ended with code 2 in both versions, because one of the files is a bzip2 archive with the ending `.tgz` and the other is cut off in the middle. In 46 steps there was no program or library to compare. Of the other 239, 38 fail with 0.4.6 and the same
+38 with this branch. No finding differs in any of the 287 steps.
+
+So the rule hid nothing here, and it helped nobody either. It stays, as written before, but it is no answer to the number of false alarms: it turned one step in more than a thousand.
+
+## Is there a safe way to 1 in 10? 27 December 2026
+
+No, not with what the files say. This is the count for the 17 false alarms that 0.4.6 had left on the ninth set:
+
+| Reason | Steps | What a rule could go by |
+| --- | ---: | --- |
+| nothing in the new release uses the missing files | 6 | nothing: a forgotten plugin looks the same |
+| another file does the work now | 5 | nothing: the new file has other names and other texts inside |
+| a new name | 5 | the rule for whole folders finds 1, the others differ in more than that |
+| an empty script for installing the package | 1 | that the old one only printed a text |
+
+33 steps of that set have a real loss. So at most 3 of the 17 may be left for 1 in 10. Even if every new name and the script were found, 11 would be left, which is 1 in 4.
+
+The other 11 need a rule for files that nothing loads and that have no partner. The simplest one makes all of them a warning, as inside an AppImage. In 39 of the 102 failing steps of the eighth and
+the ninth set such files are the only loss. At most 24 of these steps are false alarms and at most 3 undecided, so at least 12 have a real loss. All 12 would pass, and the limit of 19 in 20 allows 3 of 73.
+Two narrower rules failed as well: one that asked whether a list still has the name hid a real loss, and one that looked for libraries nobody loads at start missed 43 of 43 that we took out, see README.md.
+
+So these stay losses, and people who drop a file on purpose write it into the file for `--accept`. README.md keeps the number. More rules against false alarms are not planned.
+
 ## Next
 
-1. Until 20 January bugs. The trial with changes in the code is done for all files, and rules for new names of whole folders are the only idea left against false alarms.
+1. Until 20 January bugs. The trial with changes in the code is done for all files, the rules of 0.4.6 were read again, and there is no idea left against false alarms that is safe.
 2. From 21 January audit and bug fixes only. Last release on 23 January, and only
    if something changed since the last one. Deadline 25 January.
