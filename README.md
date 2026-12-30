@@ -49,7 +49,7 @@ The program is then `here/bin/rsstepback`, and `--help` lists its options.
 
 Run it after your build and before you publish:
 
-    - uses: Revengesuzuki/rsStepBack@v0.4.6
+    - uses: Revengesuzuki/rsStepBack@v0.4.7
       with:
         old: downloads/tool-1.4.zip
         new: dist/tool-1.5.zip
@@ -64,7 +64,7 @@ processors. A job can use it several times, once for each package, and builds it
 If the last release is on GitHub, the action can fetch it. Give the name of one
 file in it, with `*` for the parts that change:
 
-    - uses: Revengesuzuki/rsStepBack@v0.4.6
+    - uses: Revengesuzuki/rsStepBack@v0.4.7
       with:
         old-asset: tool-*-linux.zip
         new: dist/tool-1.5-linux.zip
@@ -154,11 +154,14 @@ at least nine in ten of the texts that no other program there has are in
 both files. The second way also finds plugins with a new name. A script that starts
 the program by its old name still breaks.
 
+When three or more programs or libraries of one folder got the same letters in front of their names, or lost them, each of them is a note too, as `tool-send.exe`, `tool-list.exe` and `tool-copy.exe`
+for `send.exe`, `list.exe` and `copy.exe`. A library stays a loss when something still loads it by its old name, or when another file still has that name inside. If you forgot one of the folder, that one is reported.
+
 Some libraries for Windows and macOS have the version in their names, as `demo13.dll` and `demo14.dll`. The new one takes the place of the old one, and the name is a note, when neither release has a third
 file of this kind in the folder and nothing in the new release loads or names the old one. A Python module that was a `.dll` and is a `.pyd` now is a note too.
 
-A numbered library of MinGW, such as `libhistory8.dll`, is a note when nothing in either release loads or names it. rsStepBack looks for the
-name in every file, but it cannot see into a packed one, such as a `.zip` in the release. Neither rule is used inside an AppImage.
+A numbered library of MinGW next to a program, such as `libhistory8.dll`, is a note when nothing in either release loads or names it. rsStepBack looks for the
+name in every file, but it cannot see into a packed one, such as a `.zip` in the release. None of these rules for names is used inside an AppImage.
 
 An empty `__init__.py` or `__init__.pyi` is a note, because these files often are.
 
@@ -306,7 +309,7 @@ result, but not a file that is no JSON, such as a release:
 
     {
       "format": 1,
-      "rsstepback": "0.4.6",
+      "rsstepback": "0.4.7",
       "result": "lost",
       "old": "tool-1.4.zip",
       "new": "tool-1.5.zip",
@@ -406,6 +409,9 @@ real loss still fail.
 The set of 0.4.6 is of the same kind, with projects that the rules had not seen. **The limit of 1 in 10 is still broken by far: 17 of the 52 failing steps are false alarms.** With 0.4.5 it
 was 22 of 57 on the same steps. 33 steps have a real loss and all of them fail. Two we could not decide. In 5 of the 17 a program or library has a new name that no rule
 pairs, in 5 another file does its work now, in 6 nothing uses the missing files any more, and in 1 a script for installing the package is empty now.
+
+Version 0.4.7 has the rule for whole folders. It turns one of the 17 into a note, so on these steps it would be 16 of 51. On 287 more steps between releases of 93 other projects it changed nothing, neither for the better nor for the worse.
+We looked for a safe way to 1 in 10 and found none. In at least 12 of the 73 steps with a real loss in this set and the one before, that loss looks the same in the files as the ones that nobody misses. If a file is gone on purpose, say so with `--accept`.
 
 There was one more rule at first. It made a missing library a note when a list of plugins had its name before and has it no longer. The set of 0.4.6 showed what is wrong with that: a program for pictures had lost all its loaders, and the
 tool that writes the list had written an empty one. The next release brought them back. So that rule is not in, and the numbers here are without it.

@@ -2,6 +2,16 @@
 
 All versions so far are private releases. Dates are in UTC.
 
+## 0.4.7, 30 December 2026
+
+Three faults in the rules of 0.4.6, each with a test that failed before, and one more rule against false alarms.
+
+- A missing plugin whose name starts with `lib` and ends with a number, such as `encoders/libencode264.dll`, was only a note when nothing named it. Now only libraries next to a program are.
+- In a release without any program, a missing library of MinGW with a number was only a note, even if it was the only library.
+- rsStepBack read `tool_1_3_1_64.zip` as version 1.3.1.64. An old build in such a package was `NOT CHECKED` instead of a loss. The 32 or 64 at the end no longer counts. In `tool-v1_3_1.zip` it finds 1.3.1 now.
+- When three or more programs or libraries of a folder got or lost the same letters in front of their names, they are notes. This turns 1 of the 17 false alarms of 0.4.6. On 287 other steps it changed
+  nothing. The limit of 1 in 10 stays out of reach, and README.md says why.
+
 ## 0.4.6, 27 December 2026
 
 Two faults, each with a test that failed before, and rules against false alarms. On 344 steps between releases that these rules had
