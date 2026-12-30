@@ -1,6 +1,6 @@
 # Changes
 
-The versions up to 0.4.6 came out while the repository was private. Dates are in UTC.
+The versions up to 0.4.6 came out before the repository became public on 31 December 2026. Dates are in UTC.
 
 ## 0.4.7, not published yet
 

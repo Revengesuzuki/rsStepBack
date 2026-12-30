@@ -132,8 +132,7 @@ be wrong about the files, the check responsible moves to "shown without failing"
 - The version check fails on "unchanged" only for the main program.
 - The action builds from source instead of downloading a program. It then works
   for any commit and needs no second release step.
-- Packages are made by a workflow that is started by hand, because Windows and
-  macOS minutes are expensive. A package is added to a release only after it was
+- Packages are made by a workflow that is started by hand, before a release. A package is added to a release only after it was
   tested and started from its zip file.
 - The Linux program is linked statically, so it does not have the problem it
   looks for.
@@ -243,8 +242,8 @@ losses with a change log, the same losses accepted. It passed at the first try
 in 31 seconds and deletes the draft at the end. It is started by hand before a
 release.
 
-- The trial stays in this repository, because no private sample was at hand and
-  the setting "Access" stays as it is. README.md says so.
+- The trial stays in this repository. The repository was private then, and since 31 December it is public, so any other one can use the action. Nobody has
+  tried that yet, and README.md says so.
 - The second use of the action in one job overwrote the JSON file of the first.
   Each use has its own files now.
 
@@ -1428,9 +1427,32 @@ libraries, functions, versions, and the oldest Windows, macOS and system librari
 
 No fault came out of this, so no code changed.
 
+## An eleventh set, for 0.4.7, 31 December 2026
+
+This part was written before the first comparison and before we looked into any of its files. It asks how often 0.4.7 is wrong on projects that no set had, and
+this time also how many real losses it misses.
+
+The set: 251 steps between releases of 80 projects on SourceForge, 365 files in all. The lists of Ubuntu and Debian are used up, so the names come from elsewhere: Wikidata, the ports of FreeBSD, nixpkgs, Homebrew and the Arch User Repository.
+We removed every name that a source package of any Ubuntu since 8.04 or any Debian since 4.0 has or links to, and every name in the catalogue of AppImages, in winget, in Homebrew and among the
+packages ending in `-bin` of the Arch User Repository. The earlier sets came from these lists, apart from the first one, whose lists we did not name. 1943 of 4043 names were left. The script is the one of the eighth set with a new lot: files from 20 kB to 60 MB as
+zip, tar.gz, tar.xz or AppImage, the newest four versions, at most two kinds of files for each project. It stopped at 80 projects, after 577 names. The SHA-256 of the list of projects, versions, paths, sizes and MD5 is
+`b0a7c7dd230e9907d0241efc2ecd9764127d1373c6f637c95d96de31477347b2`.
+
+Four steps are out from the start, because the script put the versions in the wrong order: three of a project that writes its dates with the month first, and one from 1.3.5 to 1.1.10, which are called 135 and 1110. That leaves 247 steps of 79 projects.
+
+How it is measured: once, with the Linux program built from the main branch at `63b5bc5`, and with 0.4.6 for comparison. While reading the code for this version we found one more fault, see below. The repaired program is run too, but does not
+change the numbers. The words are those of the sixth set. Every step that fails is judged, and each of its losses is checked with other tools.
+
+For the losses that rsStepBack misses, a second program reads both files of every step with the archive readers of Python, pefile, pyelftools and macholib. It lists programs and libraries that are gone, lost processors and signatures,
+newer systems, new libraries that are not in the release, files that are empty or no longer executable, and versions that did not rise. We judge every step that passes although this list has something, and so every real loss that rsStepBack shows only as a note, a warning or
+`NOT CHECKED`, or not at all. Data files, scripts and Java archives count too when the new release cannot work without them. What neither program looks for stays unknown.
+
+Limits: at most 1 in 20 results is wrong, at least 19 in 20 of the steps with a real loss fail, and at most 1 in 10 of the failing steps is a false alarm. The last one is expected to break, see "Is there a safe way to 1 in 10?". The numbers go into README.md as they are.
+No rule against false alarms comes from this set.
+
 ## 0.4.7 is waiting
 
-GitHub did not start the tests of 0.4.7, and Actions is not available for this repository at the moment. So there are no packages, and the release is a draft without them. On our own Linux all 18 tests pass, also with the checks for memory, and the program finds nothing lost
+Actions is switched off for this repository at the moment, so GitHub has not tested 0.4.7. So there are no packages, and the release is a draft without them. On our own Linux all 18 tests pass, also with the checks for memory, and the program finds nothing lost
 between two equal folders and the missing program in the third one, as in the workflow. Windows and macOS are not tested. When Actions runs again: run the tests, put the date into CHANGELOG.md and `@v0.4.7` into README.md, run the packages for the tag, and publish the draft. Until then README.md names 0.4.6, the last release.
 
 ## Next
