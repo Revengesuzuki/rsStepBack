@@ -1450,6 +1450,59 @@ newer systems, new libraries that are not in the release, files that are empty o
 Limits: at most 1 in 20 results is wrong, at least 19 in 20 of the steps with a real loss fail, and at most 1 in 10 of the failing steps is a false alarm. The last one is expected to break, see "Is there a safe way to 1 in 10?". The numbers go into README.md as they are.
 No rule against false alarms comes from this set.
 
+### Result of the eleventh set
+
+All 365 files arrived. One step did not finish, because its first file ends in the middle. `unzip` refuses it as well. In 24 the last release has no program or library. That leaves 222 steps of 70 projects. 0.4.6 and 0.4.7 give the same findings in all
+of them, so the rule for whole folders turned nothing here either.
+
+| | 0.4.7 | Limit | With the repairs |
+| --- | ---: | ---: | ---: |
+| Steps that fail | 34 | | 33 |
+| Wrong results | 4 of 64 (6%) | 5% | 0 of 59 |
+| Steps with a real loss that fail | 23 of 28 (82%) | 95% | 23 of 28 |
+| False alarms among the failing steps | 11 (32%) | 10% | 10 (30%) |
+
+All three limits are broken.
+
+The wrong results are four libraries of one release with programs for two processors, "not in the new release, but a program loads it at start". They lie next to that program under a new number. `readelf` shows the search path that leads there. The second program agrees with the other 60.
+
+The 11 false alarms:
+
+- 5 steps of one project whose program has the version number of its script language. The names of its releases have numbers such as 134, so nothing says that the field is about something else.
+- 2 in which only a version of a library for debugging is gone.
+- 1 with the wrong results.
+- 1 in which another encoder does the work now, and the notes of the release say so.
+- 1 in which `msvcrt.dll` is no longer shipped, which every Windows has.
+- 1 with a version field that nobody changed. The program inside is the new one.
+
+The five real losses that passed:
+
+- 2 kits for developers lost their 14 static libraries for debugging. They are listed as files, which is a note.
+- 1 program for Linux needs GTK 3 instead of GTK 2, also a note.
+- 1 static program for Windows needs libraries such as `api-ms-win-core-synch-l1-2-1.dll`, which Windows 7 does not have. The functions were `NOT CHECKED`, without a word about the libraries.
+- 1 program for Windows was built with another C runtime, `api-ms-win-crt-*.dll`. Windows has it since version 10, older ones only after an update. Nothing was said.
+
+One of the 23 fails only because a plugin has a new name. Its real losses are another plugin that needs the runtime of Visual Studio 2010 and a library that needs Windows XP instead of an older one. Neither was said.
+Two steps are undecided: the settings for a second game are gone, and nothing says whether it could still be played.
+
+We looked at Java afterwards, because neither program does. In 41 steps both releases have Java classes, and in 5 of them the new ones need a newer Java. One of the 5 fails for another reason, 4 pass. They are not in the table. README.md names this limit.
+
+What follows: the wrong results and the two silent cases are faults, see below. A missing static library stays a note, like every data file, and the README says so now. No rule comes from the false alarms.
+
+## Audit of 0.4.7, 31 December 2026
+
+We read the new code of 0.4.7 again, and looked for the reasons of what the eleventh set showed. For each fault there was a test that failed before:
+
+- The rule for whole folders treats folders for several versions, such as `parts-1.0` and `parts-1.1`, as one place. So one new file could stand for three old ones, and two lost libraries were only notes. Now each file has one partner, if possible from
+  its own folder.
+- A link to a library was followed by its name alone. With two folders for two processors that could end at the wrong one. Now the path of the link counts, and the name only when the path leads nowhere.
+- A new need for the C runtime of Windows 10 was left out of the list of newly needed libraries. It is a note now, unless the last release or the runtime of Visual Studio 2015 or later brought it.
+- What a plugin needs was compared for glibc and Windows but not for libraries. Such a library that is not in the release is a note now.
+
+The message for an archive that rsStepBack cannot read was the same for a tar.bz2 file, a text file and a zip file that was cut off. It names twelve kinds of files by their first or last bytes now, whatever the name says, and tells what to do. Reading these files is not planned.
+
+On the 247 steps of the eleventh set the repairs change three: the one with the wrong results passes, and two have a new note. All 18 tests pass on our own Linux, also with the checks for memory and undefined behaviour, and these checks found nothing on the set either.
+
 ## 0.4.7 is waiting
 
 Actions is switched off for this repository at the moment, so GitHub has not tested 0.4.7. So there are no packages, and the release is a draft without them. On our own Linux all 18 tests pass, also with the checks for memory, and the program finds nothing lost
@@ -1458,6 +1511,7 @@ between two equal folders and the missing program in the third one, as in the wo
 ## Next
 
 1. Publish 0.4.7, see above.
-2. Until 20 January bugs. The trial with changes in the code is done for all files, the rules of 0.4.6 were read again, and there is no idea left against false alarms that is safe.
+2. Until 20 January bugs. The trial with changes in the code is done for all files, the rules of 0.4.6 and 0.4.7 were read again, and there is no idea left against false alarms that is safe.
+   Real losses that pass are worth another look, see the eleventh set: static libraries, and libraries of Windows that only newer versions have.
 3. From 21 January audit and bug fixes only. Last release on 23 January, and only
    if something changed since the last one. Deadline 25 January.

@@ -133,7 +133,8 @@ have it: on Windows a name such as `libusb-1.0.dll` and the Visual Studio
 runtime, on macOS a path of Homebrew or MacPorts, or one next to the program
 where no file is. A library for another processor does not count as being there. Any other one is a note. If the last release already made
 people install the Visual Studio runtime, more files of the same runtime are
-fine. When it was another program that needed it, there is a note.
+fine. When it was another program that needed it, there is a note. The same goes for a
+library that only a plugin needs, and for the C runtime that Windows has since version 10.
 
 A missing library is only a note when a file of the old release loaded it at
 start and no file of the new one does. That is what linking it statically or
@@ -332,19 +333,19 @@ it. `format` goes up when a field changes its meaning or disappears.
 
 <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/art/measured-light.webp"><img align="right" width="110" src="docs/images/art/measured-dark.webp" alt=""></picture>
 
-That depends on the kind of release. Eight times we took steps between releases by lot,
+That depends on the kind of release. Nine times we took steps between releases by lot,
 and wrote down before that at most 1 in 20 results may be wrong and at
-most 1 in 10 failing steps a false alarm. The first two tests missed both limits, the
+most 1 in 10 failing steps a false alarm. The first two tests and the last one missed both limits, the
 other six only the one for false alarms.
 
-| | 0.3.0 | 0.3.5 | 0.3.6 | 0.3.7 | before 0.4.0 | 0.4.0 | 0.4.5 | 0.4.6 |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Releases | programs to download | mostly packages of registries | macOS applications, AppImages, Linux archives, Windows programs | the same kinds, twice as many AppImages | AppImages only | AppImages only | programs to download, many old and small | the same kind, other projects |
-| Projects | 330 | 222 | 216 | 195 | 60 | 69 | 103 | 99 |
-| Steps | 1516 | 771 | 621 | 567 | 175 | 224 | 345 | 344 |
-| Steps that failed | 126 | 39 | 92 | 102 | 43 | 26 | 61 | 52 |
-| False alarms among them | 25 (20%) | 18 (46%) | 21 (23%) | 18 (18%) | 12 (28%) | 7 (27%) | 22 (36%) | 17 (33%) |
-| Wrong results | 15 of 214 (7%) | 35 of 154 (23%) | 1 of 216 (0.5%) | 0 of 194 | 4 of 108 (4%) | 1 of 78 (1%) | 0 of 128 | 0 of 95 |
+| | 0.3.0 | 0.3.5 | 0.3.6 | 0.3.7 | before 0.4.0 | 0.4.0 | 0.4.5 | 0.4.6 | 0.4.7 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Releases | programs to download | mostly packages of registries | macOS applications, AppImages, Linux archives, Windows programs | the same kinds, twice as many AppImages | AppImages only | AppImages only | programs to download, many old and small | the same kind, other projects | the same kind, other projects |
+| Projects | 330 | 222 | 216 | 195 | 60 | 69 | 103 | 99 | 70 |
+| Steps | 1516 | 771 | 621 | 567 | 175 | 224 | 345 | 344 | 222 |
+| Steps that failed | 126 | 39 | 92 | 102 | 43 | 26 | 61 | 52 | 34 |
+| False alarms among them | 25 (20%) | 18 (46%) | 21 (23%) | 18 (18%) | 12 (28%) | 7 (27%) | 22 (36%) | 17 (33%) | 11 (32%) |
+| Wrong results | 15 of 214 (7%) | 35 of 154 (23%) | 1 of 216 (0.5%) | 0 of 194 | 4 of 108 (4%) | 1 of 78 (1%) | 0 of 128 | 0 of 95 | 4 of 64 (6%) |
 
 A false alarm is a step in which nobody loses anything, for example because a program only
 got a new name or macOS now brings the library itself. A wrong result says
@@ -409,6 +410,17 @@ real loss still fail.
 The set of 0.4.6 is of the same kind, with projects that the rules had not seen. **The limit of 1 in 10 is still broken by far: 17 of the 52 failing steps are false alarms.** With 0.4.5 it
 was 22 of 57 on the same steps. 33 steps have a real loss and all of them fail. Two we could not decide. In 5 of the 17 a program or library has a new name that no rule
 pairs, in 5 another file does its work now, in 6 nothing uses the missing files any more, and in 1 a script for installing the package is empty now.
+
+The set of 0.4.7 also asked how many real losses pass. **Of 28 steps with a real loss 23 failed, 82%.** The other five:
+
+- In two, a kit for developers no longer has the static libraries for debugging. Static libraries are data files for rsStepBack, so that is a note.
+- One program for Linux needs GTK 3 instead of GTK 2, which is a note as well.
+- One Windows program needs libraries that Windows 7 does not have. That was `NOT CHECKED`.
+- One Windows program needs the C runtime of Windows 10 now, and rsStepBack said nothing. Now that is a note.
+
+All 4 wrong results came from one step. That release had programs for two processors, and rsStepBack followed a link to the library for the other one. This is repaired, and with the repairs 33 steps fail,
+10 of them false alarms, with no wrong result. The numbers in the table are from before. 5 of the 11 false alarms are one project whose program carries the version number of its script language. We could not decide two more steps that pass.
+Four other steps that pass have Java programs for a newer Java. rsStepBack does not look at that.
 
 Version 0.4.7 has the rule for whole folders. It turns one of the 17 into a note, so on these steps it would be 16 of 51. On 287 more steps between releases of 93 other projects it changed nothing, neither for the better nor for the worse.
 We looked for a safe way to 1 in 10 and found none. In at least 12 of the 73 steps with a real loss in this set and the one before, that loss looks the same in the files as the ones that nobody misses. If a file is gone on purpose, say so with `--accept`.
@@ -510,13 +522,14 @@ not checked in 244, and 220 listed new Windows functions.
   loads or mentions but that nobody needs any more. Accept these in the file for `--accept`.
 - It reads files and never runs them, so it cannot promise that a program starts.
 - Functions looked up while running and files downloaded later are invisible.
-- It does not notice that a program needs a newer .NET.
+- It does not notice that a program needs a newer .NET or a newer Java.
+- Static libraries and Java archives are data files. A missing one is only a note.
 - AppImages of the first kind, with an ISO image inside, those with a DwarFS image and those with LZ4, LZO
   or LZMA1 compression are listed as `NOT CHECKED`.
 - A plugin forgotten in an AppImage does not fail the run, and neither does a library that a program opens later, such as OpenSSL. Read the warnings before you publish.
 - A signature is reported as present or absent. It is not verified.
 - Input is a folder, a zip, tar.gz or tar.xz file, an AppImage or a single
-  program. Unpack `.7z`, `.tar.zst` and installers first.
+  program. Unpack `.7z`, `.tar.bz2`, `.tar.zst` and installers first.
 - When a tar archive ends between two files because writing it was stopped, it looks complete. The files that never came are missing then,
   and missing data files are only notes.
 - A tar.xz file that was packed with a filter such as `xz --x86` cannot be read, and the comparison stops with code 2.

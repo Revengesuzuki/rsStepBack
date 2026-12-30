@@ -4,12 +4,18 @@ The versions up to 0.4.6 came out before the repository became public on 31 Dece
 
 ## 0.4.7, not published yet
 
-Three faults in the rules of 0.4.6, each with a test that failed before, and one more rule against false alarms.
+Seven faults, each with a test that failed before, clearer messages, and one more rule against false alarms. We tried it on 222 steps between releases of 70 projects that no version had seen. 23 of 28 steps with a real loss
+failed, 11 of the 34 failing steps were false alarms, and 4 of 64 results were wrong. The first three points come from that test, see README.md.
 
+- In a release with programs for two processors, rsStepBack could follow a link to the library for the other one. Then it said that a library is missing, although it lies next to the program.
+- A program that needs the C runtime of Windows 10 now, and did not before, passed without a word. That is a note.
+- A plugin that needs the runtime of Visual Studio now, and nothing brings it, is a note too.
+- When a release cannot be read, the message says what it is: "is a bzip2 file, which rsStepBack cannot read. Unpack it first and compare the folder". A bzip2 file that is called `.tgz` got the same
+  message as a text file before. A zip file that was cut off is named as well.
 - A missing plugin whose name starts with `lib` and ends with a number, such as `encoders/libencode264.dll`, was only a note when nothing named it. Now only libraries next to a program are.
 - In a release without any program, a missing library of MinGW with a number was only a note, even if it was the only library.
 - rsStepBack read `tool_1_3_1_64.zip` as version 1.3.1.64. An old build in such a package was `NOT CHECKED` instead of a loss. The 32 or 64 at the end no longer counts. In `tool-v1_3_1.zip` it finds 1.3.1 now.
-- When three or more programs or libraries of a folder got or lost the same letters in front of their names, they are notes. This turns 1 of the 17 false alarms of 0.4.6. On 287 other steps it changed
+- When three or more programs or libraries of a folder got or lost the same letters in front of their names, they are notes. A new file stands for one old file only, also when the release has folders for several versions. This turns 1 of the 17 false alarms of 0.4.6. On 287 other steps it changed
   nothing. The limit of 1 in 10 stays out of reach, and README.md says why.
 
 ## 0.4.6, 27 December 2026
