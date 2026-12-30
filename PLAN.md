@@ -1505,8 +1505,8 @@ On the 247 steps of the eleventh set the repairs change three: the one with the 
 
 ## 0.4.7 is waiting
 
-Actions is switched off for this repository at the moment, so GitHub has not tested 0.4.7. So there are no packages, and the release is a draft without them. On our own Linux all 18 tests pass, also with the checks for memory, and the program finds nothing lost
-between two equal folders and the missing program in the third one, as in the workflow. Windows and macOS are not tested. When Actions runs again: run the tests, put the date into CHANGELOG.md and `@v0.4.7` into README.md, run the packages for the tag, and publish the draft. Until then README.md names 0.4.6, the last release.
+GitHub has not tested 0.4.7 yet, so there are no packages, and the release is a draft without them. On our own Linux all 18 tests pass, also with the checks for memory. Windows and macOS are not tested.
+Before it comes out: run the tests and look at the result, put the date into CHANGELOG.md and `@v0.4.7` into README.md, run the packages for the tag, and publish the draft. Until then README.md names 0.4.6, the last release.
 
 ## Next
 
