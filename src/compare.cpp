@@ -597,6 +597,12 @@ private:
         if (old_.files.size() == 1 && new_.files.size() == 1 && old_.files[0].is_binary() && new_.files[0].is_binary()) to_new[0] = 0;
         links(to_new);
         renamed(to_new, taken);
+        changed_ = same_change(to_new);
+        for (const auto& [a, b] : changed_)
+            if (old_.files[a].binary.program) {
+                to_new[a] = b;
+                add(Level::note, "renamed", new_.files[b].path, old_.files[a].path, new_.files[b].path);
+            }
         for (const auto& [a, b] : other_names(to_new, true)) {
             to_new[a] = b;
             add(Level::note, "renamed", new_.files[b].path, old_.files[a].path, new_.files[b].path);
@@ -651,6 +657,89 @@ private:
         if (x.binary.format != y.binary.format || !same_image(x, y)) return;
         to_new[a[0]] = b[0];
         add(Level::note, "renamed", y.path, x.path, y.path);
+    }
+
+    // Programs and libraries of one folder whose names got or lost the same letters in front, as tool-send.exe for
+    // send.exe. One such pair can be an accident, three are none.
+    std::map<size_t, size_t> same_change(const std::map<size_t, size_t>& pairs) const {
+        std::set<size_t> taken;
+        for (const auto& [a, b] : pairs) taken.insert(b);
+        const auto alone = [](const Side& side, auto known) {
+            std::map<std::string, std::vector<size_t>> out;
+            for (size_t i = 0; i < side.files.size(); ++i)
+                if (const File& f = side.files[i]; f.is_binary() && !f.image && !f.entry->opened && !known(i)) out[without_versions(folder(f.path))].push_back(i);
+            return out;
+        };
+        const auto a = alone(old_, [&](size_t i) { return pairs.contains(i); }), b = alone(new_, [&](size_t i) { return taken.contains(i); });
+        std::map<size_t, size_t> out;
+        for (const auto& [place, before] : a) {
+            const auto now = b.find(place);
+            if (before.size() < 3 || now == b.end() || now->second.size() < 3) continue;
+            std::map<std::string, std::vector<std::pair<size_t, size_t>>> changes;
+            for (const size_t i : before)
+                for (const size_t k : now->second) {
+                    const Binary &was = old_.files[i].binary, &is = new_.files[k].binary;
+                    if (was.format != is.format || was.program != is.program || !(is.arch.contains("any") || std::ranges::includes(is.arch, was.arch))) continue;
+                    const std::string x = lower(base_name(old_.files[i].path)), y = lower(base_name(new_.files[k].path));
+                    if (y.size() > x.size() && y.ends_with(x)) changes['+' + y.substr(0, y.size() - x.size())].emplace_back(i, k);
+                    if (x.size() > y.size() && x.ends_with(y)) changes['-' + x.substr(0, x.size() - y.size())].emplace_back(i, k);
+                }
+            std::vector<const std::vector<std::pair<size_t, size_t>>*> order;
+            for (const auto& [letters, list] : changes)
+                if (list.size() >= 3) order.push_back(&list);
+            std::stable_sort(order.begin(), order.end(), [](const auto* x, const auto* y) { return x->size() > y->size(); });
+            std::set<size_t> used;
+            for (const auto* list : order) {
+                auto free = *list;
+                std::erase_if(free, [&](const auto& pair) { return out.contains(pair.first) || used.contains(pair.second); });
+                if (free.size() < 3) continue;
+                for (const auto& [i, k] : free) out[i] = k, used.insert(k);
+            }
+        }
+        return out;
+    }
+
+    // The ones whose old name with its ending is still in another file of the new release, such as a program that
+    // loads it later. In libdemo.dll there is no demo.dll.
+    std::set<size_t> still_named(const std::map<size_t, size_t>& changed) const {
+        std::multimap<uint32_t, std::string> words;
+        std::map<size_t, std::string> left;
+        for (const auto& [i, k] : changed) {
+            const std::string name = lower(base_name(old_.files[i].path));
+            if (old_.files[i].binary.program || name.size() < 4) continue;
+            uint32_t four = 0;
+            for (size_t at = 0; at < 4; ++at) four = four << 8 | static_cast<uint8_t>(name[at]);
+            words.emplace(four, left[i] = name);
+        }
+        std::set<size_t> out;
+        for (size_t n = 0; n < new_.files.size() && !left.empty(); ++n) {
+            const File& f = new_.files[n];
+            if (!f.entry->link.empty() || f.entry->same != no_entry || f.entry->opened) continue;
+            std::string text;
+            std::set<std::string> found;
+            try {
+                auto data = new_.source.read(n);
+                text.assign(data.begin(), data.end());
+                found = words_in(std::move(data), words);
+            } catch (const Damaged&) {  // it could name all of them
+                for (const auto& [i, name] : left) out.insert(i);
+                break;
+            }
+            if (found.empty()) continue;
+            std::erase(text, '\0');
+            text = lower(std::move(text));
+            for (const auto& [i, name] : left) {
+                if (!found.contains(name) || changed.at(i) == n) continue;
+                const std::string now = lower(base_name(new_.files[changed.at(i)].path));
+                const size_t front = now.ends_with(name) ? now.size() - name.size() : 0;
+                for (size_t at = text.find(name); at != std::string::npos; at = text.find(name, at + 1))
+                    if (!front || at < front || text.compare(at - front, now.size(), now) != 0) {
+                        out.insert(i);
+                        break;
+                    }
+            }
+        }
+        return out;
     }
 
     // Programs or libraries that go on under another name. What counts are the texts that
@@ -1428,10 +1517,11 @@ private:
             if (const auto other = new_.by_path.find(old_.files[i].path.substr(0, old_.files[i].path.size() - 3) + "pyd"); other != new_.by_path.end() && fits(i, other->second))
                 out.renamed.insert({i, other->second});
 
-        // The linker names a numbered library of MinGW, such as libhistory8.dll, in every file that uses it.
+        // The linker names a numbered library of MinGW, such as libhistory8.dll, in every file that uses it, and Windows looks
+        // for it next to the program. Elsewhere it can be a plugin whose name ends with a number.
         std::erase_if(left, [&](const auto& item) {
-            const std::string name = lower(base_name(old_.files[item.first].path));
-            return !name.starts_with("lib") || !name.ends_with(".dll") || !std::isdigit(static_cast<unsigned char>(name[name.size() - 5]));
+            const std::string &path = old_.files[item.first].path, name = lower(base_name(path));
+            return !old_.program_folders.contains(folder(path)) || !name.starts_with("lib") || !name.ends_with(".dll") || !std::isdigit(static_cast<unsigned char>(name[name.size() - 5]));
         });
         for (size_t i = 0; i < old_.files.size() && !left.empty(); ++i)
             if (whole(old_.files[i])) {
@@ -1712,6 +1802,7 @@ private:
         const std::set<size_t> unnamed = never_named(was_loaded);
         const std::set<size_t> inside = linked_in(was_loaded);
         const Unnamed now_unnamed = known ? unnamed_now(was_loaded, still_loaded) : Unnamed{};
+        const std::set<size_t> named = still_named(changed_);
         const std::set<size_t> elsewhere = joined(still_loaded), unpacked = dropped_from_asar();
         std::vector<std::string> files, unused, runtime, dropped, linked, packages;
         std::map<Format, std::vector<std::string>> systems;  // nothing left for these
@@ -1749,6 +1840,8 @@ private:
                 unused.push_back(path);
             else if (const auto other = libraries.find(i); other != libraries.end())
                 add(Level::note, "renamed", new_.files[other->second].path, path, new_.files[other->second].path);
+            else if (const auto same = changed_.find(i); same != changed_.end() && !named.contains(i))
+                add(Level::note, "renamed", new_.files[same->second].path, path, new_.files[same->second].path);
             else if (const auto next = now_unnamed.renamed.find(i); next != now_unnamed.renamed.end())
                 add(Level::note, "renamed", new_.files[next->second].path, path, new_.files[next->second].path);
             else if (now_unnamed.strays.contains(i))
@@ -1891,6 +1984,7 @@ private:
     Options& options_;
     const std::optional<Format> system_;
     std::map<size_t, size_t> pairs_;
+    std::map<size_t, size_t> changed_;  // see same_change()
     std::vector<Finding> out_;
     std::set<std::string> seen_;
     std::unordered_map<std::string, size_t> places_;  // of the findings in out_ that others can join
@@ -1926,7 +2020,8 @@ std::string without_versions(const std::string& path) {
     return out;
 }
 
-// "tool-1_3_1.zip" -> "tool-1.3.1.zip". Two numbers are not enough, as in x86_64.
+// "tool-1_3_1.zip" -> "tool-1.3.1.zip". Two numbers are not enough, as in x86_64, and in tool_1_3_1_64.zip the last one
+// is the kind of processor.
 static std::string dotted(std::string name) {
     const auto digit = [&](size_t i) { return i < name.size() && name[i] >= '0' && name[i] <= '9'; };
     const auto letter = [&](size_t i) { return i < name.size() && std::isalpha(static_cast<unsigned char>(name[i])); };
@@ -1934,9 +2029,13 @@ static std::string dotted(std::string name) {
         if (!digit(i)) continue;
         const size_t start = i;
         while (digit(i) || (name[i] == '_' && digit(i + 1))) ++i;
-        if (std::count(name.begin() + static_cast<std::ptrdiff_t>(start), name.begin() + static_cast<std::ptrdiff_t>(i), '_') < 2) continue;
-        if (!letter(i) && (start == 0 || !letter(start - 1)))
-            std::replace(name.begin() + static_cast<std::ptrdiff_t>(start), name.begin() + static_cast<std::ptrdiff_t>(i), '_', '.');
+        const bool version = start && (name[start - 1] == 'v' || name[start - 1] == 'V') && !letter(start - 2);
+        if (letter(i) || (start && letter(start - 1) && !version)) continue;
+        std::string number = name.substr(start, i - start);
+        if (number.ends_with("_32") || number.ends_with("_64")) number.resize(number.size() - 3);
+        if (std::count(number.begin(), number.end(), '_') < 2) continue;
+        std::replace(number.begin(), number.end(), '_', '.');
+        name.replace(start, number.size(), number);
     }
     return name;
 }
