@@ -1416,8 +1416,27 @@ Two narrower rules failed as well: one that asked whether a list still has the n
 
 So these stay losses, and people who drop a file on purpose write it into the file for `--accept`. README.md keeps the number. More rules against false alarms are not planned.
 
+## The files of two sets, read again by other tools, 31 December 2026
+
+A search for bugs in the readers. rsStepBack and other tools read every program and library of up to 30 MB in the releases of the ninth and the tenth set: 5,586 for Windows, 2,181 for Linux and 390 for macOS. The other tools are pefile, dnfile, pyelftools and macholib. We compared processor types,
+libraries, functions, versions, and the oldest Windows, macOS and system libraries.
+
+- Everything agrees for Linux and macOS, and so do the references of 71 .NET files.
+- For Windows, pefile shortens names of functions with more than 512 letters and stops early in four files. There `objdump` lists the same libraries as rsStepBack.
+- The checks for wrong memory access and undefined behaviour were on for both sets and found nothing.
+- Of the 1,021 files, 9 were refused. `gzip` and `unzip` refuse 7 of them as well, and 2 are bzip2 archives under another ending.
+
+No fault came out of this, so no code changed.
+
+## 0.4.7 is waiting
+
+GitHub did not start the tests of 0.4.7. It says that payments of the account failed or that its spending limit is reached. So there are no packages, and the release is a draft without them. On our own Linux all 18 tests pass, also with the checks for memory, and the program finds nothing lost
+between two equal folders and the missing program in the third one, as in the workflow. Windows and macOS are not tested. When Actions runs again: run the tests, put the date into CHANGELOG.md, run the packages for the tag, and publish the draft. Until then `@v0.4.7` in README.md does not exist, and
+0.4.6 is the last release.
+
 ## Next
 
-1. Until 20 January bugs. The trial with changes in the code is done for all files, the rules of 0.4.6 were read again, and there is no idea left against false alarms that is safe.
-2. From 21 January audit and bug fixes only. Last release on 23 January, and only
+1. Publish 0.4.7, see above.
+2. Until 20 January bugs. The trial with changes in the code is done for all files, the rules of 0.4.6 were read again, and there is no idea left against false alarms that is safe.
+3. From 21 January audit and bug fixes only. Last release on 23 January, and only
    if something changed since the last one. Deadline 25 January.

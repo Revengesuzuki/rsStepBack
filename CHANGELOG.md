@@ -2,7 +2,7 @@
 
 All versions so far are private releases. Dates are in UTC.
 
-## 0.4.7, 30 December 2026
+## 0.4.7, not published yet
 
 Three faults in the rules of 0.4.6, each with a test that failed before, and one more rule against false alarms.
 
