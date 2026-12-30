@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <map>
 #include <optional>
+#include <string_view>
 
 #include "inflate.hpp"
 #include "release.hpp"
@@ -14,6 +15,31 @@ struct Item {
     uint32_t crc = 0;
     uint16_t method = 0, flags = 0;
 };
+
+// Why this is no release that can be read. The first bytes count and not the name, because a bzip2 file can be called .tgz.
+std::string other_file(Bytes file) {
+    const auto at = [&](uint64_t place, std::string_view text) {
+        return file.has(place, text.size()) && std::ranges::equal(file.part(place, text.size()).raw(), text, {}, {}, [](char c) { return static_cast<uint8_t>(c); });
+    };
+    if (at(0, "PK\x03\x04")) return "is a zip file without the list at its end, so it was cut off or something else was added there";
+    const std::pair<const char*, bool> kinds[] = {
+        {"a bzip2 file", at(0, "BZh")},
+        {"a zstd file", at(0, "\x28\xb5\x2f\xfd")},
+        {"a 7z archive", at(0, "7z\xbc\xaf\x27\x1c")},
+        {"a RAR archive", at(0, "Rar!\x1a\x07")},
+        {"an lzip file", at(0, "LZIP")},
+        {"a file packed with compress", at(0, "\x1f\x9d")},
+        {"a .deb package", at(0, "!<arch>\ndebian-binary")},
+        {"an .rpm package", at(0, "\xed\xab\xee\xdb")},
+        {"an .msi installer", at(0, "\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1")},
+        {"a cabinet file", at(0, "MSCF")},
+        {"a tar archive that is not packed", at(257, "ustar")},
+        {"a disk image", at(32769, "CD001") || (file.size() >= 512 && at(file.size() - 512, "koly"))},
+    };
+    for (const auto& [kind, found] : kinds)
+        if (found) return std::string("is ") + kind + ", which rsStepBack cannot read. Unpack it first and compare the folder";
+    return "not a folder, a program or a complete zip, tar.gz or tar.xz file";
+}
 
 class Zip : public Release {
 public:
@@ -64,8 +90,7 @@ public:
 
 private:
     uint64_t find_end() const {
-        const char* const other = "not a folder, a program or a complete zip, tar.gz or tar.xz file";
-        if (file_.size() < 22) throw Damaged(other);
+        if (file_.size() < 22) throw Damaged(other_file(file_));
         const uint64_t last = file_.size() - 22, first = last > 65535 ? last - 65535 : 0;
         for (uint64_t at = last;; --at) {
             if (file_.u32(at) == 0x06054b50 && at + 22 + file_.u16(at + 20) == file_.size()) return at;
@@ -75,7 +100,7 @@ private:
         const uint64_t list = file_.u32(file_.size() - 4, true);
         if (file_.size() >= list + 26)
             if (const uint64_t at = file_.size() - list - 26; file_.u32(at) == 0x06054b50 && file_.u16(at + 20) == 0) return at;
-        throw Damaged(other);
+        throw Damaged(other_file(file_));
     }
 
     uint64_t data_start(const Item& it) const {

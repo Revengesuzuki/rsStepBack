@@ -265,6 +265,9 @@ struct Side {
         for (auto it = from; it != to; ++it) {
             size_t i = it->second;
             if (image && files[i].image != *image) continue;
+            // A release for two processors has links and files with the same names in two folders.
+            if (!files[i].entry->link.empty())
+                if (const auto [end, target] = follow(i); end == End::file) i = target;
             for (int hops = 0; hops < 8 && !files[i].entry->link.empty(); ++hops) {
                 const auto [first, last] = by_name.equal_range(lower(base_name(files[i].entry->link)));
                 const auto next = std::find_if(first, last, [&](const auto& item) { return !image || files[item.second].image == *image; });
@@ -371,6 +374,10 @@ bool never_in_system(Format format, const std::string& path) {
         if (path.starts_with(place)) return true;
     return false;
 }
+
+// The C runtime that is part of Windows since version 10. Older ones have it after an update, or with the runtime of Visual Studio 2015 and later.
+bool universal_runtime(const std::string& library) { return library.starts_with("api-ms-win-crt-") || library == "ucrtbase.dll"; }
+const char* const c_runtime_of_windows = "C runtime of Windows";
 
 // Libraries that come with a compiler. They are loaded at start or not at all, never
 // by name like a plugin.
@@ -690,8 +697,13 @@ private:
             std::stable_sort(order.begin(), order.end(), [](const auto* x, const auto* y) { return x->size() > y->size(); });
             std::set<size_t> used;
             for (const auto* list : order) {
-                auto free = *list;
-                std::erase_if(free, [&](const auto& pair) { return out.contains(pair.first) || used.contains(pair.second); });
+                // Folders for several versions count as one place, so a file can have several partners. It gets one, if
+                // possible from its own folder.
+                std::map<size_t, size_t> free, back;
+                for (const bool same_folder : {true, false})
+                    for (const auto& [i, k] : *list)
+                        if ((!same_folder || folder(old_.files[i].path) == folder(new_.files[k].path)) && !out.contains(i) && !used.contains(k) && !free.contains(i) && !back.contains(k))
+                            free[i] = k, back[k] = i;
                 if (free.size() < 3) continue;
                 for (const auto& [i, k] : free) out[i] = k, used.insert(k);
             }
@@ -1137,7 +1149,7 @@ private:
         using Needs = std::map<std::string, Need>;
         std::map<std::pair<size_t, size_t>, std::pair<Needs, Needs>> judged;  // by the content of both files
         std::set<std::string> new_functions, new_libraries;
-        std::map<std::string, std::string> absent_libraries;  // library -> file that loads it
+        std::map<std::string, std::string> absent_libraries, absent_from_plugins;  // library -> file that loads it
         for (const auto& [a, b] : pairs_) {
             const File &x = old_.files[a], &y = new_.files[b];
             if (!x.is_binary() || x.binary.format != y.binary.format) continue;
@@ -1163,16 +1175,23 @@ private:
             if (known == judged.end())
                 known = judged.emplace(std::pair(x.first, y.first), std::pair(needs(old_, {a}), needs(new_, {b}))).first;
             compare_needs(y, known->second.first, known->second.second, false);
+            for (const std::string& name : y.binary.libraries)
+                if (never_in_system(y.binary.format, name) && !new_.ships(name, y) && !needed_before(name)) absent_from_plugins.emplace(name, y.path);
         }
+        const auto absence = [&](const std::string& name) {
+            return new_.by_name.contains(lower(base_name(name))) ? "no library with this name here fits" : "it is neither here nor part of the system";
+        };
+        for (const auto& [name, user] : absent_from_plugins)
+            if (!absent_libraries.contains(name)) add(Level::note, "library", name, "not needed", user + " loads it, and " + absence(name));
         for (const auto& [name, user] : absent_libraries) {
-            const std::string now = user + " loads it at start, and " +
-                                    (new_.by_name.contains(lower(base_name(name))) ? "no library with this name here fits" : "it is neither here nor part of the system");
+            const std::string now = user + " loads it at start, and " + absence(name);
             if (const File* before = needed_before(name))
                 add(Level::note, "library", name, "needed by " + before->path, now);
             else
                 lost("library", name, name, "not needed", now);
         }
-        for (const std::string& name : new_libraries) add(Level::note, "library", name, "", "newly needed, not in the release");
+        for (const std::string& name : new_libraries)
+            add(Level::note, "library", name, "", name == c_runtime_of_windows ? "newly needed, only Windows 10 and newer always have it" : "newly needed, not in the release");
         if (!new_functions.empty()) {
             auto it = new_functions.begin();
             Finding f{Level::unknown, "windows", *it, "",
@@ -1245,6 +1264,8 @@ private:
                 if (!old_.ships(l, old_.files[i])) studios.insert(visual_studio(lower(base_name(l))));
             }
         }
+        const auto& oldest = new_.files[now[0]].binary.subsystem;  // reported as "windows"
+        const bool for_windows_10 = oldest && *oldest >= Version{10, 0};
         for (const size_t i : now) {
             const Binary& b = new_.files[i].binary;
             for (const Import& f : b.imports)
@@ -1260,6 +1281,10 @@ private:
                 }
                 // Any other path of macOS is part of the system.
                 if (b.format == Format::macho && (!l.starts_with("@rpath/") || swift_of_system(l))) continue;
+                if (universal_runtime(name)) {
+                    if (!for_windows_10 && !studios.contains(140) && std::none_of(known_libraries.begin(), known_libraries.end(), universal_runtime)) libraries.insert(c_runtime_of_windows);
+                    continue;
+                }
                 if (name.starts_with("api-ms-win-") || options_.windows.has_library(name)) continue;
                 libraries.insert(l);
             }
@@ -1859,7 +1884,7 @@ private:
             unused.insert(unused.end(), runtime.begin(), runtime.end());
         } else {
             const std::string now = "not in the new release, only Windows 10 and newer always have it";
-            lost("gone", runtime[0], "ucrt", "C runtime of Windows", now);
+            lost("gone", runtime[0], "ucrt", c_runtime_of_windows, now);
             out_.back().also.assign(runtime.begin() + 1, runtime.end());
         }
         list("files", files, "not at the same place in the new release");
