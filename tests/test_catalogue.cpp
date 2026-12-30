@@ -738,6 +738,93 @@ static void whole_folder() {
     CHECK(lost(run(linux_("tool_"), linux_(""), o)) == 0);
     // Not in an AppImage.
     CHECK(missing(images(linux_("tool_"), linux_(""))) == 3);
+    // Folders for three versions count as one place, but a new file takes the place of one old file only. The copies for
+    // the other two are gone.
+    const auto copies = [](const std::string& name, const std::vector<std::string>& versions, const std::vector<std::string>& more = {}) {
+        std::vector<ZipItem> out{{"tool", elf("GLIBC_2.17")}};
+        for (const std::string& v : versions) out.push_back({"parts-" + v + "/" + name, elf("GLIBC_2.17", false)});
+        for (const std::string& next : more) out.push_back({"parts-2.0/" + next, elf("GLIBC_2.17", false)});
+        return out;
+    };
+    CHECK(lost(run(copies("red.so", {"1.0", "1.1", "1.2"}), copies("xred.so", {"1.2"}, {"green.so", "blue.so"}), o)) == 3);
+    // Nor are three new files three new names for the same old one.
+    CHECK(lost(run(copies("red.so", {"1.0"}, {"green.so", "blue.so"}), copies("xred.so", {"1.0", "1.1", "1.2"}), o)) == 3);
+    // Each copy goes with the one in its own folder.
+    const auto each = run(copies("red.so", {"1.0", "1.1", "1.2"}), copies("xred.so", {"1.0", "1.1", "1.2"}), o);
+    CHECK(lost(each) == 0);
+    for (const char* v : {"1.0", "1.1", "1.2"})
+        CHECK(std::any_of(each.begin(), each.end(), [&](const Finding& f) { return f.check == "renamed" && f.before == "parts-" + std::string(v) + "/red.so" && f.now == "parts-" + std::string(v) + "/xred.so"; }));
+}
+
+// One release for two processors. Each has its libraries under the same names, and links with the same names to them.
+static void two_processors() {
+    const auto o = numbers("1.0", "1.1");
+    const auto file = [](bool wide, bool program, const std::string& needs) {
+        ElfOptions e;
+        e.wide = wide, e.machine = wide ? 62 : 3, e.program = program, e.library = needs;
+        return make_elf(e);
+    };
+    const auto both = [&](const std::string& programs, const std::string& libraries, const std::string& number, const std::string& needs = "libshape.so.1", bool shipped = true) {
+        std::vector<ZipItem> out;
+        for (const bool wide : {false, true}) {
+            const std::string kind = wide ? "x64" : "x32";
+            const auto place = [&](std::string where) { return where.replace(where.find('*'), 1, kind); };
+            out.push_back({place(programs) + "tool", file(wide, true, needs)});
+            if (!shipped) continue;
+            out.push_back({place(libraries) + "libshape.so.1", text("libshape.so.1." + number), 0120777});
+            out.push_back({place(libraries) + "libshape.so.1." + number, file(wide, false, "libc.so.6")});
+        }
+        return out;
+    };
+    // The new ones lie next to the programs.
+    const auto old = both("*/bin/", "*/lib/", "14"), now = both("bin/*/", "bin/*/", "15");
+    CHECK(lost(run(old, now, o)) == 0);
+    CHECK(lost(run(old, {now.rbegin(), now.rend()}, o)) == 0);
+    // Without the library both programs miss it, and when they need it no longer, both copies are a note.
+    CHECK(lost(run(both("*/bin/", "*/lib/", "14"), both("*/bin/", "*/lib/", "14", "libshape.so.1", false), o)) == 2);
+    CHECK(lost(run(both("*/bin/", "*/lib/", "14"), both("*/bin/", "*/lib/", "14", "libc.so.6", false), o)) == 0);
+}
+
+// Libraries that Windows has only since version 10, or not at all, and nobody said so.
+static void newly_needed() {
+    const auto o = numbers("", "", "T.zip");
+    const auto file = [](std::vector<std::string> needs, bool library = false) {
+        PeOptions p;
+        p.library = library, p.version = {}, p.imports = {{"KERNEL32.dll", {"ExitProcess"}}};
+        for (const std::string& name : needs) p.imports.push_back({name, {"f"}});
+        return make_pe(p);
+    };
+    const std::string heap = "api-ms-win-crt-heap-l1-1-0.dll", math = "api-ms-win-crt-math-l1-1-0.dll";
+    const auto notes = [&](const std::vector<ZipItem>& a, const std::vector<ZipItem>& b) {
+        const auto r = run(a, b, o);
+        CHECK(lost(r) == 0);
+        return std::count_if(r.begin(), r.end(), [](const Finding& f) { return f.level == Level::note && f.check == "library"; });
+    };
+    const ZipItem plain{"T.exe", file({})}, modern{"T.exe", file({heap, math})};
+    CHECK(notes({plain}, {modern}) == 1);
+    CHECK(find(run({plain}, {modern}, o), Level::note, "library")->path == "C runtime of Windows");
+    CHECK(notes({plain}, {{"T.exe", file({"ucrtbase.dll"})}}) == 1);
+    // A library that the program loads counts too.
+    CHECK(notes({{"T.exe", file({"part.dll"})}, {"part.dll", file({}, true)}}, {{"T.exe", file({"part.dll"})}, {"part.dll", file({heap}, true)}}) == 1);
+    // The last release needed it already, or the runtime of Visual Studio that brings it, or the new one ships it.
+    CHECK(notes({{"T.exe", file({heap})}}, {modern}) == 0);
+    CHECK(notes({{"T.exe", file({"vcruntime140.dll"})}}, {{"T.exe", file({"vcruntime140.dll", heap})}}) == 0);
+    CHECK(notes({plain}, {modern, {heap, file({}, true)}, {math, file({}, true)}}) == 0);
+    PeOptions ten;
+    ten.major = 10, ten.version = {}, ten.imports = {{"KERNEL32.dll", {"ExitProcess"}}, {heap, {"f"}}};
+    CHECK(find(run({plain}, {{"T.exe", make_pe(ten)}}, o), Level::lost, "windows"));
+    CHECK(!find(run({plain}, {{"T.exe", make_pe(ten)}}, o), Level::note, "library"));
+
+    // A plugin that nothing loads at start.
+    const auto plugin = [&](std::vector<std::string> needs, const ZipItem& program) { return std::vector<ZipItem>{program, {"plugins/red.dll", file(std::move(needs), true)}}; };
+    const auto two = run(plugin({}, plain), plugin({"msvcr100.dll", "msvcp100.dll"}, plain), o);
+    CHECK(lost(two) == 0 && find(two, Level::note, "library") && find(two, Level::note, "library")->also.size() == 1);
+    CHECK(notes(plugin({"msvcr100.dll"}, plain), plugin({"msvcr100.dll", "msvcp100.dll"}, plain)) == 0);
+    CHECK(notes(plugin({}, {"T.exe", file({"msvcr100.dll"})}), plugin({"msvcr100.dll"}, {"T.exe", file({"msvcr100.dll"})})) == 0);
+    CHECK(notes(plugin({}, plain), {plain, {"plugins/red.dll", file({"msvcr100.dll"}, true)}, {"plugins/msvcr100.dll", file({}, true)}}) == 0);
+    // The program misses it as well, and one loss is enough.
+    CHECK(find(run(plugin({}, plain), plugin({"msvcr100.dll"}, {"T.exe", file({"msvcr100.dll"})}), o), Level::lost, "library"));
+    CHECK(!find(run(plugin({}, plain), plugin({"msvcr100.dll"}, {"T.exe", file({"msvcr100.dll"})}), o), Level::note, "library"));
 }
 
 static void numbers_that_say_nothing() {
@@ -785,6 +872,8 @@ int main() {
     other_numbers();
     nobody_names_it();
     whole_folder();
+    two_processors();
+    newly_needed();
     numbers_that_say_nothing();
     return result();
 }
