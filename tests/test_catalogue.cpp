@@ -622,9 +622,17 @@ static void nobody_names_it() {
     CHECK(lost(run({tool, {"libhistory.dll", dll()}}, {tool}, o)) == 1);
     CHECK(lost(run({tool, {"history8.dll", dll()}}, {tool}, o)) == 1);
     CHECK(lost(run({tool, {"libhistory8.so", elf("GLIBC_2.17", false)}}, {tool}, o)) == 1);
+    // A name of a plugin can end with a number too, as in libencode264.dll. Windows looks for libraries next to a program and not in this folder.
+    CHECK(lost(run({tool, {"lib/encoders/libencode264.dll", dll()}}, {tool}, o)) == 1);
+    CHECK(lost(run({{"bin/tool.exe", tool.data}, {"bin/libhistory8.dll", dll()}}, {{"bin/tool.exe", tool.data}}, o)) == 0);
+    CHECK(lost(run({tool, {"libhistory8.pyd", dll()}}, {tool}, o)) == 1);
+    CHECK(lost(run({list("history8"), tool, stray}, {tool}, o)) == 1);
+    // Without a program the libraries are what people came for.
+    CHECK(lost(run({stray, {"libother.dll", dll()}}, {{"libother.dll", dll()}}, o)) == 1);
+    CHECK(lost(run({stray, list("nothing")}, {list("nothing")}, o)) == 1);
     // Names that are too short turn up anywhere. One of these does not excuse the next one, in any order.
     const ZipItem link{"a.link", text("tool.exe"), 0120777};
-    CHECK(lost(run({link, {"lib3d8.dll", dll()}, stray, {"libother9.dll", dll()}, list("other9")}, {tool, list("nothing")}, o)) == 2);
+    CHECK(lost(run({link, {"lib3d8.dll", dll()}, stray, {"libother9.dll", dll()}, list("other9"), tool}, {tool, list("nothing")}, o)) == 2);
 
     // A file that cannot be read could name anything.
     const std::vector<ZipItem> without{tool, {"data", text("step back")}};
@@ -641,6 +649,95 @@ static void nobody_names_it() {
     CHECK(lost(run({tool, {"pthreadGC2.dll", dll()}}, {tool}, o)) == 0);
     const ZipItem user{"tool.exe", windows_program("mingwm10.dll")};
     CHECK(lost(run({user, {"mingwm10.dll", dll()}}, {user}, o)) == 1);
+}
+
+static void whole_folder() {
+    const auto o = numbers("", "");
+    // Libraries that nothing loads at start, in a folder with a program next to it.
+    const auto folder = [](const std::vector<std::string>& names, const std::vector<ZipItem>& more = {}) {
+        std::vector<ZipItem> out{{"tool.exe", windows_program("KERNEL32.dll")}};
+        for (const std::string& n : names) out.push_back({"parts/" + n, dll()});
+        out.insert(out.end(), more.begin(), more.end());
+        return out;
+    };
+    const auto names = [&](const std::vector<std::string>& a, const std::vector<std::string>& b, const std::vector<ZipItem>& more = {}) { return run(folder(a, more), folder(b, more), o); };
+    const auto r = names({"red.dll", "Green.dll", "blue.dll"}, {"wxred.dll", "wxgreen.dll", "wxblue.dll"});
+    CHECK(lost(r) == 0 && std::count_if(r.begin(), r.end(), [](const Finding& f) { return f.level == Level::note && f.check == "renamed" && f.path == "parts/wx" + f.before.substr(6); }) == 2);
+    CHECK(lost(names({"wxred.dll", "wxgreen.dll", "wxblue.dll"}, {"red.dll", "green.dll", "blue.dll"})) == 0);
+    CHECK(lost(names({"red.dll", "green.dll", "blue.dll"}, {"red-mt.dll", "green-mt.dll", "blue-mt.dll"})) == 3);
+    // One of them was forgotten, or has other letters. Two files are not enough.
+    CHECK(lost(names({"red.dll", "green.dll", "blue.dll", "grey.dll"}, {"wxred.dll", "wxgreen.dll", "wxblue.dll"})) == 1);
+    CHECK(lost(names({"red.dll", "green.dll", "blue.dll", "grey.dll"}, {"wxred.dll", "wxgreen.dll", "wxblue.dll", "gtkgrey.dll"})) == 1);
+    CHECK(lost(names({"red.dll", "green.dll"}, {"wxred.dll", "wxgreen.dll"})) == 2);
+    CHECK(lost(names({"red.dll", "green.dll", "blue.dll"}, {"wxred.dll", "wxgreen.dll", "blue-mt.dll"})) == 3);
+    // Another file still has the old name. In the new one it is a part.
+    CHECK(lost(names({"red.dll", "green.dll", "blue.dll"}, {"wxred.dll", "wxgreen.dll", "wxblue.dll"}, {{"list.txt", text("wxred.dll RED.dll")}})) == 1);
+    CHECK(lost(names({"red.dll", "green.dll", "blue.dll"}, {"wxred.dll", "wxgreen.dll", "wxblue.dll"}, {{"list.txt", text("wxred.dll wxgreen.dll")}})) == 0);
+    // A new library with the name of the old file inside says nothing about the others.
+    std::vector<ZipItem> self = folder({"wxred.dll", "wxgreen.dll"});
+    self.push_back({"parts/wxblue.dll", dll("blue.dll")});
+    CHECK(lost(run(folder({"red.dll", "green.dll", "blue.dll"}), self, o)) == 0);
+    // Another processor, another folder, or a program loads the old one at start.
+    std::vector<ZipItem> other = folder({"wxred.dll", "wxgreen.dll"});
+    other.push_back({"parts/wxblue.dll", dll({}, {"KERNEL32.dll"}, 0x14c)});
+    CHECK(lost(run(folder({"red.dll", "green.dll", "blue.dll"}), other, o)) == 3);
+    other.back() = {"more/wxblue.dll", dll()};
+    CHECK(lost(run(folder({"red.dll", "green.dll", "blue.dll"}), other, o)) == 3);
+    const ZipItem user{"parts/user.exe", windows_program("red.dll")};
+    CHECK(lost(names({"red.dll", "green.dll", "blue.dll"}, {"wxred.dll", "wxgreen.dll", "wxblue.dll"}, {user})) == 1);
+    // Shorter names, but the old ones do not end with them.
+    CHECK(lost(names({"wxred.dll", "wxgreen.dll", "wxblue.dll"}, {"rad.dll", "graan.dll", "blua.dll"})) == 3);
+    // One of the new files was there before.
+    CHECK(lost(names({"red.dll", "green.dll", "blue.dll", "wxred.dll"}, {"wxred.dll", "wxgreen.dll", "wxblue.dll"})) == 3);
+    // Two ways to pair them. The one for more files comes first, and what it leaves over is too little for the other.
+    const auto two = names({"red.dll", "green.dll", "blue.dll", "grey.dll", "pink.dll"}, {"gtkblue.dll", "gtkgrey.dll", "gtkpink.dll", "wxred.dll", "wxgreen.dll", "wxblue.dll", "wxgrey.dll"});
+    CHECK(lost(two) == 1 && find(two, Level::lost, "gone")->path == "parts/pink.dll");
+    CHECK(std::count_if(two.begin(), two.end(), [](const Finding& f) { return f.check == "renamed" && f.path.starts_with("parts/wx"); }) == 4);
+    // Other folders and other kinds of files come first and do not matter.
+    const auto mixed = [&](const std::string& front, const std::vector<ZipItem>& more) {
+        std::vector<ZipItem> out{{"a/" + front + "lone.dll", dll()}, {"parts/" + front + "send.exe", windows_program("KERNEL32.dll")}};
+        for (const char* n : {"red.dll", "green.dll", "blue.dll"}) out.push_back({"parts/" + front + n, dll()});
+        out.insert(out.end(), more.begin(), more.end());
+        return out;
+    };
+    CHECK(lost(run(mixed("", {}), mixed("wx", {}), o)) == 1);
+    CHECK(lost(run(mixed("", {}), mixed("wx", {{"list.txt", text("green.dll")}}), o)) == 2);
+    CHECK(lost(run(folder({"red.dll", "green.dll", "blue.dll"}), {{"tool.exe", windows_program("KERNEL32.dll")}, {"parts/wxred.dll", windows_program("KERNEL32.dll")}, {"parts/wxgreen.dll", dll()}, {"parts/wxblue.dll", dll()}}, o)) == 3);
+    // The old name can stand in the first file, behind a link, with two bytes for each letter, or in a file next to its own.
+    const auto now = [&](std::vector<ZipItem> first, const std::string& says = {}) {
+        const auto rest = folder({"wxgreen.dll", "wxblue.dll"});
+        first.push_back({"parts/wxred.dll", dll(says)});
+        first.insert(first.end(), rest.begin(), rest.end());
+        return lost(run(folder({"red.dll", "green.dll", "blue.dll"}), first, o));
+    };
+    CHECK(now({}) == 0 && now({}, "red.dll") == 0 && now({}, "red.dll green.dll") == 1);
+    CHECK(now({{"list.txt", text("red.dll")}}) == 1);
+    CHECK(now({{"a.link", text("tool.exe"), 0120777}, {"list.txt", text("red.dll")}}) == 1);
+    std::string wide;
+    for (const char c : std::string("Red.dll")) wide += c, wide += '\0';
+    CHECK(now({{"tool.dat", text(wide)}}) == 1);
+    // A file that cannot be read could name all of them.
+    auto items = folder({"wxred.dll", "wxgreen.dll", "wxblue.dll"}, {{"data", text("step back")}});
+    Data zip = make_zip(items);
+    const std::string stored = "step back";
+    *std::find_end(zip.begin(), zip.end(), stored.begin(), stored.end()) ^= 1;
+    Options copy = o;
+    const auto r3 = compare(*release(folder({"red.dll", "green.dll", "blue.dll"})), *open_zip(zip), copy);
+    CHECK(std::count_if(r3.begin(), r3.end(), [](const Finding& f) { return f.level == Level::lost && f.check == "gone"; }) == 3);
+    // Programs are compared under their new names.
+    const auto programs = [](const std::string& front, const std::string& glibc) {
+        return std::vector<ZipItem>{{"bin/" + front + "one", elf("GLIBC_2.17")}, {"bin/" + front + "two", elf("GLIBC_2.17")}, {"bin/" + front + "three", elf(glibc)}};
+    };
+    CHECK(lost(run(programs("", "GLIBC_2.17"), programs("x", "GLIBC_2.17"), o)) == 0);
+    const auto newer = run(programs("", "GLIBC_2.17"), programs("x", "GLIBC_2.38"), o);
+    CHECK(lost(newer) == 1 && find(newer, Level::lost, "glibc") && find(newer, Level::lost, "glibc")->path == "bin/xthree");
+    // Libraries for Linux too, with the number behind the ending.
+    const auto linux_ = [](const std::string& front) {
+        return std::vector<ZipItem>{{"tool", elf("GLIBC_2.17")}, {"lib/" + front + "red.so", elf("GLIBC_2.17", false)}, {"lib/" + front + "blue.so.1", elf("GLIBC_2.17", false)}, {"lib/" + front + "green.so.1.2", elf("GLIBC_2.17", false)}};
+    };
+    CHECK(lost(run(linux_("tool_"), linux_(""), o)) == 0);
+    // Not in an AppImage.
+    CHECK(missing(images(linux_("tool_"), linux_(""))) == 3);
 }
 
 static void numbers_that_say_nothing() {
@@ -665,6 +762,14 @@ static void numbers_that_say_nothing() {
     CHECK(version_in("tool-win-1_3_1.zip") == "1.3.1");
     CHECK(version_in("tool_1_3_1_x86_64.zip") == "1.3.1");
     CHECK(version_in("tool-1.3-x86_64_2_1.zip") == "1.3");
+    // The kind of processor is no part of the number, and a "v" in front of it changes nothing.
+    CHECK(version_in("tool_1_3_1_64.zip") == "1.3.1" && version_in("tool_1_3_1_32.zip") == "1.3.1" && version_in("tool_1_3_64.zip").empty());
+    CHECK(version_in("tool_1_3_12_64.zip") == "1.3.12" && version_in("x86_64-tool-1_3_1.zip") == "1.3.1");
+    PeOptions same;
+    same.version = {1, 3, 1, 0};
+    const auto from_names = numbers(version_in("tool_1_3_1_64.zip"), version_in("tool_1_3_2_64.zip"), "T.zip");
+    CHECK(find(run({{"T.exe", make_pe(same)}}, {{"T.exe", make_pe(same)}}, from_names), Level::lost, "version"));
+    CHECK(version_in("tool-v1_3_1.zip") == "1.3.1" && version_in("V1_3_1") == "1.3.1" && version_in("rev1_3_1.zip").empty());
     CHECK(version_in("9_0_1") == "9.0.1" && version_in("tool-1_2-for-x-1_9_0") == "1.9.0");
     for (const char* none : {"tool-x86_64.zip", "tool-1_3.zip", "tool1_3_1.zip", "tool-1_3_1b.zip", "tool-1_3_1-for-10_4_11.zip", "a_b_c"}) CHECK(version_in(none).empty());
 }
@@ -679,6 +784,7 @@ int main() {
         }
     other_numbers();
     nobody_names_it();
+    whole_folder();
     numbers_that_say_nothing();
     return result();
 }
