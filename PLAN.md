@@ -1430,9 +1430,8 @@ No fault came out of this, so no code changed.
 
 ## 0.4.7 is waiting
 
-GitHub did not start the tests of 0.4.7. It says that payments of the account failed or that its spending limit is reached. So there are no packages, and the release is a draft without them. On our own Linux all 18 tests pass, also with the checks for memory, and the program finds nothing lost
-between two equal folders and the missing program in the third one, as in the workflow. Windows and macOS are not tested. When Actions runs again: run the tests, put the date into CHANGELOG.md, run the packages for the tag, and publish the draft. Until then `@v0.4.7` in README.md does not exist, and
-0.4.6 is the last release.
+GitHub did not start the tests of 0.4.7, and Actions is not available for this repository at the moment. So there are no packages, and the release is a draft without them. On our own Linux all 18 tests pass, also with the checks for memory, and the program finds nothing lost
+between two equal folders and the missing program in the third one, as in the workflow. Windows and macOS are not tested. When Actions runs again: run the tests, put the date into CHANGELOG.md and `@v0.4.7` into README.md, run the packages for the tag, and publish the draft. Until then README.md names 0.4.6, the last release.
 
 ## Next
 
