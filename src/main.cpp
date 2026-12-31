@@ -119,6 +119,7 @@ std::string name_of(const std::string& path) {
 // From "tool-1.2.3.zip", or else from a single folder "tool-1.2.3" inside.
 std::string version_of(const std::string& path, const rsb::Release& release) {
     if (const std::string found = rsb::version_in(name_of(path)); !found.empty()) return found;
+    if (release.entries().empty()) return {};  // a package that only asks for others
     const std::string& first = release.entries()[0].path;
     const std::string top = first.substr(0, first.find('/') + 1);
     for (const rsb::Entry& e : release.entries())

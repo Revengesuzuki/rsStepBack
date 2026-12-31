@@ -130,6 +130,9 @@ public:
         if (count > 65536 || size > uint64_t{256} << 20) throw Damaged("rpm header far too long");
         const Bytes list = file.part(at + 16, 16 * count);
         data_ = file.part(at + 16 + 16 * count, size);
+        // Each value takes far more memory here than in the file. The largest real lists have some 100000 names.
+        for (uint64_t i = 0; i < count; ++i)
+            if (const uint32_t type = list.u32(16 * i + 4, true); type != 7 && list.u32(16 * i + 12, true) > 4'000'000) throw Unsupported("has more than 4 million values in one list of its header");
         for (uint64_t i = 0; i < count; ++i) places_[list.u32(16 * i, true)] = {list.u32(16 * i + 4, true), list.u32(16 * i + 8, true), list.u32(16 * i + 12, true)};
         end_ = at + 16 + 16 * count + size;
     }

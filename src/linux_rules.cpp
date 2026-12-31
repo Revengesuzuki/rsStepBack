@@ -260,7 +260,8 @@ struct Side {
             std::string line = text.substr(from, end - from);
             at = end + 1;
             if (!line.empty() && line.back() == '\r') line.pop_back();
-            if (shown.empty() && line.ends_with('\\')) {  // it goes on in the next one
+            // It goes on in the next one, unless it is a comment.
+            if (shown.empty() && end < text.size() && line.ends_with('\\') && !(begun.empty() && line[0] == '#')) {
                 line.pop_back();
                 begun += line;
                 continue;
@@ -388,9 +389,13 @@ std::vector<Need> read_needs(const PackageInfo& info) {
             std::string one = text.substr(at, end - at);
             at = end + 1;
             one.erase(0, std::min(one.find_first_not_of(' '), one.size()));
-            const size_t space = one.find(' ');
+            // Some tools write "libc6(>=2.17)".
+            const size_t space = one.find_first_of(info.rpm ? " " : " (");
             std::string name = one.substr(0, space), version;
-            if (const size_t from = one.find(">= ", space == std::string::npos ? one.size() : space); from != std::string::npos) version = one.substr(from + 3, one.find(')', from) - from - 3);
+            if (const size_t sign = one.find(">=", std::min(space, one.size())); sign != std::string::npos) {
+                const size_t from = std::min(one.find_first_not_of(' ', sign + 2), one.size());
+                version = one.substr(from, one.find_first_of(" )", from) - from);
+            }
             if (!info.rpm) name = name.substr(0, name.find(':'));
             if (!name.empty()) n.names.emplace_back(name, version);
         }
@@ -481,7 +486,8 @@ private:
 
     void config() {
         for (const std::string& path : a_.info.config) {
-            if (b_.info.config.contains(path) || (a_.starters.contains(base_name(path)) && !b_.has(place(path)))) continue;  // see units()
+            const std::string folder = folder_of(place(path));
+            if (b_.info.config.contains(path) || ((folder == "etc/init.d" || folder == "etc/rc.d/init.d") && !b_.has(place(path)))) continue;  // see units()
             const auto it = b_.files.find(place(path));
             if (it == b_.files.end()) {
                 if (b_.scripts.find(base_name(path)) == std::string::npos) say(Kind::warning, "config", path, path, "configuration file", "not in the new release");
@@ -618,8 +624,16 @@ private:
                 say(Kind::note, "depends", file_, name, old->second, name + " (>= " + version + "), which " + system->name + " has");
                 continue;
             }
-            say(known ? Kind::note : Kind::lost, "depends", file_, name, name + (old->second.empty() ? "" : " (>= " + old->second + ")"),
-                name + " (>= " + version + "). " + (known ? "The programs in the old package needed that already" : "Systems with an older one refuse the package"));
+            // The same limits as for the programs, see compare_needs() in compare.cpp.
+            const auto within = [&](const char* highest) { return !newer(version, highest); };
+            std::string base = known_.glibc;
+            for (const char* library : {"libc6", "glibc"})
+                if (const auto it = had.find(library); it != had.end() && newer(it->second, base)) base = it->second;
+            static constexpr std::pair<const char*, const char*> pairs[] = {{"2.23", "5.999"}, {"2.27", "7.999"}, {"2.31", "10.999"}, {"2.34", "11.999"}, {"2.35", "12.999"}};
+            const bool comes_along = !c && std::any_of(std::begin(pairs), std::end(pairs), [&](const auto& p) { return !newer(p.first, base) && within(p.second); });
+            const bool ancient = c && within("2.5-999"), old_enough = within(c ? "2.17-999" : "4.8.999");
+            say(known || comes_along || ancient ? Kind::note : old_enough ? Kind::warning : Kind::lost, "depends", file_, name, name + (old->second.empty() ? "" : " (>= " + old->second + ")"),
+                name + " (>= " + version + "). " + (known ? "The programs in the old package needed that already" : comes_along ? "Systems with the glibc that the old package needed have it" : ancient ? "Every Linux since 2007 has it" : "Systems with an older one refuse the package"));
         }
         std::set<std::string> followers;
         std::vector<const Need*> loaded, dropped;  // still loaded by a program, and the others
@@ -640,10 +654,8 @@ private:
                 const bool own = contains(number, ".") && upstream.starts_with(number);
                 if (own)
                     say(Kind::note, "depends", file_, name, n.text, next->text);
-                else if (system)  // it only has one of the two, and the file does not say which
-                    say(Kind::warning, "depends", file_, name, n.text, next->text + ". The package is for " + system->name + ", which has to have it");
-                else
-                    say(Kind::lost, "depends", file_, name, n.text, next->text + ". Systems that only have the old one refuse the package");
+                else  // it can come from the same project, or be there in the system that the package is for. The file does not say
+                    say(Kind::warning, "depends", file_, name, n.text, next->text + (system ? ". The package is for " + system->name + ", which has to have it" : ". Systems that only have the old one refuse the package"));
                 continue;
             }
             // "tool-r1.30.3" for "tool-r1.30.2", which is another package only by name.

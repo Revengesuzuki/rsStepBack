@@ -1168,8 +1168,8 @@ private:
                 add(Level::note, check, path, before, after + ", but every Linux since 2007 has that", same);
             } else if (group != "GLIBC" && in_system_with(a, cpp_library(group, now.version))) {
                 add(Level::note, check, path, before, after + ", but systems with the glibc that the last one needed have it", same);
-            } else if (group == "GLIBC" && now.version <= Version{2, 17} && !path.ends_with(".node")) {
-                // CentOS 7 has this one, and was the oldest system in wide use when its updates ended in 2024.
+            } else if ((group == "GLIBC" && now.version <= Version{2, 17} && !path.ends_with(".node")) || (new_.source.package() && file.binary.format != Format::elf)) {
+                // See absent(). CentOS 7 has this one, and was the oldest system in wide use when its updates ended in 2024.
                 add(options_.accepted.version(check, now.version) ? Level::accepted : Level::warning, check, path, before, after, same);
             } else if (group == "GLIBC" && path.ends_with(".node") && now.version <= Version{2, 17}) {
                 add(Level::note, check, path, before, after + ", but Node.js needs 2.17 itself since version 12", same);
@@ -1260,14 +1260,14 @@ private:
                 if (const File* before = needed_before(name))
                     add(Level::note, "library", name, "needed by " + before->path, late);
                 else
-                    lost("library", name, name, "not needed", late);
+                    absent(name, late);
                 continue;
             }
             const std::string now = user + " loads it at start, and " + absence(name);
             if (const File* before = needed_before(name))
                 add(Level::note, "library", name, "needed by " + before->path, now);
             else
-                lost("library", name, name, "not needed", now);
+                absent(name, now);
         }
         for (const std::string& name : new_libraries)
             add(Level::note, "library", name, "",
@@ -1282,6 +1282,14 @@ private:
             f.also.assign(++it, new_functions.end());
             out_.push_back(std::move(f));
         }
+    }
+
+    // A program for Windows in a .deb or .rpm often lies there unused.
+    void absent(const std::string& library, const std::string& now) {
+        if (new_.source.package() && library.find(".so") == std::string::npos)
+            doubt("library", library, library, "not needed", now);
+        else
+            lost("library", library, library, "not needed", now);
     }
 
     // A file of the last release that already needed this library from outside, or another one of the same runtime.
