@@ -1772,7 +1772,40 @@ Then 70 other projects, chosen before the repaired program ran on them. 65 have 
 
 Not tried: pages of other hosts than PyPI and GitHub.
 
+## 2.0.0: Linux packages, 31 December 2026
+
+Written before the code. A `.deb` or `.rpm` file holds more than files: what the system runs when it is installed, which other packages it asks for, which files belong to the user, which services it brings. rsStepBack opens both formats, compares the files inside like those of an archive, and compares this part too.
+
+Why this one: users report it in this form. A package came out without its service file, unattended updates installed it overnight, and nothing started any more. Two such reports were found with one search.
+
+Other tools: `debdiff` lists every difference between two .deb files and ends with 1 for any of them. `diffoscope` does the same for both formats in more depth. `rpminspect` has rules for what may change, for builds of a distribution of RPM packages. We found none that reads both formats, tells a loss from a difference, and is made for a project that publishes its own packages.
+
+What is a loss, because the files prove it:
+
+- `service`: a unit of systemd or a script in `/etc/init.d` is gone and the program that it starts is still there.
+- `config`: a file under `/etc` that the package still brings is no longer marked as a configuration file, so an update replaces what the user wrote (.deb).
+- `script`: a script of the package that made a user, enabled or restarted a service, set rights or made a link is gone, and nothing else in the package does that now.
+- `depends`: a library that a program inside still loads was in the list of needed packages, or a package with it was, and is not any more. Also when the package now asks for a newer version of the C or C++ library, or for the package of another version of a library, because older systems do not have it and refuse to install the package.
+- `version`: the version of the package is lower than before by the rules of dpkg or rpm, so no system updates to it.
+- `permission`: a program that ran with the rights of root or had special rights of its own is an ordinary one now, and no script of the package gives them back.
+- `signature`: an .rpm was signed and is not.
+
+What is a warning, because it is often meant: a service that is gone together with its program, a configuration file that is not brought any more, another needed package that is gone, one action of a script that is gone, a menu entry, a rule for udev, D-Bus, polkit, cron or tmpfiles, and another name of the package.
+
+Scripts are only read. rsStepBack never runs one, and never installs a package.
+
+Before the release: real packages from repositories of vendors, one group for writing the rules and another one, chosen now, that is not looked at before the code is finished. In the second group at most 1 in 10 failing steps may be a false alarm, and at most 1 in 20 results may be wrong. A result that breaks this becomes a warning, or the check goes. Names, versions, needed packages and scripts are compared with what `dpkg-deb` and `rpm` print.
+
+State on 31 December 2026, in the branch `linux-packages`. The readers and the rules are written, and nothing of this is in a release.
+
+- Read: .deb and .rpm with gzip, xz, zstd and bzip2. `.tar`, `.tar.zst` and `.tar.bz2` files came with them. The checksums of zstd and bzip2 are checked.
+- On 135 .deb and 34 .rpm files of vendors the name, version, needed packages, configuration files and the number of files, links, programs and special rights were the same as with `dpkg-deb` and another reader for .rpm. 1500 pairs of made-up versions had the same order as in dpkg. The order for rpm was not compared with rpm.
+- First group, 182 steps from nine repositories: 3 failed, one lost its only program, one needs a newer glibc, one has a program without the mark for starting. 2 more had warnings. These were not checked with other tools yet. No rule for services, scripts or needed packages failed a step, so this group says little about them.
+- One of the two reported losses can be downloaded. The package has the same files and scripts in both versions. The program inside no longer made the service when a script started it, and rsStepBack does not see that.
+
+Still to do: tests for the readers and each rule, damaged files with the sanitizers, a set of packages with known losses for each rule, the second group, `--packages` with .deb and .rpm, README.md, and the harmless test.
+
 ## What comes after
 
-- 2.0.0, planned: Linux packages, `.deb` and `.rpm`. They are the installers rsStepBack cannot open, and they can lose things of their own: a service file, a declared dependency, a configuration file or the script that runs after installing.
+- 2.0.0, begun: Linux packages, see above.
 - 3.0.0, planned: a promise instead of an old release. The project writes down on which systems its program must start, such as Ubuntu 22.04 or Windows 10, and each release is checked against that. It also helps with the first release, and with slow losses over several releases.
