@@ -4,6 +4,7 @@
 #include <fstream>
 
 #include "compare_run.hpp"
+#include "linux_samples.hpp"
 #include "packages.hpp"
 
 namespace fs = std::filesystem;
@@ -134,6 +135,21 @@ int main() {
     CHECK((f = find(all, Level::lost, "damaged")) && f->path == "tool-win.zip");
     all = whole({{"tool-win.msi", text("msi")}}, {{"tool-win.msi", text("msi")}}, o);
     CHECK(lost(all) == 0 && find(all, Level::unknown, "package"));
+    // Packages for Linux are opened like the others.
+    PackageOptions old_one, new_one;
+    old_one.files = {{"usr/bin/tool", elf("GLIBC_2.17"), 0755}, {"usr/lib/systemd/system/tool.service", text("[Service]\nExecStart=/usr/bin/tool\n")}};
+    new_one.files = {old_one.files[0]}, new_one.version = "1.5.0-1";
+    all = whole({{"tool_1.4.0-1_amd64.deb", make_deb(old_one)}, {"tool-1.4.0-1.x86_64.rpm", make_rpm(old_one)}}, {{"tool_1.5.0-1_amd64.deb", make_deb(new_one)}, {"tool-1.5.0-1.x86_64.rpm", make_rpm(new_one)}}, o);
+    CHECK(lost(all) == 2 && (f = find(all, Level::lost, "service")) && f->package.starts_with("tool") && !find(all, Level::unknown, "package"));
+    new_one.version = old_one.version;
+    all = whole({{"tool_1.4.0-1_amd64.deb", make_deb(old_one)}}, {{"tool_1.5.0-1_amd64.deb", make_deb(new_one)}}, o);
+    CHECK((f = find(all, Level::lost, "version")) && f->package == "tool_1.5.0-1_amd64.deb");
+    for (const bool rpm : {false, true}) {
+        const Data good = rpm ? make_rpm(old_one) : make_deb(old_one);
+        const std::string name = rpm ? "tool.x86_64.rpm" : "tool_amd64.deb";
+        all = whole({{name, good}}, {{name, Data(good.begin(), good.end() - 200)}}, o);
+        CHECK(lost(all) == 1 && find(all, Level::lost, "damaged"));
+    }
     // Files that programs use to update themselves, and signatures.
     all = whole({{"tool-win.zip", win}, {"latest.yml", text("a")}, {"tool-win.zip.sig", text("b")}, {"notes.txt", text("c")}}, {{"tool-win.zip", win}}, o);
     CHECK(std::count_if(all.begin(), all.end(), [](const Finding& x) { return x.level == Level::warning && x.check == "package"; }) == 2 && find(all, Level::note, "package"));
