@@ -60,10 +60,12 @@ try 2 "did not finish" OLD=old NEW=missing
 # A whole release: the last one has a package more.
 mkdir -p dist
 cp gh/v1.4.0/tool-1.4.0-linux.zip dist/tool-1.5.0-linux.zip
+# Its name has the system, because the program inside is one for the system of this test.
+mv gh/v1.4.0/tool-1.4.0-debug.zip gh/v1.4.0/tool-1.4.0-linux-debug.zip
 try 0 "Last release: v1.4.0, 2 files" PACKAGES=true NEW=dist
 grep -q "Packages compared: 1, missing: 1, new: 0" summary
 cp gh/v1.4.0/tool-1.4.0-linux.zip gh/v1.4.0/tool-1.4.0-windows-x86_64.zip
-rm gh/v1.4.0/tool-1.4.0-debug.zip
+rm gh/v1.4.0/tool-1.4.0-linux-debug.zip
 try 1 "LOST  package  tool-1.4.0-windows-x86_64.zip" PACKAGES=true NEW=dist
 try 0 "Last release: v1.4.0, 1 files" PACKAGES=true NEW=dist OLD_ASSET='tool-*-linux.zip'
 try 2 "packages is" OLD=old PACKAGES=yes
