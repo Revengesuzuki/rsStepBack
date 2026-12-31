@@ -536,16 +536,6 @@ std::set<std::string> words_in(std::vector<uint8_t> data, const std::multimap<ui
     return out;
 }
 
-// Tells people about the release. No program reads it.
-bool for_reading(const std::string& path) {
-    const std::string name = lower(base_name(path));
-    for (const char* end : {".md", ".rst", ".htm", ".html", ".pdf", ".rtf", ".doc"})
-        if (name.ends_with(end)) return true;
-    for (const char* start : {"change", "readme", "release", "history", "news", "licen", "whatsnew", "manual", "copying", "faq"})
-        if (name.starts_with(start) && (name.ends_with(".txt") || name.find('.') == std::string::npos)) return true;
-    return false;
-}
-
 // The AppImages of two releases that belong together, in the order of Comparison::pair_files().
 std::vector<std::pair<size_t, size_t>> pair_images(std::map<size_t, std::string> a, std::map<size_t, std::string> b) {
     std::vector<std::pair<size_t, size_t>> out;
@@ -768,36 +758,9 @@ private:
         return out;
     }
 
-    // Whether the text has the name as a word, with one or two bytes for each letter. "converted" and convert.c do not name convert.
-    // Some compilers put no space between texts, so before a name with an ending only the name of another file counts, as in libpart.dll.
-    bool names_it(const std::string& text, const std::string& name) const {
-        const auto part = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '-'; };
-        const bool bare = name.find('.') == std::string::npos;
-        for (const size_t wide : {1, 2}) {
-            std::string wanted;
-            for (const char c : name) {
-                wanted += c;
-                if (wide == 2) wanted += '\0';
-            }
-            const auto letter = [&](size_t at) { return at < text.size() && (wide == 1 || (at + 1 < text.size() && !text[at + 1])) ? text[at] : '\0'; };
-            for (size_t at = text.find(wanted); at != std::string::npos; at = text.find(wanted, at + 1)) {
-                std::string front;
-                for (size_t from = at; from >= wide && front.size() < 100 && part(letter(from - wide)); from -= wide) front.insert(front.begin(), letter(from - wide));
-                if (front == "s" && at >= 2 * wide && letter(at - 2 * wide) == '%') front.clear();
-                if (!bare) {
-                    if (front.empty() || !new_.by_name.contains(front + name)) return true;
-                    continue;
-                }
-                const size_t end = at + wanted.size();
-                if (front.empty() && !part(letter(end)) && !(letter(end) == '.' && part(letter(end + wide)))) return true;
-            }
-        }
-        return false;
-    }
-
     // The ones whose old name with its ending is still in another file of the new release, such as a program that
     // loads it later. In libdemo.dll there is no demo.dll.
-    std::set<size_t> still_named(const std::map<size_t, size_t>& changed, bool texts_too = true) const {
+    std::set<size_t> still_named(const std::map<size_t, size_t>& changed) const {
         std::multimap<uint32_t, std::string> words;
         std::map<size_t, std::string> left;
         for (const auto& [i, k] : changed) {
@@ -810,7 +773,7 @@ private:
         std::set<size_t> out;
         for (size_t n = 0; n < new_.files.size() && !left.empty(); ++n) {
             const File& f = new_.files[n];
-            if (!f.entry->link.empty() || f.entry->same != no_entry || f.entry->opened || (!texts_too && for_reading(f.path))) continue;
+            if (!f.entry->link.empty() || f.entry->same != no_entry || f.entry->opened) continue;
             std::string text;
             std::set<std::string> found;
             try {
@@ -822,13 +785,11 @@ private:
                 break;
             }
             if (found.empty()) continue;
-            text = lower(std::move(text));
-            for (const std::string& name : std::set<std::string>(found))
-                if (!names_it(text, name)) found.erase(name);
             std::erase(text, '\0');
+            text = lower(std::move(text));
             for (const auto& [i, name] : left) {
                 if (!found.contains(name) || changed.at(i) == n) continue;
-                const std::string now = changed.at(i) == no_entry ? "" : lower(base_name(new_.files[changed.at(i)].path));
+                const std::string now = lower(base_name(new_.files[changed.at(i)].path));
                 const size_t front = now.ends_with(name) ? now.size() - name.size() : 0;
                 for (size_t at = text.find(name); at != std::string::npos; at = text.find(name, at + 1))
                     if (!front || at < front || text.compare(at - front, now.size(), now) != 0) {
@@ -1013,8 +974,10 @@ private:
             const char* const was = "can be started", *const now = "not marked as executable";
             if (b.image && !a.is_binary() && never_started(old_index, b))
                 add(Level::note, "permission", path, was, now);
-            else
+            else if (a.is_binary() || (b.image && this->started(old_index)))
                 lost("permission", path, path, was, now);
+            else
+                doubt("permission", path, path, was, now);
         }
         if (!a.error.empty()) {
             add(Level::unknown, "file", path, "the old copy could not be read: " + a.error, "");
@@ -1425,6 +1388,7 @@ private:
             return;
         }
         const File &a = old_.files[found[0].first], &b = new_.files[found[0].second];
+        if (!b.error.empty()) return;  // same_file() has said why
         const Version none{0, 0, 0, 0};
         const auto &was_field = a.binary.file_version, &now_field = b.binary.file_version;
         // Some projects never touch the field. It stays the same and differs
@@ -1693,16 +1657,14 @@ private:
     // A program or library that nothing loads at start. In an AppImage most of these are plugins of
     // others that came and went with the build image, and the files do not say who needed them. Only
     // a program that the AppImage starts itself is certain to be missed.
-    // `alone`: nothing in the new release loads or names it.
-    void missing(size_t index, bool alone = false) {
+    // Elsewhere only the main program is.
+    void missing(size_t index) {
         const File& f = old_.files[index];
-        const bool warn = f.image && !(f.binary.program && started(index)) && !options_.accepted.name("gone", f.path);
-        if (warn)
-            add(Level::warning, "gone", f.path, f.binary.program ? "program" : "library", "not in the new release");
-        else if (alone && !f.image)
-            doubt("gone", f.path, f.path, f.binary.program ? "program" : "library", "not in the new release");
+        const char* const kind = f.binary.program ? "program" : "library";
+        if (f.image ? f.binary.program && started(index) : main_program(f))
+            lost("gone", f.path, f.path, kind, "not in the new release");
         else
-            lost("gone", f.path, f.path, f.binary.program ? "program" : "library", "not in the new release");
+            doubt("gone", f.path, f.path, kind, "not in the new release");
     }
 
     void still_needed(const File& f, const User& user) {
@@ -1978,7 +1940,6 @@ private:
         const std::set<size_t> elsewhere = joined(still_loaded), unpacked = dropped_from_asar();
         std::vector<std::string> files, unused, runtime, dropped, linked, packages, own;
         std::map<Format, std::vector<std::string>> systems;  // nothing left for these
-        std::map<size_t, size_t> alone;  // for still_named()
         // An application for .NET names the version it needs in this file. One for the older .NET Framework has none.
         const bool of_net = std::any_of(new_.files.begin(), new_.files.end(), [](const File& f) { return f.path.ends_with(".runtimeconfig.json"); });
         bool runtime_loaded = false;
@@ -2026,16 +1987,11 @@ private:
             else if (now_unnamed.strays.contains(i))
                 unused.push_back(path);
             else
-                alone.emplace(i, no_entry);
+                missing(i);
         }
-        // Another copy answers to the same name.
-        std::map<size_t, size_t> nowhere = alone;
-        std::erase_if(nowhere, [&](const auto& item) { return copy_left(old_.files[item.first]); });
-        const std::set<size_t> asked_for = still_named(nowhere, false);
-        for (const auto& [i, none] : alone) missing(i, has_program && !asked_for.contains(i) && !main_program(old_.files[i]));
         for (const auto& [format, list] : systems) {
             const std::string system = system_name(format);
-            lost("system", list[0], system, std::to_string(list.size()) + " for " + system, "none for " + system);
+            doubt("system", list[0], system, std::to_string(list.size()) + " for " + system, "none for " + system);
             out_.back().also.assign(list.begin() + 1, list.end());
         }
         shorten_gone();
