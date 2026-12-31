@@ -49,7 +49,7 @@ The program is then `here/bin/rsstepback`, and `--help` lists its options.
 
 Run it after your build and before you publish:
 
-    - uses: Revengesuzuki/rsStepBack@v2.0.0
+    - uses: Revengesuzuki/rsStepBack@v3.0.0
       with:
         old: downloads/tool-1.4.zip
         new: dist/tool-1.5.zip
@@ -64,7 +64,7 @@ processors. A job can use it several times, once for each package, and builds it
 If the last release is on GitHub, the action can fetch it. Give the name of one
 file in it, with `*` for the parts that change:
 
-    - uses: Revengesuzuki/rsStepBack@v2.0.0
+    - uses: Revengesuzuki/rsStepBack@v3.0.0
       with:
         old-asset: tool-*-linux.zip
         new: dist/tool-1.5-linux.zip
@@ -80,7 +80,7 @@ connects to nothing and writes only the file of `--json`.
 
 To compare everything you publish, give the folder with all files of the new release:
 
-    - uses: Revengesuzuki/rsStepBack@v2.0.0
+    - uses: Revengesuzuki/rsStepBack@v3.0.0
       with:
         packages: true
         new: dist
@@ -121,6 +121,53 @@ System and processor come from the name of the file, and from the programs insid
 Only SHA-256 lists are compared. `package Linux aarch64` in the [file for `--accept`](#intended-changes) accepts that there is no package for it any more, and `package tool-linux-arm64.zip` accepts one file. When more than five packages have new names, that is one note.
 
 We tried this on 48 steps between releases of 24 projects on PyPI that we had not looked at before. In 7 steps 12 systems or processors had lost their packages, counted by another script from the file names. rsStepBack reported these 12 and no other. All of these packages are wheels for Python, whose names follow a rule. Names on other release pages are less regular. We read the names of 205 steps from 70 projects on GitHub and wrote rules for what 1.0.0 got wrong there. Then we took 120 steps from 65 other projects: 4 steps failed, and in each of them the packages named were gone.
+
+## The systems you promise
+
+A first release has nothing to be compared with. And when each release needs a little more than the one before, no single step looks large. So write down once on which systems your programs must start:
+
+    # systems.txt
+    ubuntu 22.04
+    enterprise linux 9
+    windows 10
+    macos 12
+
+and check a release against that, with or without an old one:
+
+    $ rsstepback --promise systems.txt tool-1.5.0.zip
+    LOST  promise  bin/tool
+        for  ubuntu 22.04, which has glibc 2.35
+        new  needs GLIBC_2.38 from libc.so.6 (__isoc23_strtol)
+
+    Lost: 1. Warnings: 0, accepted: 0, notes: 0, not checked: 0.
+
+In the action it is the input `promise`, which also works for the first release:
+
+    - uses: Revengesuzuki/rsStepBack@v3.0.0
+      with:
+        new: dist/tool.zip
+        promise: systems.txt
+
+| Line | Known versions | What breaks it |
+| --- | --- | --- |
+| `ubuntu` | 16.04, 18.04, 20.04, 22.04, 24.04, 26.04 | a program, or a library from the release that it loads at start, needs a newer glibc or libstdc++. For a `.deb`, also when it asks for a newer `libc6` or `libstdc++6` |
+| `debian` | 9 to 13 | the same |
+| `enterprise linux` | 7 to 10, for Red Hat, Rocky, Alma and others | the same, for an `.rpm` |
+| `glibc` | any, such as 2.31 | a newer glibc. It says nothing about libstdc++ |
+| `windows` | 7, 8, 8.1, 10, 11 | a higher version in the header of a program, or for Windows 7 a library it does not have. Functions only with [`--windows-table`](#windows-versions) |
+| `macos` | any, such as 12 or 13.5 | a higher version in the Info.plist of the application, or else in the header of the program |
+
+Any other line ends with exit code 2. A promise that holds is not printed.
+
+- A name such as `tool-ubuntu-24.04.zip` or `tool-1.5.el9.rpm` says which system a package is for, and it is only checked for that one. A `.deb` is never checked for Enterprise Linux, nor an `.rpm` for Ubuntu and Debian.
+- When a release has no program for a promised system, that is `NOT CHECKED`. With `--packages` it is a loss, because then all packages are there, unless one that cannot be opened may be for that system.
+- Every package counts. When you offer one for new systems next to one for old systems and the names do not say so, accept it: `promise ubuntu 22.04 tool-linux.zip`. `promise ubuntu 22.04` accepts all of them.
+- Programs built for musl are `NOT CHECKED`. So is a need for glibc 2.35 on Enterprise Linux 9, because its updates have added a part of 2.35 to 2.34.
+- `macos 12` means 12.0. A program with 12.3 in its header breaks it. For Apple's own processors nothing below 11 is asked.
+
+A promise that holds does not mean that the program works. rsStepBack starts nothing. It does not see other libraries that a system lacks, files that a program loads later by name, or what an installer brings with it. macOS starts some programs from a terminal although their header names a newer version.
+
+We wrote down what 36 projects say about their oldest systems and took 123 packages from their newest releases before the program had seen one. It could open 119 of them. 142 times a package was for a promised system: 133 promises held and 9 were broken, in 6 packages. A script that only uses `readelf`, `objdump` and the headers of macOS programs came to the same result each time. Nine are few, so we also checked each package against all systems in the table above. Of 229 broken lines the script confirmed 226. The other 3 are one Windows program in three packages. We looked at it by hand: it brings a library that Windows 7 cannot load, but it loads that only after its own start, which the script does not follow. The script had two mistakes about Windows programs that we repaired after we had seen the first results. Afterwards we changed one rule, about names such as `ubuntu-25.04`. Nobody started the programs on the old systems.
 
 ## Packages for Linux
 
@@ -366,7 +413,7 @@ C runtime.
 
 Every name in the tables above can start a line. After `windows`, `glibc`, `glibcxx`,
 `cxxabi` and `macos` comes the highest version you accept, after `arch` the lost
-processor type, after `system` the lost system, after `signer` the new name, and after the
+processor type, after `system` the lost system, after `signer` the new name, after `promise` the line of the promise and, if you like, one file or package, and after the
 others the file or library. For a `.deb` or `.rpm` write `service tool.service`, `config etc/tool.conf`, `depends libc6` with the name of the old package or library,
 `script makes a link` with the words in brackets, `system-file` with the path, `name` with the new name, and `version (package)` or `signature (package)`. `version AppImage` stands for the number in the menu entry.
 
@@ -410,7 +457,7 @@ result, and no other file with content. It does not write through a link that le
 
     {
       "format": 1,
-      "rsstepback": "2.0.0",
+      "rsstepback": "3.0.0",
       "result": "lost",
       "old": "tool-1.4.zip",
       "new": "tool-1.5.zip",
@@ -425,7 +472,7 @@ result, and no other file with content. It does not write through a link that le
 `result` is `lost`, `warning`, `nothing lost` or `not finished`. The last one comes with an
 `error` and has no `count` and no `findings`. It is `warning` when there are warnings and no loss. `level` is one of the five names
 in `count`. A finding has a field `mentioned` when `--changes` had a line for
-it, and a field `package` with `--packages`. Then there is also `packages` with the numbers `compared`, `missing` and `added`. `format` goes up when a field changes its meaning or disappears.
+it, and a field `package` with `--packages`. For `promise` the field `old` holds the promised system. When there was no old release, `old` at the top is empty. With `--packages` there is also `packages` with the numbers `compared`, `missing` and `added`. `format` goes up when a field changes its meaning or disappears.
 
 <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/art/divider-light.webp"><img width="100%" src="docs/images/art/divider-dark.webp" alt=""></picture>
 

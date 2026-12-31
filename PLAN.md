@@ -1878,6 +1878,22 @@ Before the release: real releases of projects that name their oldest systems, ch
 
 3.0.0 was the number of a withdrawn release with only repairs. CHANGELOG.md has to say that this is another one.
 
+### What was built and tried
+
+Written after the code, 31 December 2026.
+
+- A release without any program, only libraries, is checked by its libraries. The plan had called that no program.
+- Enterprise Linux 9 has glibc 2.34 with a part of 2.35, added by updates. A need for 2.35 there is `NOT CHECKED`.
+- A function that came with a later Windows 10 is `NOT CHECKED` for `windows 10`, because later versions of it have the function.
+- `ubuntu 16.04`, `ubuntu 26.04` and `debian 9` are in the table as well.
+- A package whose name says another system is not checked.
+
+The trial: 123 packages of 36 projects, chosen with their promises at 18:19 UTC, before the program ran on any of them. 4 are a single program in a .gz file, which rsStepBack does not open. Of the promises of the projects 133 held and 9 were broken. The script agreed on all. Against every system of the table: 229 broken, 226 of them confirmed, none missed. The limit was 1 wrong in 20, so the result stays a loss.
+
+The script was wrong twice, and we saw that only after the first results. It cut the output of objdump at a line that also stands near its start, so it saw no library names of Windows programs, and it took a driver for a program. The first count was 17 not confirmed and 3 missed. After the repair it was 3 and none. The 3 are a program that unpacks or loads Python 3.14 after its own start, and that one needs a library Windows 7 does not have.
+
+The projects had 9 broken promises among 142, which is few to judge a rule by. No promise about Enterprise Linux and none about libstdc++ alone was broken in that part. The names with a version between the ones of the table, such as `ubuntu-25.04`, were added after the trial and have tests, but no blind number.
+
 ## What comes after
 
 - 3.0.0: a promise instead of an old release, see above.
