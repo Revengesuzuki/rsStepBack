@@ -21,6 +21,12 @@ hub() {
     (cd "$work" && XDG_CACHE_HOME="$work/gh" XDG_STATE_HOME="$work/gh" GH_TELEMETRY=false DO_NOT_TRACK=true GH_NO_UPDATE_NOTIFIER=1 gh "$@")
 }
 
+case ${PACKAGES:-} in
+    true) OLD_ASSET=${OLD_ASSET:-*} ;;
+    '' | false) PACKAGES= ;;
+    *) stop "packages is \"$PACKAGES\", it must be true or false." ;;
+esac
+
 if [ -z "$OLD" ]; then
     [ -n "$OLD_ASSET" ] || stop "Set old or old-asset."
     if [ -z "$OLD_TAG" ]; then
@@ -38,9 +44,14 @@ if [ -z "$OLD" ]; then
     hub release download --pattern "$OLD_ASSET" --dir "$work/last" -- "$OLD_TAG" ||
         stop "$OLD_ASSET could not be downloaded from $OLD_TAG."
     files=("$work/last"/*)
-    [ "${#files[@]}" = 1 ] || stop "$OLD_ASSET matches ${#files[@]} files in $OLD_TAG, it must match one."
-    OLD="${files[0]}"
-    last="$OLD_TAG, ${OLD##*/}"
+    last="$OLD_TAG, ${files[0]##*/}"
+    if [ -n "$PACKAGES" ]; then
+        OLD=$work/last
+        last="$OLD_TAG, ${#files[@]} files"
+    else
+        [ "${#files[@]}" = 1 ] || stop "$OLD_ASSET matches ${#files[@]} files in $OLD_TAG, it must match one."
+        OLD="${files[0]}"
+    fi
     printf '%s\n' "Last release: ${last//[[:cntrl:]]/?}"
 fi
 # A folder can be called like an option.
@@ -54,6 +65,7 @@ if [ -z "$NEW_VERSION" ] && [ "${GITHUB_REF_TYPE:-}" = tag ] && [[ $GITHUB_REF_N
 fi
 
 options=()
+[ -z "$PACKAGES" ] || options+=(--packages)
 [ -z "$OLD_VERSION" ] || options+=(--old-version "$OLD_VERSION")
 [ -z "$NEW_VERSION" ] || options+=(--new-version "$NEW_VERSION")
 [ -z "$MAIN" ] || options+=(--main "$MAIN")
