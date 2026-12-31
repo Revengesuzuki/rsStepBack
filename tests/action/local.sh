@@ -60,11 +60,22 @@ try 2 "Set old or old-asset" MAIN=
 case $(uname -s) in Linux) other="windows 10" ;; *) other="glibc 2.17" ;; esac
 echo "$other" > systems.txt
 try 0 "NOT CHECKED  promise" PROMISE=systems.txt
-grep -q "Every promise holds" summary
+grep -q "No promise could be checked" summary
 try 0 "only the promise was checked" OLD_ASSET='tool-*-linux.zip' RELEASES=v1.5.0 PROMISE=systems.txt
 try 0 "Last release: v1.4.0" OLD_ASSET='tool-*-linux.zip' PROMISE=systems.txt
 grep -q "NOT CHECKED  promise" summary
 grep -q "Nothing lost" summary
+# The same for a whole release. Without a package for the system it is a loss.
+mkdir -p page
+cp gh/v1.4.0/tool-1.4.0-linux.zip page/tool-1.5.0-linux.zip
+try 1 "only the promise was checked" PACKAGES=true NEW=page RELEASES=v1.5.0 PROMISE=systems.txt
+grep -q "LOST  promise  (release)" summary
+grep -q "Packages checked: 1" summary
+try 1 "Last release: v1.4.0" PACKAGES=true NEW=page OLD_ASSET='tool-*-linux.zip' PROMISE=systems.txt
+grep -q "Packages compared: 1, missing: 0, new: 0" summary
+echo "promise $other" > accept.txt
+try 0 "ACCEPTED  promise  (release)" PACKAGES=true NEW=page RELEASES=v1.5.0 PROMISE=systems.txt ACCEPT=accept.txt
+grep -q "Nothing that fails the run" summary
 echo "ubuntu 1.04" > systems.txt
 try 2 "is no system that rsStepBack knows" PROMISE=systems.txt
 echo "$other" > systems.txt
@@ -93,7 +104,7 @@ quiet() {  # nothing but our own commands, and no file from the shell
     fi
 }
 evil=$'"; touch ran; $(touch ran) `touch ran` "\r\n::error::x\n::set-output name=json::x\n##[error]x 100%0A'
-for input in OLD NEW OLD_ASSET MAIN OLD_VERSION NEW_VERSION ACCEPT CHANGES STRICT WINDOWS_TABLE PACKAGES; do
+for input in OLD NEW OLD_ASSET MAIN OLD_VERSION NEW_VERSION ACCEPT CHANGES STRICT WINDOWS_TABLE PACKAGES PROMISE; do
     want=2 text="::error title=rsStepBack::"
     if [ $input = MAIN ]; then want=0 text="Nothing lost"; fi
     if [ $input = OLD_ASSET ]; then try $want "$text" "OLD_ASSET=$evil"; else try $want "$text" OLD=old "$input=$evil"; fi
