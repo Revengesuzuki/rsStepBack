@@ -12,6 +12,9 @@ on:
       tag:
         description: Release that gets the packages, empty to only test
         default: ''
+      last:
+        description: Earlier release to compare with, empty for the newest
+        default: ''
 permissions:
   contents: read
 jobs:
@@ -89,6 +92,7 @@ jobs:
         uses: ./
         with:
           old-asset: rsstepback-*-${{ matrix.name }}-*.zip
+          old-tag: ${{ inputs.last }}
           new: ${{ env.PACKAGE }}.zip
       - run: test ! -e started
       # Without a tag this is only a trial, and the version may not have changed yet. In the step
