@@ -1589,6 +1589,38 @@ With fewer than 20 failing steps the share of false alarms says little, and READ
 
 The releases differ from those of the eleventh set: they are newer, mostly for Windows, and nearly all on GitHub. Older versions were found by counting the number in the address down, so projects that change the address are missing. A better number than 32% can come from that too.
 
+### Result of the thirteenth set
+
+963 of 968 files arrived. That leaves 616 steps. One did not finish, because its new file is no zip file, and in 37 one of the releases has no program or library that the second program can read. 579 steps are left.
+
+| | Result | Limit |
+| --- | ---: | ---: |
+| Steps with a real loss that fail | 17 of 30 (57%) | at least 95% |
+| Wrong results | 3 of 59 (5.1%) | at most 5% |
+| False alarms among the failing steps | 6 of 24 (25%) | at most 10% |
+
+All three limits are broken again. One failing step is undecided.
+
+- False alarms: 4 missing programs, which have a new name, were a second copy or were built twice. 2 signers whose names are only in another order.
+- Wrong: 3 libraries of one application that moved to .NET, which has them itself.
+- Real losses that passed: 12 programs need a part of Windows now that version 7 does not have, all of them shown as a note. 1 release has no plugins any more, a warning.
+
+What changed after that, each with a test that failed before:
+
+- The name of a part of Windows that version 7 does not have is a loss now. The twelfth set asked for 10 steps of which 9 in 10 are real. There are 14 in this set, and all are.
+- A missing program is a warning too, like a library. It stays a loss when it is the main one and no other program is called like the release, when `--main` names it, when a file of the new release still has its name inside and no copy of it is left, and when no program is left.
+- `System.*` and `Microsoft.Win32.*` libraries that are missing in a release with a `.runtimeconfig.json` are a warning.
+- The order of the words in the name of an "Open Source Developer" does not count.
+
+On the same steps 30 fail now, 1 of them a false alarm, and 29 of the 30 steps with a real loss are among them. That is no blind number.
+
+## A fourteenth set, for 3.0.0, 31 December 2026
+
+This part was written before any file of the set was opened. The rules changed after the thirteenth set, so the question is asked again, in the same way and with the same three limits.
+
+The set: the next projects from the same list, 601 steps between releases of 330 projects. No project is in one of the other sets. The SHA-256 of the list is
+`fb319e8a2517d721a5c471dc1a0701e392404e222a937f4da07d5e08ff8f5f01`.
+
 ## Next
 
 1. Until 20 January bugs. The trial with changes in the code is done for all files, the rules of 0.4.6 and 0.4.7 were read again, and there is no idea left against false alarms that is safe.
