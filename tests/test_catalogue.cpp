@@ -793,7 +793,7 @@ static void newly_needed() {
     const auto file = [](std::vector<std::string> needs, bool library = false) {
         PeOptions p;
         p.library = library, p.version = {}, p.imports = {{"KERNEL32.dll", {"ExitProcess"}}};
-        for (const std::string& name : needs) p.imports.push_back({name, {"f"}});
+        for (const std::string& name : needs) p.imports.push_back({name, {name.find("synch-l1-2-0") == std::string::npos ? "f" : "WaitOnAddress"}});
         return make_pe(p);
     };
     const std::string heap = "api-ms-win-crt-heap-l1-1-0.dll", math = "api-ms-win-crt-math-l1-1-0.dll";
@@ -832,11 +832,22 @@ static void newly_needed() {
     // The last release needed one already, the header says it, or the new one ships it.
     CHECK(notes({{"T.exe", file({"api-ms-win-core-path-l1-1-0.dll"})}}, {{"T.exe", file({"api-ms-win-core-path-l1-1-0.dll", wait})}}) == 0);
     PeOptions eight;
-    eight.major = 6, eight.minor = 2, eight.version = {}, eight.imports = {{"KERNEL32.dll", {"ExitProcess"}}, {wait, {"f"}}};
+    eight.major = 6, eight.minor = 2, eight.version = {}, eight.imports = {{"KERNEL32.dll", {"ExitProcess"}}, {wait, {"WaitOnAddress"}}};
     CHECK(!find(run({plain}, {{"T.exe", make_pe(eight)}}, o), Level::lost, "library"));
     eight.minor = 1;
     CHECK(find(run({plain}, {{"T.exe", make_pe(eight)}}, o), Level::lost, "library"));
     CHECK(notes({plain}, {{"T.exe", file({wait})}, {wait, file({}, true)}}) == 0);
+
+    // Version 7 gets seven more with the update that brings the C runtime, as part of it. Functions of Windows 8 are not in there.
+    PeOptions update;
+    update.version = {}, update.imports = {{"KERNEL32.dll", {"ExitProcess"}}, {wait, {"SleepConditionVariableCS"}}, {"api-ms-win-core-timezone-l1-1-0.dll", {"f"}}};
+    CHECK(notes({plain}, {{"T.exe", make_pe(update)}}) == 1);
+    CHECK(notes({modern}, {{"T.exe", make_pe(update)}}) == 0);
+    update.imports.push_back({"api-ms-win-core-file-l1-2-0.dll", {"CreateFile2"}});
+    CHECK(lost(run({plain}, {{"T.exe", make_pe(update)}}, o)) == 1);
+    // Another program of the last release needed such a part, so it did not start on version 7 before either.
+    const ZipItem second{"U.exe", file({"api-ms-win-core-path-l1-1-0.dll"})};
+    CHECK(notes({plain, second}, {{"T.exe", file({wait})}, second}) == 1);
 
     // A plugin that nothing loads at start.
     const auto plugin = [&](std::vector<std::string> needs, const ZipItem& program) { return std::vector<ZipItem>{program, {"plugins/red.dll", file(std::move(needs), true)}}; };

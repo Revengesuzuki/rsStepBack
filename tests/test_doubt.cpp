@@ -69,6 +69,32 @@ static void programs() {
     CHECK(lost(plain({other, {"a.dll", dll()}}, {{"a.dll", dll()}}, o)) == 1);
 }
 
+static void other_words() {
+    // The same letters in another word do not name it.
+    const Options o = numbers("", "", "tool-1.5.zip");
+    const ZipItem tool{"tool.exe", exe(1)}, next{"tool.exe", exe(2)};
+    const auto says = [](const std::string& what) { Data d = exe(2); d.insert(d.end(), what.begin(), what.end()); return ZipItem{"tool.exe", d}; };
+    const std::vector<ZipItem> was{tool, {"convert", exe(1, {"Sleep"})}, {"part.dll", dll()}, {"libpart.dll", dll("lib")}};
+    const std::vector<ZipItem> kept{{"part.dll", dll()}, {"libpart.dll", dll("lib")}};
+    const auto now = [&](ZipItem first) { auto all = kept; all.push_back(std::move(first)); return all; };
+    for (const char* other : {"the file was converted", "convert.c", "reconvert", "do_convert", "con-convert"}) CHECK(lost(plain(was, now(says(other)), o)) == 0);
+    for (const char* named : {"convert", "bin/convert", "cannot start convert.", "%sconvert"}) CHECK(lost(plain(was, now(says(named)), o)) == 1);
+    CHECK(lost(plain(was, now(says(std::string("\0c\0o\0n\0v\0e\0r\0t\0\0\0", 18))), o)) == 1);
+    CHECK(lost(plain(was, now(says(std::string("\0c\0o\0n\0v\0e\0r\0t\0s\0", 18))), o)) == 0);
+    // "libpart.dll" is a file of the release and not the missing one.
+    const auto without = [&](const std::string& what) { return std::vector<ZipItem>{says(what), {"libpart.dll", dll("lib")}}; };
+    CHECK(lost(plain({tool, {"part.dll", dll()}, {"libpart.dll", dll("lib")}}, without("load libpart.dll"), o)) == 0);
+    CHECK(lost(plain({tool, {"part.dll", dll()}, {"libpart.dll", dll("lib")}}, without("load libpart.dll or part.dll"), o)) == 1);
+    // Some compilers put no space between two texts.
+    CHECK(lost(plain({tool, {"part.dll", dll()}}, {says("not foundpart.dllnext")}, o)) == 1);
+    // A library with the name of the program is no other build of it.
+    const auto r = plain({tool, {"demo.exe", exe(1)}, {"demo.dll", dll()}}, {next, {"demo.dll", dll()}}, o);
+    CHECK(lost(r) == 0 && find(r, Level::warning, "gone"));
+    // Papers have other names too.
+    for (const char* name : {"whatsnew.txt", "Manual.txt", "COPYING", "guide.pdf", "help.rtf", "faq.txt"})
+        CHECK(lost(plain({tool, {"part.dll", dll()}}, {next, {name, text("part.dll is now called new.dll")}}, o)) == 0);
+}
+
 static void of_net() {
     // A program that moved to .NET 8 does not ship what .NET has itself.
     const auto code = [](std::vector<std::string> references) {
@@ -128,6 +154,9 @@ static void versions() {
     CHECK(mac(app("1.4.0", false), app("1.4.0", false), o("1.4.0", "1.5.0")) == S("lost"));
     CHECK(mac(app("1.4.0", false), app("1.4.0", true), o("1.4.0", "1.5.0")) == S("warning"));
     CHECK(mac(app("1.4.0", false), app("1.4.0", false), o("", "")) == S("warning"));
+    // 1.4 and 1.4.0 are one number.
+    CHECK(mac(app("1.4", false), app("1.4.0", true), o("1.4", "1.5")) == S("warning"));
+    CHECK(mac(app("1.4.0", false), app("1.4", true), o("1.4.0", "1.5.0")) == S("warning"));
 }
 
 static void library_archives() {
@@ -152,6 +181,7 @@ static void of_windows() {
 int main() {
     libraries();
     programs();
+    other_words();
     of_net();
     versions();
     library_archives();

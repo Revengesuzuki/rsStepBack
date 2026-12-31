@@ -164,6 +164,20 @@ static void many_links() {
     quick("names for one program", items);
 }
 
+// Every name of an imported function was looked for in all parts of the program. A file of 6 MB kept 0.4.8 busy for 22 seconds.
+static void many_sections() {
+    PeOptions o;
+    for (int i = 0; i < 3000; ++i) o.imports[0].second.push_back("F" + std::to_string(i));
+    Maker m;
+    m.data = make_pe(o);
+    const size_t pe = 0x80, opt = pe + 24, real = opt + 240, table = m.data.size(), decoys = 60'000;
+    const Data last(m.data.begin() + real, m.data.begin() + real + 40);
+    m.put(pe + 20, table - opt, 2), m.put(pe + 6, decoys + 1, 2);
+    for (size_t i = 0; i < decoys; ++i) m.put(table + 40 * i + 12, 0x70000000, 4), m.put(table + 40 * i + 36, 0, 4);
+    m.data.insert(m.data.end(), last.begin(), last.end());
+    DAMAGED("far too many sections", read_binary(Bytes(m.data)));
+}
+
 // All of it is in an AppImage. The first entry is the program in front.
 struct Inside : Release {
     explicit Inside(const std::vector<TarItem>& items) : inner(tar(items)) {
@@ -221,7 +235,7 @@ static void many_missing() {
 }
 
 int main() {
-    for (const auto block : {counts, holes, packed, shared, images, many_links, many_programs, many_missing})
+    for (const auto block : {counts, holes, packed, shared, images, many_links, many_sections, many_programs, many_missing})
         try {
             block();
         } catch (const std::exception& e) {
