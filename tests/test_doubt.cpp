@@ -25,28 +25,26 @@ static void libraries() {
     r = plain({tool, {"part.dll", dll()}}, {next}, o);
     CHECK(find(r, Level::accepted, "gone") && !find(r, Level::warning, "gone") && !find(r, Level::note, "accept"));
 
-    // A file of the new release still has the name inside, so it may open the library later.
+    // A name somewhere inside does not say that it is missed. The other file may only tell about it.
     const auto naming = [](const std::string& name) { Data d = exe(2); d.insert(d.end(), name.begin(), name.end()); return d; };
-    CHECK(lost(plain({tool, {"part.dll", dll()}}, {{"tool.exe", naming("cannot open Part.dll")}})) == 1);
-    CHECK(lost(plain({tool, {"part.dll", dll()}}, {next, {"tool.ini", text("load=part.dll")}})) == 1);
-    // A change log or a manual only tells about it.
-    for (const char* name : {"CHANGES.txt", "docs/ReadMe.txt", "notes.md", "manual/index.html"})
-        CHECK(lost(plain({tool, {"part.dll", dll()}}, {next, {name, text("part.dll is now called new.dll")}})) == 0);
-    CHECK(lost(plain({tool, {"part.dll", dll()}, {"other.dll", dll("x")}}, {{"tool.exe", naming("other.dll")}})) == 1);
+    CHECK(lost(plain({tool, {"part.dll", dll()}}, {{"tool.exe", naming("cannot open part.dll")}})) == 0);
+    CHECK(lost(run({tool, {"part.dll", dll()}}, {{"tool.exe", naming("cannot open part.dll")}})) == 1);
 
     // A program loads it at start.
     PeOptions user;
     user.version = {1, 0, 2, 0}, user.imports = {{"part.dll", {"f"}}};
     CHECK(lost(plain({tool, {"part.dll", dll()}}, {{"tool.exe", make_pe(user)}})) == 1);
-    // Without a program the libraries are what people came for.
-    CHECK(lost(plain({{"a.dll", dll("a")}, {"b.dll", dll("b")}}, {{"a.dll", dll("a")}})) == 1);
+    // The same in a release that has only libraries.
+    r = plain({{"a.dll", dll("a")}, {"b.dll", dll("b")}}, {{"a.dll", dll("a")}});
+    CHECK(lost(r) == 0 && find(r, Level::warning, "gone") && find(r, Level::warning, "gone")->path == "b.dll");
     // A translation, with the same name in the folder of every language.
     r = plain({tool, {"de/T.resources.dll", dll("de")}, {"zh-TW/T.resources.dll", dll("tw")}}, {next, {"de/T.resources.dll", dll("de")}});
     CHECK(lost(r) == 0 && find(r, Level::warning, "gone") && find(r, Level::warning, "gone")->path == "zh-TW/T.resources.dll");
     // The copy for another processor is still there.
     PeOptions x86;
     x86.library = true, x86.version = {}, x86.machine = 0x14c, x86.wide = false;
-    CHECK(lost(plain({tool, {"x64/a.dll", dll()}, {"x86/a.dll", make_pe(x86)}}, {next, {"x86/a.dll", make_pe(x86)}})) == 1);
+    CHECK(lost(plain({tool, {"x64/a.dll", dll()}, {"x86/a.dll", make_pe(x86)}}, {next, {"x86/a.dll", make_pe(x86)}})) == 0);
+    CHECK(lost(run({tool, {"x64/a.dll", dll()}, {"x86/a.dll", make_pe(x86)}}, {next, {"x86/a.dll", make_pe(x86)}})) == 1);
 }
 
 static void programs() {
@@ -56,7 +54,7 @@ static void programs() {
     const auto r = plain({tool, other}, {next}, o);
     CHECK(lost(r) == 0 && find(r, Level::warning, "gone") && find(r, Level::warning, "gone")->before == "program");
     CHECK(lost(run({tool, other}, {next}, o)) == 1);
-    // The one called like the release, the one that --main names, one that another file still names, and the last one.
+    // The one called like the release and the one that --main names are certain.
     CHECK(lost(plain({tool, other}, {{"helper.exe", exe(2)}}, o)) == 1);
     // A second copy, or the same under a longer name.
     CHECK(lost(plain({tool, {"dist/tool.exe", exe(3)}}, {next}, o)) == 0);
@@ -65,34 +63,28 @@ static void programs() {
     Options named = o;
     named.main = "helper.exe";
     CHECK(lost(plain({tool, other}, {next}, named)) == 1);
-    CHECK(lost(plain({tool, other}, {next, {"start.cmd", text("start HELPER.exe")}}, o)) == 1);
-    CHECK(lost(plain({other, {"a.dll", dll()}}, {{"a.dll", dll()}}, o)) == 1);
+    CHECK(lost(plain({tool, other}, {next, {"start.cmd", text("start HELPER.exe")}}, o)) == 0);
+    CHECK(lost(plain({other, {"a.dll", dll()}}, {{"a.dll", dll()}}, o)) == 0 && lost(run({other, {"a.dll", dll()}}, {{"a.dll", dll()}}, o)) == 1);
+    // Nothing is left for a system. Build tools leave such files behind.
+    const ZipItem linux_one{"build/a.out", elf("GLIBC_2.4")};
+    const auto s = plain({tool, linux_one}, {next}, o);
+    CHECK(lost(s) == 0 && find(s, Level::warning, "system") && lost(run({tool, linux_one}, {next}, o)) == 1);
 }
 
-static void other_words() {
-    // The same letters in another word do not name it.
-    const Options o = numbers("", "", "tool-1.5.zip");
+static void other_names() {
+    // A library with the name of the program is no other build of it, and libpart.dll is none of part.dll.
     const ZipItem tool{"tool.exe", exe(1)}, next{"tool.exe", exe(2)};
-    const auto says = [](const std::string& what) { Data d = exe(2); d.insert(d.end(), what.begin(), what.end()); return ZipItem{"tool.exe", d}; };
-    const std::vector<ZipItem> was{tool, {"convert", exe(1, {"Sleep"})}, {"part.dll", dll()}, {"libpart.dll", dll("lib")}};
-    const std::vector<ZipItem> kept{{"part.dll", dll()}, {"libpart.dll", dll("lib")}};
-    const auto now = [&](ZipItem first) { auto all = kept; all.push_back(std::move(first)); return all; };
-    for (const char* other : {"the file was converted", "convert.c", "reconvert", "do_convert", "con-convert"}) CHECK(lost(plain(was, now(says(other)), o)) == 0);
-    for (const char* named : {"convert", "bin/convert", "cannot start convert.", "%sconvert"}) CHECK(lost(plain(was, now(says(named)), o)) == 1);
-    CHECK(lost(plain(was, now(says(std::string("\0c\0o\0n\0v\0e\0r\0t\0\0\0", 18))), o)) == 1);
-    CHECK(lost(plain(was, now(says(std::string("\0c\0o\0n\0v\0e\0r\0t\0s\0", 18))), o)) == 0);
-    // "libpart.dll" is a file of the release and not the missing one.
-    const auto without = [&](const std::string& what) { return std::vector<ZipItem>{says(what), {"libpart.dll", dll("lib")}}; };
-    CHECK(lost(plain({tool, {"part.dll", dll()}, {"libpart.dll", dll("lib")}}, without("load libpart.dll"), o)) == 0);
-    CHECK(lost(plain({tool, {"part.dll", dll()}, {"libpart.dll", dll("lib")}}, without("load libpart.dll or part.dll"), o)) == 1);
-    // Some compilers put no space between two texts.
-    CHECK(lost(plain({tool, {"part.dll", dll()}}, {says("not foundpart.dllnext")}, o)) == 1);
-    // A library with the name of the program is no other build of it.
-    const auto r = plain({tool, {"demo.exe", exe(1)}, {"demo.dll", dll()}}, {next, {"demo.dll", dll()}}, o);
-    CHECK(lost(r) == 0 && find(r, Level::warning, "gone"));
-    // Papers have other names too.
-    for (const char* name : {"whatsnew.txt", "Manual.txt", "COPYING", "guide.pdf", "help.rtf", "faq.txt"})
-        CHECK(lost(plain({tool, {"part.dll", dll()}}, {next, {name, text("part.dll is now called new.dll")}}, o)) == 0);
+    PeOptions user;
+    user.version = {1, 0, 1, 0}, user.imports = {{"part.dll", {"f"}}};
+    const auto r = plain({{"tool.exe", make_pe(user)}, {"part.dll", dll()}, {"libpart.dll", dll("lib")}}, {next, {"libpart.dll", dll("lib")}});
+    CHECK(!find(r, Level::warning, "gone") && find(r, Level::note, "unused") && find(r, Level::note, "unused")->path == "part.dll");
+    // A program that cannot be read has no version to compare, and one line says so.
+    Maker packed;
+    packed.data = make_zip({{"tool.exe", exe(2)}});
+    packed.put(packed.data.size() - 22 - 54 + 10, 14, 2);
+    Options o;
+    const auto unread = compare(*release({tool}), *open_zip(packed.data), o);
+    CHECK(find(unread, Level::unknown, "file") && !find(unread, Level::warning, "version") && unread.size() == 1);
 }
 
 static void of_net() {
@@ -181,7 +173,7 @@ static void of_windows() {
 int main() {
     libraries();
     programs();
-    other_words();
+    other_names();
     of_net();
     versions();
     library_archives();

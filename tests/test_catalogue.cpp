@@ -465,8 +465,11 @@ static void modules_marked() {
         CHECK(lost(r) == 0 && find(r, Level::note, "permission"));
         CHECK(lost(run(a, b, numbers("", ""))) == 1);
     }
-    for (const std::string name : {"usr/bin/start.py", "usr/bin/start", "AppRun"})
-        CHECK(lost(images({tool, package, script(name, 0100755)}, {tool, package, script(name, 0100644)})) == 1);
+    for (const std::string name : {"usr/bin/start.py", "usr/bin/start"}) {
+        const auto r = images({tool, package, script(name, 0100755)}, {tool, package, script(name, 0100644)});
+        CHECK(lost(r) == 0 && find(r, Level::warning, "permission"));
+    }
+    CHECK(lost(images({tool, package, script("AppRun", 0100755)}, {tool, package, script("AppRun", 0100644)})) == 1);
 }
 
 // A library or program that one AppImage lost came into another one at the same time.

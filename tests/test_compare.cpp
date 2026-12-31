@@ -512,9 +512,13 @@ static void permissions() {
         return std::vector<ZipItem>{{"tool", tool, mode}, {"run.sh", text, mode}, {"notes", {'x'}, mode}, {"a.so", elf("GLIBC_2.17", false), mode}};
     };
     auto r = run(files(0100755), files(0100644));
-    CHECK(lost(r) == 1);
+    CHECK(lost(r) == 2);
     CHECK(find(r, Level::lost, "permission")->path == "tool");
-    CHECK(find(r, Level::lost, "permission")->also == std::vector<std::string>{"run.sh"});
+    // Many scripts are marked and nobody starts them, so this one is a warning without --strict.
+    Options lenient;
+    r = compare(*release(files(0100755)), *release(files(0100644)), lenient);
+    CHECK(lost(r) == 1 && find(r, Level::lost, "permission")->path == "tool" && find(r, Level::lost, "permission")->also.empty());
+    CHECK(find(r, Level::warning, "permission") && find(r, Level::warning, "permission")->path == "run.sh");
     CHECK(lost(run(files(0100644), files(0100644))) == 0);
     CHECK(lost(run(files(0100644), files(0100755))) == 0);
     // Windows starts a program without it.
