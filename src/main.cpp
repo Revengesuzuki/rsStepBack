@@ -119,6 +119,7 @@ std::string version_of(const std::string& path, const rsb::Release& release) {
 bool other_file(const std::string& path) {
     if (path.empty() || !std::filesystem::is_regular_file(as_path(path))) return false;
     std::ifstream in(as_path(path), std::ios::binary);
+    if (!in) return true;  // nobody can tell what it is
     std::string start(64, '\0');
     in.read(start.data(), static_cast<std::streamsize>(start.size()));
     start.resize(static_cast<size_t>(in.gcount()));

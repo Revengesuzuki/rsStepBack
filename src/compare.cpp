@@ -1271,7 +1271,7 @@ private:
         const bool late = later_part(wanted);  // one is as bad as another for version 7
         for (const File& f : old_.files)
             for (const std::string& l : f.binary.libraries)
-                if (const std::string had = lower(base_name(l)); (had == wanted || (studio && visual_studio(had) == studio) || (late && later_part(had) && !in_runtime_update(had, f.binary))) && !old_.ships(l, f)) return &f;
+                if (const std::string had = lower(base_name(l)); (late ? later_part(had) && !in_runtime_update(had, f.binary) : had == wanted || (studio && visual_studio(had) == studio)) && !old_.ships(l, f)) return &f;
         return nullptr;
     }
 
@@ -1325,9 +1325,10 @@ private:
             for (const std::string& l : b.libraries) {
                 const std::string name = lower(base_name(l));
                 known_libraries.insert(name);
+                if (old_.ships(l, old_.files[i])) continue;
                 const bool updated = universal_runtime(name) || in_runtime_update(name, b);
                 runtime_before |= updated, late_before |= !updated && later_part(name);
-                if (!old_.ships(l, old_.files[i])) studios.insert(visual_studio(lower(base_name(l))));
+                studios.insert(visual_studio(name));
             }
         }
         const auto& oldest = new_.files[now[0]].binary.subsystem;  // reported as "windows"
@@ -1340,7 +1341,9 @@ private:
                     functions.insert(f.name + " (" + f.library + ")");
             for (const std::string& l : b.libraries) {
                 const std::string name = lower(base_name(l));
-                if (known_libraries.contains(name) || new_.ships(name, new_.files[i]) || part_of_glibc(name)) continue;
+                // The same name can stand for more than before, a function of Windows 8.
+                const bool late = later_part(name) && !in_runtime_update(name, b) && !old_.by_name.contains(name);
+                if ((known_libraries.contains(name) && !late) || new_.ships(name, new_.files[i]) || part_of_glibc(name)) continue;
                 if (never_in_system(b.format, l) && !studios.contains(visual_studio(name) ? visual_studio(name) : -1)) {
                     absent.emplace(l, new_.files[i].path);
                     continue;
@@ -1650,22 +1653,26 @@ private:
         });
     }
 
+    // tool-1.4.exe is called like tool-1.5.zip.
+    bool named_like(const std::string& path) const {
+        return called_like(path, options_.name) || called_like(without_versions(path), without_versions(options_.name));
+    }
+
     bool main_program(const File& f) const {
         if (!f.binary.program) return false;
         if (options_.main.empty())
-            return called_like(f.path, options_.name) &&
-                   std::none_of(new_.files.begin(), new_.files.end(), [&](const File& other) { return other.binary.program && called_like(other.path, options_.name); });
+            return named_like(f.path) && std::none_of(new_.files.begin(), new_.files.end(), [&](const File& other) { return other.binary.program && named_like(other.path); });
         return without_versions(f.path) == without_versions(options_.main) || without_versions(base_name(f.path)) == without_versions(options_.main);
     }
 
     // A program or library that nothing loads at start. In an AppImage most of these are plugins of
     // others that came and went with the build image, and the files do not say who needed them. Only
     // a program that the AppImage starts itself is certain to be missed.
-    // Elsewhere only the main program is.
+    // Elsewhere only the main program is, and everywhere the one that --main names.
     void missing(size_t index) {
         const File& f = old_.files[index];
         const char* const kind = f.binary.program ? "program" : "library";
-        if (f.image ? f.binary.program && started(index) : main_program(f))
+        if ((f.image && f.binary.program && started(index)) || ((!f.image || !options_.main.empty()) && main_program(f)))
             lost("gone", f.path, f.path, kind, "not in the new release");
         else
             doubt("gone", f.path, f.path, kind, "not in the new release");
@@ -1883,6 +1890,7 @@ private:
         // Who loads each old library at start, before and now.
         std::set<size_t> was_loaded;
         std::map<size_t, User> still_loaded;
+        std::map<size_t, std::string> out_of_place;  // the same, from a folder where Windows does not look
         std::map<std::string, std::string> refers;  // name -> file of the new release
         std::set<std::string> referred;
         std::map<std::string, std::vector<const File*>> shipped;  // by plain name
@@ -1910,7 +1918,11 @@ private:
                     const auto now = new_.library(f, name);
                     const bool on_windows = f.binary.format == Format::pe;
                     const bool found = now && (!on_windows || new_.windows_finds(new_.files[*now], f.path));
-                    if (found || (on_windows && !old_.windows_finds(old_.files[*i], place))) continue;
+                    if (found) continue;
+                    if (on_windows && !old_.windows_finds(old_.files[*i], place)) {
+                        if (!now) out_of_place.emplace(*i, f.path);
+                        continue;
+                    }
                     if (swift_of_system(name))
                         if (const auto least = new_.oldest_macos(f); least && !newer(first_swift, *least)) continue;
                     still_loaded.emplace(*i, User{f.path, name});
@@ -1962,15 +1974,17 @@ private:
                 files.push_back(path);
             else if (part_of_windows_10(lower(base_name(path))))
                 runtime.push_back(path), runtime_loaded |= still_loaded.contains(i);
-            else if (f.binary.format == Format::pe && in_every_windows(lower(base_name(path))) && user_at_start != still_loaded.end())
+            else if (f.binary.format == Format::pe && in_every_windows(lower(base_name(path))) && (user_at_start != still_loaded.end() || out_of_place.contains(i)))
                 own.push_back(path);
             else if (user_at_start != still_loaded.end())
                 still_needed(f, user_at_start->second);
+            else if (const auto loader = out_of_place.find(i); loader != out_of_place.end() && !refers.contains(plain))
+                doubt("gone", path, path, "library", "not in the new release, but " + loader->second + " loads it at start, from a folder where Windows does not look");
             else if (inside.contains(i) || elsewhere.contains(i))
                 linked.push_back(path);
             else if (unpacked.contains(i))
                 packages.push_back(path);
-            else if (!f.binary.program && (was_loaded.contains(i) || unnamed.contains(i) || compiler_runtime(lower(base_name(path)))))
+            else if (!f.binary.program && !refers.contains(plain) && (was_loaded.contains(i) || unnamed.contains(i) || compiler_runtime(lower(base_name(path)))))
                 unused.push_back(path);
             else if (dropped_package(f, unlisted))
                 dropped.push_back(path);
@@ -2007,7 +2021,7 @@ private:
             out_.back().also.assign(runtime.begin() + 1, runtime.end());
         }
         list("files", files, "not at the same place in the new release");
-        list("unused", unused, "no longer in the release, and nothing there loads or mentions it");
+        list("unused", unused, "no longer in the release, and nothing there loads it at start");
         list("unused", own, "no longer in the release, but every Windows has it");
         list("unused", linked, "no longer in the release, another file there contains it now");
         list("unused", packages, "no longer in the release, nor is the package it belonged to in the .asar archive");
