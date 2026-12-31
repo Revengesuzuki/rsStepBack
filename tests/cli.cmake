@@ -22,6 +22,10 @@ file(WRITE ${WORK}/accept.txt "gone ${name}\n")
 execute_process(COMMAND ${CMAKE_COMMAND} -E tar cf ${WORK}/new.zip --format=zip new WORKING_DIRECTORY ${WORK})
 execute_process(COMMAND ${CMAKE_COMMAND} -E tar czf ${WORK}/new.tar.gz --format=pax new WORKING_DIRECTORY ${WORK})
 
+# A package without files, whose name has no version.
+execute_process(COMMAND ${RUNNER} ${SAMPLES} ${WORK}/none.deb)
+expect(0 "Nothing lost in what was checked" ${WORK}/none.deb ${WORK}/none.deb)
+
 # The same program twice has an unchanged version, so leave that check out.
 expect(0 "Nothing lost in what was checked" ${WORK}/old ${WORK}/new --main none)
 expect(0 "Nothing lost in what was checked" ${WORK}/old ${WORK}/new.zip --main none)

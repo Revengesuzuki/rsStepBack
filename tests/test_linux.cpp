@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // .deb and .rpm: what is read from them, and one package with a known loss for each rule.
+#include <fstream>
+
 #include "compare_run.hpp"
 #include "linux_rules.hpp"
 #include "linux_samples.hpp"
@@ -139,6 +141,8 @@ static void refused() {
     DAMAGED("has no rpm header", open(bad));
     bad = rpm, bad[96 + 8] = 1;
     DAMAGED("far too long", open(bad));
+    bad = rpm, bad[96 + 16 + 12] = 1;
+    DAMAGED("4 million values", open(bad));
     DAMAGED("format drpm", open(make_rpm(o, make_cpio({}), "drpm")));
     DAMAGED("unreadable list of files", open(make_rpm(o, bytes_of("070707 and more than that"))));
     DAMAGED("ends too early", open(make_rpm(o, bytes_of("07070X00000000"))));
@@ -262,6 +266,10 @@ static void configuration() {
     ONLY(a, b, Level::warning, "config", "not in the new release");
     b.scripts = {{"postinst", "ucf /usr/share/tool/tool.conf /etc/tool.conf\n"}};
     BOTH(a, b, quiet);
+    // With the name of a start script that is still there.
+    a = tool(), a.files.push_back({"etc/init.d/tool", {'x'}, 0755}), b = a;
+    a.files.push_back({"etc/default/tool", {'a'}}), a.config = {"etc/default/tool"};
+    ONLY(a, b, Level::warning, "config", "not in the new release");
 }
 
 static void scripts() {
@@ -274,6 +282,8 @@ static void scripts() {
     ONLY(with(as, "useradd -r tool\n"), with(as, "true\n"), Level::lost, "script", "runs as tool");
     ONLY(with(served(), "useradd -r tool\n"), with(served(), "true\n"), Level::warning, "script", "makes a user");
     ONLY(with(as, "useradd -r tool\n"), with(as, "# useradd\necho useradd\n"), Level::lost, "script", "runs as tool");
+    BOTH(with(as, "useradd -r tool\n"), with(as, "# see below \\\nuseradd -r tool\n"), quiet);  // a comment ends with its line
+    BOTH(with(as, "useradd -r tool\n"), with(as, "useradd -r tool \\"), quiet);
     ONLY(with(as, "useradd -r tool\n"), with(as, "cat <<EOF\nuseradd tool\nEOF\n"), Level::lost, "script", "runs as tool");
     BOTH(with(as, "useradd -r tool\n"), with(as, "adduser --system tool\n"), quiet);
     PackageOptions sysusers = as;
@@ -360,6 +370,16 @@ static void needed() {
     o.accepted = accept("depends libc6\n");
     CHECK(quiet(debs(with({"libc6 (>= 2.17)"}), with({"libc6 (>= 2.38)"}), o)));
 
+    // Old ones, and a libstdc++ that comes with the glibc that was needed before.
+    CHECK(only(debs(with({"libc6 (>= 2.14)"}, {}, "GLIBC_2.14"), with({"libc6 (>= 2.17)"}, {}, "GLIBC_2.14")), Level::warning, "depends", "refuse"));
+    CHECK(only(debs(with({"libc6 (>= 2.14)"}, {}, "GLIBC_2.14"), with({"libc6 (>= 2.18)"}, {}, "GLIBC_2.14")), Level::lost, "depends", "refuse"));
+    CHECK(quiet(debs(with({"libc6 (>= 2.2.5)"}, {}, "GLIBC_2.2.5"), with({"libc6 (>= 2.4)"}, {}, "GLIBC_2.2.5"))));
+    CHECK(quiet(debs(with({"libc6 (>= 2.34)", "libstdc++6 (>= 9)"}), with({"libc6 (>= 2.34)", "libstdc++6 (>= 11)"}))));
+    CHECK(only(debs(with({"libc6 (>= 2.34)", "libstdc++6 (>= 9)"}), with({"libc6 (>= 2.34)", "libstdc++6 (>= 12)"})), Level::lost, "depends", "libstdc++6"));
+    CHECK(quiet(debs(with({"libstdc++6 (>= 9)"}, {}, "GLIBC_2.31"), with({"libstdc++6 (>= 10.2)"}, {}, "GLIBC_2.31"))));
+    // Without the spaces.
+    CHECK(only(debs(with({"libc6 (>=2.17)"}), with({"libc6(>=2.38)"})), Level::lost, "depends", "libc6 (>= 2.38)"));
+
     // Packages for one system may need what it has.
     for (const auto& [version, highest, beyond] : {std::tuple{"1.4.0-1~noble", "2.39", "2.40"}, {"1.4.0-1+ubuntu24.04.1", "2.39", "2.40"}, {"1.4-1.el9", "2.34", "2.35"}, {"1.4-1.el9_4", "2.34", "2.35"},
                                                    {"1.4-1.pgdg12+1", "2.36", "2.37"}, {"1.4-1~deb12u1", "2.36", "2.37"}, {"1.4-1", "2.17", "2.18"}, {"24.04-1", "2.17", "2.18"}, {"1.4-1.el90", "2.17", "2.18"}, {"1.4-noblesse", "2.17", "2.18"}}) {
@@ -376,11 +396,11 @@ static void needed() {
     }
 
     // Another number of a library.
-    CHECK(only(debs(with({"libssl1.1 (>= 1.1.0)"}), with({"libssl3 (>= 3.0)"})), Level::lost, "depends", "only have the old one"));
-    CHECK(only(debs(with({"libgtk-3-0 (>= 3)"}), with({"libgtk-3-0t64 (>= 3)"})), Level::lost, "depends", "libgtk-3-0t64"));
+    CHECK(only(debs(with({"libssl1.1 (>= 1.1.0)"}), with({"libssl3 (>= 3.0)"})), Level::warning, "depends", "only have the old one"));
+    CHECK(only(debs(with({"libgtk-3-0 (>= 3)"}), with({"libgtk-3-0t64 (>= 3)"})), Level::warning, "depends", "libgtk-3-0t64"));
     CHECK(quiet(debs(with({"libgtk-3-0"}), with({"libgtk-3-0t64 | libgtk-3-0"}))));
     CHECK(quiet(debs(with({"libpcre3", "libpcre2-8-0"}), with({"libpcre2-8-0"}))));
-    CHECK(only(rpms(with({"libssl.so.1.1()(64bit)"}), with({"libssl.so.3()(64bit)"})), Level::lost, "depends", "libssl.so.3"));
+    CHECK(only(rpms(with({"libssl.so.1.1()(64bit)"}), with({"libssl.so.3()(64bit)"})), Level::warning, "depends", "libssl.so.3"));
     CHECK(quiet(rpms(with({"libssl.so.3()(64bit)", "libssl.so.3(OPENSSL_3.0.0)(64bit)"}), with({"libssl.so.3()(64bit)"}))));
 
     CHECK(quiet(rpms(with({"libtool_part.so.1.4.0()(64bit)"}), with({"libtool_part.so.1.5.0()(64bit)"}))));  // the number of the package
@@ -452,9 +472,23 @@ static void files() {
     BOTH(a, a, quiet);
     // One of each kind has nothing in common but the files.
     CHECK(quiet(run(make_deb(served()), make_rpm(served()))));
+    // Tools for Python bring small programs for Windows, which nobody starts here.
+    a = tool(), b = tool();
+    PeOptions pe;
+    pe.imports = {{"KERNEL32.dll", {"CreateFileW"}}};
+    a.files.push_back({"opt/tool/cli-32.exe", make_pe(pe), 0755});
+    pe.imports.push_back({"VCRUNTIME140.dll", {"memcpy"}});
+    b.files.push_back({"opt/tool/cli-32.exe", make_pe(pe), 0755});
+    ONLY(a, b, Level::warning, "library", "vcruntime140.dll");
 }
 
-int main() {
+int main(int count, char** words) {
+    if (count == 2) {  // writes a package without files for cli.cmake
+        PackageOptions o;
+        const Data file = make_deb(o);
+        std::ofstream(words[1], std::ios::binary).write(reinterpret_cast<const char*>(file.data()), static_cast<std::streamsize>(file.size()));
+        return 0;
+    }
     for (const auto test : {reading, without_files, refused, versions, services, configuration, scripts, needed, rights, other_files, files}) test();
     return result();
 }
