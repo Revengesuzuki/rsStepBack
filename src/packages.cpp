@@ -346,7 +346,7 @@ private:
     static std::unique_ptr<Release> open(const File& f, std::string& problem, bool& broken) {
         try {
             auto release = open_release(f.path);
-            if (!release->entries().empty()) return release;
+            if (!release->entries().empty() || release->package()) return release;
             problem = "has no files", broken = true;
         } catch (const Unsupported& e) {
             problem = e.what();

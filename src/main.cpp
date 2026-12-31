@@ -157,7 +157,7 @@ std::vector<rsb::Finding> compare_two(const std::vector<std::string>& paths, rsb
             throw rsb::Damaged(paths[i] + ": " + e.what());
         }
         // An empty side would make everything or nothing look lost.
-        if (releases[i]->entries().empty()) throw rsb::Damaged(paths[i] + ": has no files");
+        if (releases[i]->entries().empty() && !releases[i]->package()) throw rsb::Damaged(paths[i] + ": has no files");
     }
 
     options.name = name_of(paths[1]);

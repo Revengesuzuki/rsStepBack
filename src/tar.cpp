@@ -298,6 +298,7 @@ private:
             return next;
         if (kind == 'M') throw Damaged("is one part of a larger tar archive");
         Entry e{path, it.size, {}, (number(at + 100, 8) & 0111) != 0};
+        e.raised = (number(at + 100, 8) & 06000) != 0;
         if (kind == '2') {
             if (link.empty()) throw Damaged("tar link without a target");
             e.link = link;
@@ -336,11 +337,21 @@ private:
 
 }  // namespace
 
-bool packed_tar(Bytes start) { return start.has(0, 2) && (start.u16(0) == 0x8b1f || start.u16(0) == 0x37fd); }
-
-std::unique_ptr<Release> open_tar(const std::vector<uint8_t>& data, uint64_t limit) {
-    const Bytes file(data);
-    return std::make_unique<Tar>(file.u8(0) == 0xfd ? unxz(file, limit) : gunzip(file, limit), limit);
+bool packed_tar(Bytes start) {
+    return (start.has(0, 2) && (start.u16(0) == 0x8b1f || start.u16(0) == 0x37fd)) || (start.has(0, 4) && (start.u32(0) == 0xfd2fb528 || (start.u32(0) & 0xffffff) == 0x685a42)) ||
+           (start.has(0, 262) && start.u32(257, true) == 0x75737461 && start.u8(261) == 'r');
 }
+
+std::vector<uint8_t> unpack(Bytes file, uint64_t limit) {
+    if (file.has(0, 2) && file.u16(0) == 0x8b1f) return gunzip(file, limit);
+    if (file.has(0, 2) && file.u16(0) == 0x37fd) return unxz(file, limit);
+    if (file.has(0, 4) && (file.u32(0) == 0xfd2fb528 || (file.u32(0) & 0xfffffff0) == 0x184d2a50)) return unzstd(file, limit);
+    if (file.has(0, 3) && file.u16(0) == 0x5a42 && file.u8(2) == 'h') return bunzip2(file, limit);
+    if (file.has(0, 3) && file.u16(0) == 0x005d && file.u8(2) == 0) throw Unsupported("is packed with lzma");
+    if (file.size() > limit) throw Damaged("unpacks to more than " + std::to_string(limit >> 20) + " MB");
+    return {file.raw().begin(), file.raw().end()};
+}
+
+std::unique_ptr<Release> open_tar(Bytes file, uint64_t limit) { return std::make_unique<Tar>(unpack(file, limit), limit); }
 
 }  // namespace rsb

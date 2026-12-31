@@ -2,8 +2,10 @@
 #pragma once
 
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -24,6 +26,17 @@ struct Entry {
     std::string problem{};    // why the files of an AppImage cannot be listed
     // An earlier entry with the same content, as for a hard link. Programs are read once for all of them.
     size_t same = no_entry;
+    bool raised = false;  // runs with the rights of its owner or group
+};
+
+// What a .deb or .rpm says about itself. The scripts are text and never run.
+struct PackageInfo {
+    bool rpm = false, is_signed = false;
+    std::string name, version;              // the version with its epoch and revision
+    std::vector<std::string> needs;         // "libc6 (>= 2.34)", "a | b"
+    std::set<std::string> replaces;         // names it also has or takes the place of
+    std::set<std::string> config;           // files that belong to the user after the first installation
+    std::map<std::string, std::string> scripts, rights;  // postinst or %post, and what setcap would give a file
 };
 
 // One release: a folder, an archive or a single program. Nothing is written to disk.
@@ -38,6 +51,9 @@ public:
 
     // Throws when the archive says that the content of an entry is broken.
     virtual void check(size_t) const {}
+
+    // For a .deb or .rpm, nothing otherwise.
+    virtual const PackageInfo* package() const { return nullptr; }
 
 protected:
     // For archives in which many files can share one name or one content, so that a
@@ -59,9 +75,17 @@ private:
 
 std::unique_ptr<Release> open_release(const std::filesystem::path& path);
 std::unique_ptr<Release> open_zip(std::vector<uint8_t> data);
-// A tar.gz or tar.xz has no list of its files, so all of it is unpacked in memory.
+// A tar.gz, tar.xz or tar.zst has no list of its files, so all of it is unpacked in memory.
 bool packed_tar(Bytes start);
-std::unique_ptr<Release> open_tar(const std::vector<uint8_t>& data, uint64_t limit = uint64_t{2} << 30);
+std::unique_ptr<Release> open_tar(Bytes file, uint64_t limit = uint64_t{2} << 30);
+// The content of a gzip, xz or zstd file. Anything else is taken as it is, or refused when it is another packed format.
+std::vector<uint8_t> unpack(Bytes file, uint64_t limit);
+
+inline std::unique_ptr<Release> open_tar(const std::vector<uint8_t>& data, uint64_t limit = uint64_t{2} << 30) { return open_tar(Bytes(data), limit); }
+
+// .deb and .rpm
+bool linux_package(Bytes start);
+std::unique_ptr<Release> open_linux_package(Bytes file);
 
 // Where the file system image of an AppImage starts.
 std::optional<uint64_t> find_image(Bytes program);

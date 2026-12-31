@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "compare.hpp"
+#include "linux_rules.hpp"
 
 #include <algorithm>
 #include <array>
@@ -578,6 +579,7 @@ public:
         requirements();
         applications();
         version();
+        packaging();
         gone();
         size();
         for (const std::string& line : options_.accepted.unused())
@@ -2020,6 +2022,7 @@ private:
             lost("gone", runtime[0], "ucrt", c_runtime_of_windows, now);
             out_.back().also.assign(runtime.begin() + 1, runtime.end());
         }
+        std::erase_if(files, [&](const std::string& path) { return told_.contains(path); });
         list("files", files, "not at the same place in the new release");
         list("unused", unused, "no longer in the release, and nothing there loads it at start");
         list("unused", own, "no longer in the release, but every Windows has it");
@@ -2118,6 +2121,23 @@ private:
         return false;
     }
 
+    // A .deb or .rpm has more to lose than files.
+    void packaging() {
+        std::set<std::string> loaded;
+        for (const File& f : new_.files)
+            for (const std::string& library : f.binary.libraries)
+                if (f.binary.format == Format::elf && !new_.ships(library, f)) loaded.insert(library);
+        for (const SystemLoss& l : compare_packaging(old_.source, new_.source, loaded, options_.old_version != options_.new_version)) {
+            if (l.kind == SystemLoss::lost)
+                lost(l.check, l.path, l.accept, l.before, l.now);
+            else if (l.kind == SystemLoss::warning)
+                doubt(l.check, l.path, l.accept, l.before, l.now);
+            else
+                add(Level::note, l.check, l.path, l.before, l.now);
+            told_.insert(l.path);
+        }
+    }
+
     void list(const std::string& check, const std::vector<std::string>& files, const std::string& text) {
         if (files.empty()) return;
         out_.push_back({Level::note, check, files[0], "", text, {files.begin() + 1, files.end()}, {}, {}});
@@ -2144,6 +2164,7 @@ private:
     const std::optional<Format> system_;
     std::map<size_t, size_t> pairs_;
     std::map<size_t, size_t> changed_;  // see same_change()
+    std::set<std::string> told_;  // files that packaging() has already named
     std::vector<Finding> out_;
     std::set<std::string> seen_;
     std::unordered_map<std::string, size_t> places_;  // of the findings in out_ that others can join
@@ -2315,7 +2336,7 @@ std::optional<Version> WindowsTable::find(const Import& f) const {
 
 Accepted::Accepted(std::istream& in) {
     static const std::set<std::string> versions{"windows", "glibc", "glibcxx", "cxxabi", "macos"};
-    static const std::set<std::string> names{"arch", "signature", "signer", "system", "permission", "empty", "gone", "library", "version", "damaged", "package", "checksum"};
+    static const std::set<std::string> names{"arch", "signature", "signer", "system", "permission", "empty", "gone", "library", "version", "damaged", "package", "checksum", "service", "config", "script", "depends", "name", "system-file"};
     int number = 0;
     for (std::string text; std::getline(in, text);) {
         ++number;

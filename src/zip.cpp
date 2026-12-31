@@ -33,7 +33,6 @@ std::string other_file(Bytes file) {
         {"an .rpm package", at(0, "\xed\xab\xee\xdb")},
         {"an .msi installer", at(0, "\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1")},
         {"a cabinet file", at(0, "MSCF")},
-        {"a tar archive that is not packed", at(257, "ustar")},
         {"a disk image", at(32769, "CD001") || (file.size() >= 512 && at(file.size() - 512, "koly"))},
     };
     for (const auto& [kind, found] : kinds)
