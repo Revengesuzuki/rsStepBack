@@ -196,8 +196,8 @@ public:
 
     std::vector<Finding> run() {
         for (const std::string& name : links_[1]) add(Level::unknown, "package", name, "", "a link, which is not followed");
-        promises(false);
         match();
+        promises(false);
         const bool strict = options_.strict;
         const std::string old_version = options_.old_version, new_version = options_.new_version;
         for (const auto& [a, b] : pairs_) {
@@ -221,11 +221,21 @@ private:
         return std::move(out_);
     }
 
+    // The reason for every system that a package nobody could look into may be for.
+    void unseen(const std::set<std::string>& targets, const std::string& why) {
+        for (Promise::Line& line : options_.promise.lines) {
+            const std::string system = line.kind == Promise::Line::windows ? "Windows" : line.kind == Promise::Line::macos ? "macOS" : "Linux";
+            if (line.reason.empty() && (targets.empty() || std::any_of(targets.begin(), targets.end(), [&](const std::string& t) { return system_of(t) == system; })))
+                line.reason = why;
+        }
+    }
+
     // Every package of the new release, also one that the old release did not have.
     void promises(bool alone) {
         if (options_.promise.lines.empty()) return;
         const std::string given = options_.name;
-        for (const File& f : files_[1]) {
+        for (size_t i = 0; i < files_[1].size(); ++i) {
+            const File& f = files_[1][i];
             if (f.kind != Kind::package) continue;
             if (alone) ++count_.compared;
             std::string problem;
@@ -236,13 +246,12 @@ private:
                 for (Finding& found : check_promise(*release, options_, f.name)) out_.push_back(std::move(found));
                 continue;
             }
-            if (alone) add(Level::unknown, "package", f.name, "", "could not be opened: " + problem);
-            for (Promise::Line& line : options_.promise.lines) {
-                const std::string system = line.kind == Promise::Line::windows ? "Windows" : line.kind == Promise::Line::macos ? "macOS" : "Linux";
-                if (line.reason.empty() && (f.targets.empty() || std::any_of(f.targets.begin(), f.targets.end(), [&](const std::string& t) { return system_of(t) == system; })))
-                    line.reason = f.name + " could not be opened: " + problem;
-            }
+            // pair() says it for the others.
+            if (alone || !taken_new_.contains(i)) add(Level::unknown, "package", f.name, "", "could not be opened: " + problem);
+            unseen(f.targets, f.name + " could not be opened: " + problem);
         }
+        for (const std::string& name : links_[1])
+            if (kind_of(name) == Kind::package) unseen(targets_of(name), name + " is a link, which is not followed");
         options_.name = given;
         for (Finding& found : not_covered(options_, true)) out_.push_back(std::move(found));
     }

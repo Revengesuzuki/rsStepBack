@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -272,8 +273,10 @@ int run(const std::vector<std::string>& args, std::string& json, rsb::Report& re
     }
     if (count[0])
         std::cout << "\nLost: " << count[0];
-    else if (count[1])
+    else if (count[1] || count[2])
         std::cout << "\nNothing that fails the run";
+    else if (alone && std::none_of(options.promise.lines.begin(), options.promise.lines.end(), [](const auto& line) { return line.checked; }))
+        std::cout << "\nNo promise could be checked";
     else if (alone)
         std::cout << "\nEvery promise holds in what was checked";
     else
