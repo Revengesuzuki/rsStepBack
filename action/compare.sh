@@ -44,6 +44,11 @@ options=()
 [ -z "$MAIN" ] || options+=(--main "$MAIN")
 [ -z "$ACCEPT" ] || options+=(--accept "$ACCEPT")
 [ -z "$CHANGES" ] || options+=(--changes "$CHANGES")
+case $STRICT in
+    true) options+=(--strict) ;;
+    '' | false) ;;
+    *) stop "strict is \"$STRICT\", it must be true or false." ;;
+esac
 [ -z "$WINDOWS_TABLE" ] || options+=(--windows-table "$WINDOWS_TABLE")
 
 # A job can use the action several times, and each result keeps its own files.
