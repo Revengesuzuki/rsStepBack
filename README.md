@@ -49,7 +49,7 @@ The program is then `here/bin/rsstepback`, and `--help` lists its options.
 
 Run it after your build and before you publish:
 
-    - uses: Revengesuzuki/rsStepBack@v0.4.6
+    - uses: Revengesuzuki/rsStepBack@v0.4.7
       with:
         old: downloads/tool-1.4.zip
         new: dist/tool-1.5.zip
@@ -64,7 +64,7 @@ processors. A job can use it several times, once for each package, and builds it
 If the last release is on GitHub, the action can fetch it. Give the name of one
 file in it, with `*` for the parts that change:
 
-    - uses: Revengesuzuki/rsStepBack@v0.4.6
+    - uses: Revengesuzuki/rsStepBack@v0.4.7
       with:
         old-asset: tool-*-linux.zip
         new: dist/tool-1.5-linux.zip
@@ -411,15 +411,23 @@ The set of 0.4.6 is of the same kind, with projects that the rules had not seen.
 was 22 of 57 on the same steps. 33 steps have a real loss and all of them fail. Two we could not decide. In 5 of the 17 a program or library has a new name that no rule
 pairs, in 5 another file does its work now, in 6 nothing uses the missing files any more, and in 1 a script for installing the package is empty now.
 
-The set of 0.4.7 also asked how many real losses pass. **Of 28 steps with a real loss 23 failed, 82%.** The other five:
+The set of 0.4.7 also asked how many real losses pass. **It broke all three limits that we had written down before the first comparison:**
+
+| | Result | Limit |
+| --- | ---: | ---: |
+| Steps with a real loss that fail | 23 of 28 (82%) | at least 95% |
+| Wrong results | 4 of 64 (6%) | at most 5% |
+| False alarms among the failing steps | 11 of 34 (32%) | at most 10% |
+
+The other five steps with a real loss:
 
 - In two, a kit for developers no longer has the static libraries for debugging. Static libraries are data files for rsStepBack, so that is a note.
 - One program for Linux needs GTK 3 instead of GTK 2, which is a note as well.
 - One Windows program needs libraries that Windows 7 does not have. That was `NOT CHECKED`.
 - One Windows program needs the C runtime of Windows 10 now, and rsStepBack said nothing. Now that is a note.
 
-All 4 wrong results came from one step. That release had programs for two processors, and rsStepBack followed a link to the library for the other one. This is repaired, and with the repairs 33 steps fail,
-10 of them false alarms, with no wrong result. The numbers in the table are from before. 5 of the 11 false alarms are one project whose program carries the version number of its script language. We could not decide two more steps that pass.
+All 4 wrong results came from one step. That release had programs for two processors, and rsStepBack followed a link to the library for the other one. This is repaired. On the same steps 33 fail now,
+10 of them false alarms, with no wrong result. That is no blind test any more, because the repairs came from these steps, so both tables have the numbers from before. 5 of the 11 false alarms are one project whose program carries the version number of its script language. We could not decide two more steps that pass.
 Four other steps that pass have Java programs for a newer Java. rsStepBack does not look at that.
 
 Version 0.4.7 has the rule for whole folders. It turns one of the 17 into a note, so on these steps it would be 16 of 51. On 287 more steps between releases of 93 other projects it changed nothing, neither for the better nor for the worse.

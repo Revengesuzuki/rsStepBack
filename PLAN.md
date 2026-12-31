@@ -1503,10 +1503,12 @@ The message for an archive that rsStepBack cannot read was the same for a tar.bz
 
 On the 247 steps of the eleventh set the repairs change three: the one with the wrong results passes, and two have a new note. All 18 tests pass on our own Linux, also with the checks for memory and undefined behaviour, and these checks found nothing on the set either.
 
-## 0.4.7 is waiting
+## 0.4.7, 31 December 2026
 
-GitHub has not tested 0.4.7 yet, so there are no packages, and the release is a draft without them. On our own Linux all 18 tests pass, also with the checks for memory. Windows and macOS are not tested.
-Before it comes out: run the tests and look at the result, put the date into CHANGELOG.md and `@v0.4.7` into README.md, run the packages for the tag, and publish the draft. Until then README.md names 0.4.6, the last release.
+The runners of GitHub built 0.4.7 from the main branch at `5e44ca2`, on Ubuntu 24.04, Windows and macOS. All 18 tests passed on each of them, the packages started from their zip files, and the comparison with 0.4.6 found no loss. The repository is public, and the workflows only ask for
+the standard runners `ubuntu-24.04`, `windows-latest` and `macos-latest`, which cost nothing there.
+
+README.md and the notes of the release say that the eleventh set broke all three limits. The numbers after the repairs are named as what they are, a second run on the same steps.
 
 ## A twelfth set, for three things that pass, 31 December 2026
 
@@ -1529,7 +1531,7 @@ steps the program itself needs the newer Java: its own classes have the higher n
 
 ## Next
 
-1. Publish 0.4.7, see above.
+1. The twelfth set, see above.
 2. Until 20 January bugs. The trial with changes in the code is done for all files, the rules of 0.4.6 and 0.4.7 were read again, and there is no idea left against false alarms that is safe.
    Real losses that pass are worth another look, see the eleventh set: static libraries, and libraries of Windows that only newer versions have.
 3. From 21 January audit and bug fixes only. Last release on 23 January, and only

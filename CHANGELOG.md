@@ -2,10 +2,17 @@
 
 The versions up to 0.4.6 came out before the repository became public on 31 December 2026. Dates are in UTC.
 
-## 0.4.7, not published yet
+## 0.4.7, 31 December 2026
 
-Seven faults, each with a test that failed before, clearer messages, and one more rule against false alarms. We tried it on 222 steps between releases of 70 projects that no version had seen. 23 of 28 steps with a real loss
-failed, 11 of the 34 failing steps were false alarms, and 4 of 64 results were wrong. The first three points come from that test, see README.md.
+Seven faults, each with a test that failed before, clearer messages, and one more rule against false alarms.
+
+We tried this version on 222 steps between releases of 70 projects that no version had seen, and it broke all three limits that we had written down before:
+
+- 23 of 28 steps with a real loss failed the run. That is 82%, and the limit was 95%.
+- 4 of 64 results were wrong. That is 6%, and the limit was 5%.
+- 11 of the 34 failing steps were false alarms. That is 32%, and the limit was 10%.
+
+The first three points below repair what this test showed. We have not repeated it with new projects, so there is no blind number for the repaired version. README.md has the details.
 
 - In a release with programs for two processors, rsStepBack could follow a link to the library for the other one. Then it said that a library is missing, although it lies next to the program.
 - A program that needs the C runtime of Windows 10 now, and did not before, passed without a word. That is a note.
