@@ -7,11 +7,12 @@ tool=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 script=$(cd "$(dirname "$0")/../.." && pwd)/action/compare.sh
 mkdir -p "$2"
 cd "$2"
-mkdir -p bin temp/rsstepback/bin old/bin new/bin bad gh/v1.4.0 gh/v1.5.0
+mkdir -p bin temp/rsstepback/bin old/bin new/bin bad ./--help gh/v1.4.0 gh/v1.5.0
 cp "$tool" temp/rsstepback/bin/rsstepback
 cp "$tool" old/bin/tool
 cp "$tool" new/bin/tool
 echo text > bad/readme.txt
+echo text > ./--help/readme.txt
 cmake -E tar cf gh/v1.4.0/tool-1.4.0-linux.zip --format=zip old
 cp gh/v1.4.0/tool-1.4.0-linux.zip gh/v1.4.0/tool-1.4.0-debug.zip
 cat > bin/gh <<'END'
@@ -21,7 +22,8 @@ if [ "$2" = list ]; then  # the newest first, like the filter in compare.sh
     exit
 fi
 found=1
-for file in gh/"$3"/$5; do [ -e "$file" ] && cp "$file" "$7" && found=0; done
+[ "$PWD" = "$RUNNER_TEMP/rsstepback" ] || { echo "gh started in $PWD"; exit 1; }
+for file in "$RUNNER_TEMP"/../gh/"$8"/$4; do [ -e "$file" ] && cp "$file" "$6" && found=0; done
 exit $found
 END
 chmod +x bin/gh
@@ -52,6 +54,30 @@ try 2 "could not be downloaded from v1.5.0" OLD_ASSET='tool-*-linux.zip' OLD_TAG
 try 0 "no earlier release" OLD_ASSET='tool-*-linux.zip' RELEASES=v1.5.0
 try 2 "Set old or old-asset" MAIN=
 try 2 "did not finish" OLD=old NEW=missing
+
+# Nothing in the inputs or names is a command for GitHub, for the shell or an option.
+quiet() {  # nothing but our own commands, and no file from the shell
+    if grep -E '^[[:space:]]*::|##\[' log | grep -vE '^::(error|notice) title=rsStepBack::' || [ -e ran ]; then
+        echo "A text became a command."
+        exit 1
+    fi
+}
+evil=$'"; touch ran; $(touch ran) `touch ran` "\r\n::error::x\n::set-output name=json::x\n##[error]x 100%0A'
+for input in OLD NEW OLD_ASSET MAIN OLD_VERSION NEW_VERSION ACCEPT CHANGES STRICT WINDOWS_TABLE; do
+    want=2 text="::error title=rsStepBack::"
+    if [ $input = MAIN ]; then want=0 text="Nothing lost"; fi
+    if [ $input = OLD_ASSET ]; then try $want "$text" "OLD_ASSET=$evil"; else try $want "$text" OLD=old "$input=$evil"; fi
+    quiet
+done
+try 2 '"%0D%0A::error::x%0A::set-output name=json::x%0A##[error]x 100%250A", it must be' OLD=old "STRICT=$evil"
+try 2 "could not be downloaded" OLD_ASSET='tool-*-linux.zip' "OLD_TAG=$evil"
+quiet
+mkdir -p odd
+cp "$tool" $'odd/a\n::error::x\n##[error]x 100%0A::error::y'
+try 1 "LOST  gone  a?::error::x?" OLD=odd NEW=bad STRICT=true
+quiet
+try 1 "LOST" OLD=old NEW=--help MAIN=tool
+rm -rf odd
 
 # Every other input reaches the program.
 version=$("$tool" --version)
