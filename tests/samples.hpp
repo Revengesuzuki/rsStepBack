@@ -415,6 +415,7 @@ struct TarItem {
     Data data;
     char kind = '0';
     std::string link = {};
+    unsigned mode = 0;
 };
 
 inline void seal_tar(Data& d, size_t at) {
@@ -437,6 +438,7 @@ inline Data make_tar(const std::vector<TarItem>& items, bool end = true) {
         size_t size = t.data.size();
         for (size_t i = 11; i-- > 0; size /= 8) out[at + 124 + i] = static_cast<uint8_t>('0' + size % 8);
         out[at + 156] = static_cast<uint8_t>(t.kind);
+        for (unsigned i = 0, mode = t.mode; i < 7; ++i, mode /= 8) out[at + 106 - i] = static_cast<uint8_t>('0' + mode % 8);
         seal_tar(out, at);
         out.insert(out.end(), t.data.begin(), t.data.end());
         out.resize((out.size() + 511) / 512 * 512);

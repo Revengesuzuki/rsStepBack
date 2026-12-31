@@ -219,6 +219,28 @@ constexpr std::array<int16_t, 53> usual_matches{1, 4, 3, 2, 2, 2, 2, 2, 2, 1, 1,
 
 constexpr uint64_t most_block = 1 << 17;
 
+// The checksum of zstd, XXH64 with the seed 0.
+uint64_t xxh64(std::span<const uint8_t> raw) {
+    constexpr uint64_t a = 0x9e3779b185ebca87, b = 0xc2b2ae3d27d4eb4f, c = 0x165667b19e3779f9, d = 0x85ebca77c2b2ae63, e = 0x27d4eb2f165667c5;
+    const Bytes data(raw);
+    const auto round = [](uint64_t sum, uint64_t v) { return std::rotl(sum + v * b, 31) * a; };
+    uint64_t at = 0, h = e;
+    if (data.size() >= 32) {
+        std::array<uint64_t, 4> v{a + b, b, 0, 0 - a};
+        for (; data.size() - at >= 32; at += 32)
+            for (size_t i = 0; i < 4; ++i) v[i] = round(v[i], data.u64(at + 8 * i));
+        h = std::rotl(v[0], 1) + std::rotl(v[1], 7) + std::rotl(v[2], 12) + std::rotl(v[3], 18);
+        for (const uint64_t x : v) h = (h ^ round(0, x)) * a + d;
+    }
+    h += data.size();
+    for (; data.size() - at >= 8; at += 8) h = std::rotl(h ^ round(0, data.u64(at)), 27) * a + d;
+    if (data.size() - at >= 4) h = std::rotl(h ^ data.u32(at) * a, 23) * b + c, at += 4;
+    for (; at < data.size(); ++at) h = std::rotl(h ^ data.u8(at) * e, 11) * a;
+    h = (h ^ h >> 33) * b;
+    h = (h ^ h >> 29) * c;
+    return h ^ h >> 32;
+}
+
 class Zstd {
 public:
     Zstd(Bytes file, uint64_t limit) : f_(file), limit_(limit) {}
@@ -270,7 +292,10 @@ private:
             }
             at += kind == 1 ? 1 : count;
         }
-        if (flags & 4) at += 4;  // checksum
+        if (flags & 4) {
+            if (f_.u32(at) != static_cast<uint32_t>(xxh64(std::span(out_).subspan(start_)))) throw Damaged("zstd checksum does not match");
+            at += 4;
+        }
         if (at > f_.size()) throw Damaged("ends too early");
         return at;
     }

@@ -7,6 +7,7 @@
 #include "check.hpp"
 #include "compare.hpp"
 #include "image_samples.hpp"
+#include "linux_samples.hpp"
 #include "samples.hpp"
 
 using namespace rsb;
@@ -136,6 +137,35 @@ static void damage_archives() {
                 seal_tar(d, header);
                 gz(make_gz(d));
             }
+
+    // Packages for Linux, compared with a good one so that their rules see the damage too.
+    PackageOptions o;
+    const std::string unit = "[Service]\nExecStart=/usr/bin/tool\nUser=tool\n[Install]\nWantedBy=multi-user.target\n";
+    o.files = {{"usr/bin/tool", make_elf(), 04755}, {"usr/lib/systemd/system/tool.service", bytes_of(unit)}, {"etc/tool.conf", {'a'}}, {"usr/bin/t", {}, 0777, "tool"},
+               {"usr/share/applications/tool.desktop", {'b'}}};
+    o.config = {"etc/tool.conf"}, o.packed = false, o.is_signed = true;
+    o.needs = {"libc6 (>= 2.34)", "libssl3 (>= 3.0) | libssl1.1", "adduser"}, o.replaces = {"old-tool"};
+    o.scripts = {{"postinst", "useradd -r tool\nln -s /usr/bin/tool /usr/bin/x\nsetcap cap_net_raw+ep /usr/bin/tool\nsystemctl enable tool\n"}};
+    const auto package = [&](const Data& good) {
+        return [&](const Data& d) {
+            try {
+                const auto r = open_linux_package(Bytes(d)), other = open_linux_package(Bytes(good));
+                for (size_t i = 0; i < r->entries().size(); ++i) (void)r->read(i), r->check(i);
+                Options options;
+                (void)compare(*r, *other, options), (void)compare(*other, *r, options);
+                ++read_anyway;
+            } catch (const Damaged&) {
+                ++refused;
+            }
+        };
+    };
+    const Data deb = make_deb(o);
+    damage(deb, package(deb), random, 2000, 29);
+    o.scripts = {{"%post", o.scripts.at("postinst")}}, o.needs = {"libc.so.6()(64bit)", "libssl.so.3()(64bit)", "shadow-utils (>= 4.0)"}, o.rights = {{"usr/bin/tool", "cap_net_raw=ep"}};
+    const Data rpm = make_rpm(o);
+    damage(rpm, package(rpm), random, 4000, 5);
+    const Data brief = make_brief_rpm(o);
+    damage(brief, package(brief), random, 1000, 23);
 }
 
 // Two halves that take about the same time, so that ctest can run them side by side.

@@ -61,7 +61,7 @@ static void first_program() {
     // The program in front of the files is older than both here.
     struct Newer : Release {
         explicit Newer(const std::vector<ZipItem>& items) : inner(items) { entries_ = inner.entries(); }
-        std::vector<uint8_t> read(size_t i, uint64_t limit) const override { return i ? inner.read(i, limit) : elf("GLIBC_2.14"); }
+        std::vector<uint8_t> read(size_t i, uint64_t limit) const override { return i ? inner.read(i, limit) : elf("GLIBC_2.18"); }
         Image inner;
     };
     Options o = numbers("", "");

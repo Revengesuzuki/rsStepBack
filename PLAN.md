@@ -1772,7 +1772,79 @@ Then 70 other projects, chosen before the repaired program ran on them. 65 have 
 
 Not tried: pages of other hosts than PyPI and GitHub.
 
+## 2.0.0: Linux packages, 31 December 2026
+
+Written before the code. A `.deb` or `.rpm` file holds more than files: what the system runs when it is installed, which other packages it asks for, which files belong to the user, which services it brings. rsStepBack opens both formats, compares the files inside like those of an archive, and compares this part too.
+
+Why this one: users report it in this form. A package came out without its service file, unattended updates installed it overnight, and nothing started any more. Two such reports were found with one search.
+
+Other tools: `debdiff` lists every difference between two .deb files and ends with 1 for any of them. `diffoscope` does the same for both formats in more depth. `rpminspect` has rules for what may change, for builds of a distribution of RPM packages. We found none that reads both formats, tells a loss from a difference, and is made for a project that publishes its own packages.
+
+What is a loss, because the files prove it:
+
+- `service`: a unit of systemd or a script in `/etc/init.d` is gone and the program that it starts is still there.
+- `config`: a file under `/etc` that the package still brings is no longer marked as a configuration file, so an update replaces what the user wrote (.deb).
+- `script`: a script of the package that made a user, enabled or restarted a service, set rights or made a link is gone, and nothing else in the package does that now.
+- `depends`: a library that a program inside still loads was in the list of needed packages, or a package with it was, and is not any more. Also when the package now asks for a newer version of the C or C++ library, or for the package of another version of a library, because older systems do not have it and refuse to install the package. Changed after group E: another number of a library is a warning.
+- `version`: the version of the package is lower than before by the rules of dpkg or rpm, so no system updates to it.
+- `permission`: a program that ran with the rights of root or had special rights of its own is an ordinary one now, and no script of the package gives them back.
+- `signature`: an .rpm was signed and is not.
+
+What is a warning, because it is often meant: a service that is gone together with its program, a configuration file that is not brought any more, another needed package that is gone, one action of a script that is gone, a menu entry, a rule for udev, D-Bus, polkit, cron or tmpfiles, and another name of the package.
+
+Scripts are only read. rsStepBack never runs one, and never installs a package.
+
+Before the release: real packages from repositories of vendors, one group for writing the rules and another one, chosen now, that is not looked at before the code is finished. In the second group at most 1 in 10 failing steps may be a false alarm, and at most 1 in 20 results may be wrong. A result that breaks this becomes a warning, or the check goes. Names, versions, needed packages and scripts are compared with what `dpkg-deb` and `rpm` print.
+
+State on 31 December 2026. The code, the tests for each rule, README.md and CHANGELOG.md are written. The release is 2.0.0.
+
+- Read: .deb and .rpm with gzip, xz, zstd and bzip2, also the short form of rpm 6. On 101 .rpm files the name, version, needed packages, scripts, configuration files, rights and the count and size of files were the same as with `rpm`. The files of one package in the short form had the checksums of its header.
+- 20,000 pairs of made-up versions had the same order as in rpm, and 887 the same as in dpkg.
+- First group, 182 steps: 3 failed. `dpkg-deb`, `rpm` and `readelf` confirm all three and the two with warnings: a package with a zip file in place of its program, a program that is not marked for starting, a program that needs glibc now.
+- One thing was taken out of 60 real .deb files, such as the service, a script or the mark of the configuration files. The findings led to better rules for scripts that call others or keep the service elsewhere.
+
+Four groups that were not looked at before the program ran on them. After each one the rules changed, so each is a trial of other rules:
+
+| | A | B | C | D |
+| --- | ---: | ---: | ---: | ---: |
+| From | 17 repositories | 29 repositories | 41 repositories | 68 projects on GitHub |
+| Steps | 452 | 255 | 346 | 309 |
+| Could not be read | 7 | 0 | 0 | 1 |
+| Failed | 4 | 5 | 6 | 17 |
+| False alarms among them | 1 | 4 | 2 | 8 |
+
+In B 26 steps are left out: 6 downloads failed, and 20 were pairs of packages for two processors, which was a fault of our script.
+
+- A: a module for Node.js needs glibc 2.17, which Node.js needs itself. Unreadable were packages without files. The three others are real: a package for x86_64 with a library for ARM in it.
+- B: three times a library whose number is the one of the package, once a package for Ubuntu 24.04 that needs the libstdc++ of Ubuntu 24.04.
+- C: needs for glibc 2.1 and 2.3.
+- D: four times a repair for an older line after a newer release, twice a libstdc++ that comes with the glibc needed before, twice glibc 2.17 in place of 2.16. The unreadable one is from rpm 6.
+
+A script with only `dpkg-deb` and `rpm` listed what is missing in the steps of A, B and C. rsStepBack had said all of it. The limit of 1 in 10 was broken in every group, so all these causes got other rules, and the rules as they are now need another group. On the steps of D 9 fail with them, all with a real loss.
+
+Harmless test with the new code: 500 pairs of folders with damaged packages, hostile names and scripts, with the sanitizers. No crash, no command in the output, no file changed, at most 34 MB. The program starts nothing and opens no connection. This was before the short form of rpm 6 and has to be repeated.
+
+Read again from start to end after D. Six faults, each with a test that failed before: a comment that ends with a backslash hid the next line of a script, a script whose last line ends with one lost that line, `/etc/default/tool` was not missed when `/etc/init.d/tool` was there, `libc6 (>=2.17)` without spaces was not understood, the limits for old versions of glibc and libstdc++ were used for programs and not for the list of needed packages, and a header with a very long list could take gigabytes of memory.
+
+Then the code was frozen and two groups were made from 64 repositories that were not used before. A script chose the packages and steps by chance, and divided the repositories so that no project is in both.
+
+| | E | F |
+| --- | ---: | ---: |
+| From | 43 repositories | 21 repositories |
+| Steps | 593 | 244 |
+| Could not be read | 0 | 2, crashed |
+| Failed | 18 | 2 |
+| False alarms among them | 16 | 0 |
+
+- E: 14 times another number of a library. 13 of them come from the same project in the same release, and one is in the system that the package is for. Twice a small program for Windows that comes with a tool for Python. The limit was broken for the fifth time. As written above, both results became warnings, and no other rule was changed. The two that are left are real: glibc 2.34 in place of 2.3.2, and two configuration files that lost their mark.
+- F, once, with that: a file with a license that is empty now, and a version that is lower for dpkg. `dpkg-deb` and `dpkg` confirm both. In the second one our script had put the releases in the wrong order, but what rsStepBack says about them is right. 14 packages of E and 23 of F could not be downloaded.
+- The crash: a package without files whose name has no version. It ended before any result was written. Repaired, with a test. The harmless test had not seen it, because all its packages had a version in the name.
+- The script with only `dpkg-deb` and `rpm` found nothing in E and F that rsStepBack had not said, apart from units that moved from `/etc` to `/lib`, which is no loss.
+
+Harmless test with the last code: 2800 runs over 700 pairs of damaged packages with hostile names and scripts, now also the short form of rpm 6, packages without files, names without a version, and each package on its own. No crash, no command in the output, no file changed, at most 34 MB.
+
+Not tried: packages for other processors than x86_64, and formats of other distributions.
+
 ## What comes after
 
-- 2.0.0, planned: Linux packages, `.deb` and `.rpm`. They are the installers rsStepBack cannot open, and they can lose things of their own: a service file, a declared dependency, a configuration file or the script that runs after installing.
 - 3.0.0, planned: a promise instead of an old release. The project writes down on which systems its program must start, such as Ubuntu 22.04 or Windows 10, and each release is checked against that. It also helps with the first release, and with slow losses over several releases.

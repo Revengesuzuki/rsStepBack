@@ -120,6 +120,7 @@ public:
         release->check(place);
     }
     bool knows_executable() const override { return outer_->knows_executable(); }
+    const PackageInfo* package() const override { return outer_->package(); }
 
 private:
     std::unique_ptr<Release> inside(size_t index, Entry& e) const {
@@ -190,7 +191,8 @@ std::unique_ptr<Release> open_release(const fs::path& path) {
     if (looks_like_binary(Bytes(data))) {
         return std::make_unique<Single>(problem.empty() ? utf8(path.filename()) : "AppImage runtime", std::move(data), problem);
     }
-    return open_images(packed_tar(Bytes(data)) ? open_tar(data) : open_zip(std::move(data)));
+    if (linux_package(Bytes(data))) return open_images(open_linux_package(Bytes(data)));
+    return open_images(packed_tar(Bytes(data)) ? open_tar(Bytes(data)) : open_zip(std::move(data)));
 }
 
 }  // namespace rsb

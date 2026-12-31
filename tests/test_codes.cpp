@@ -237,7 +237,7 @@ static void zstd_frames() {
         const size_t named = file.size() - size - 1;
         add_block(file, 0, text, false), add_block(file, 1, {7}, true);
         file[file.size() - 4] = static_cast<uint8_t>(9 << 3 | 1 << 1 | 1);  // nine times the 7
-        if (flags & 4) file.resize(file.size() + 4);
+        if (flags & 4) join(file, {0x41, 0xb9, 0x3b, 0xdf});  // from another program
         if (flags & 8) {
             DAMAGED("impossible zstd data", unzstd(Bytes(file), 1000));
             continue;
@@ -245,6 +245,11 @@ static void zstd_frames() {
         Data expected = text;
         expected.resize(309, 7);
         CHECK(unzstd(Bytes(file), 1000) == expected);
+        if (flags & 4) {
+            Data wrong = file;
+            wrong.back() ^= 1;
+            DAMAGED("zstd checksum does not match", unzstd(Bytes(wrong), 1000));
+        }
         // Notes for other programs, and another frame.
         for (const uint8_t kind : {uint8_t{0x50}, uint8_t{0x5f}}) {
             Data more = file, twice = expected;

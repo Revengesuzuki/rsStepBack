@@ -804,6 +804,32 @@ static void every_name() {
     }
 }
 
+// A system with the glibc that the last release needed has a libstdc++ of the same age.
+static void same_age() {
+    const auto with = [](const char* glibc, const char* cpp) {
+        ElfOptions o;
+        o.library = "libstdc++.so.6", o.versions = {{glibc, false, "f"}, {cpp, false, "g"}};
+        return std::vector<ZipItem>{{"a.so", make_elf(o)}};
+    };
+    CHECK(lost(run(with("GLIBC_2.31", "GLIBCXX_3.4"), with("GLIBC_2.31", "GLIBCXX_3.4.28"))) == 0);
+    CHECK(lost(run(with("GLIBC_2.31", "GLIBCXX_3.4"), with("GLIBC_2.31", "GLIBCXX_3.4.29"))) == 1);
+    CHECK(lost(run(with("GLIBC_2.30", "GLIBCXX_3.4"), with("GLIBC_2.30", "GLIBCXX_3.4.28"))) == 1);
+}
+
+// Node.js itself needs glibc 2.17, so a module for it may as well.
+static void node_modules() {
+    const auto with = [](const char* name, const char* version) { return std::vector<ZipItem>{{name, elf(version, false)}}; };
+    CHECK(lost(run(with("a.node", "GLIBC_2.14"), with("a.node", "GLIBC_2.17"))) == 0);
+    CHECK(lost(run(with("a.node", "GLIBC_2.14"), with("a.node", "GLIBC_2.18"))) == 1);
+    const auto plain = [&](const char* from, const char* to) { return compare(*release(with("a.so", from)), *release(with("a.so", to)), *std::make_unique<Options>()); };
+    CHECK(lost(run(with("a.so", "GLIBC_2.14"), with("a.so", "GLIBC_2.17"))) == 1);
+    CHECK(lost(plain("GLIBC_2.14", "GLIBC_2.17")) == 0 && find(plain("GLIBC_2.14", "GLIBC_2.17"), Level::warning, "glibc"));
+    CHECK(lost(plain("GLIBC_2.14", "GLIBC_2.18")) == 1);
+    // Nobody has a system without this any more.
+    CHECK(lost(run(with("a.so", "GLIBC_2.0"), with("a.so", "GLIBC_2.5"))) == 0);
+    CHECK(lost(run(with("a.so", "GLIBC_2.2.5"), with("a.so", "GLIBC_2.6"))) == 1);
+}
+
 int main() {
     every_name();
     windows();
@@ -824,5 +850,7 @@ int main() {
     version_text();
     apple_version();
     lists();
+    same_age();
+    node_modules();
     return result();
 }

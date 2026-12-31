@@ -24,8 +24,8 @@ namespace {
 const char usage[] =
     "rsstepback <old> <new> [options]\n"
     "\n"
-    "Compares two releases, each a folder, a zip, tar.gz or tar.xz file, an\n"
-    "AppImage or a single program, and reports what the new one lost.\n"
+    "Compares two releases, each a folder, a zip or tar file, a .deb or .rpm\n"
+    "package, an AppImage or a single program, and reports what the new one lost.\n"
     "\n"
     "  --packages              both are folders with all files of a release page, each file\n"
     "                          a package. Compares them one by one and lists what is missing\n"
@@ -119,6 +119,7 @@ std::string name_of(const std::string& path) {
 // From "tool-1.2.3.zip", or else from a single folder "tool-1.2.3" inside.
 std::string version_of(const std::string& path, const rsb::Release& release) {
     if (const std::string found = rsb::version_in(name_of(path)); !found.empty()) return found;
+    if (release.entries().empty()) return {};  // a package that only asks for others
     const std::string& first = release.entries()[0].path;
     const std::string top = first.substr(0, first.find('/') + 1);
     for (const rsb::Entry& e : release.entries())
@@ -157,7 +158,7 @@ std::vector<rsb::Finding> compare_two(const std::vector<std::string>& paths, rsb
             throw rsb::Damaged(paths[i] + ": " + e.what());
         }
         // An empty side would make everything or nothing look lost.
-        if (releases[i]->entries().empty()) throw rsb::Damaged(paths[i] + ": has no files");
+        if (releases[i]->entries().empty() && !releases[i]->package()) throw rsb::Damaged(paths[i] + ": has no files");
     }
 
     options.name = name_of(paths[1]);

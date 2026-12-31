@@ -2,7 +2,7 @@ name: rsStepBack
 description: Fails when a new release lost something the last one had
 inputs:
   new:
-    description: Folder, zip, tar.gz or tar.xz file, AppImage or program you are about to publish
+    description: Folder, zip or tar file, .deb or .rpm package, AppImage or program you are about to publish
     required: true
   old:
     description: The same of the last release

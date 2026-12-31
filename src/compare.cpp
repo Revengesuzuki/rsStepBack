@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "compare.hpp"
+#include "linux_rules.hpp"
 
 #include <algorithm>
 #include <array>
@@ -561,7 +562,7 @@ std::vector<std::pair<size_t, size_t>> pair_images(std::map<size_t, std::string>
 class Comparison {
 public:
     Comparison(const Release& before, const Release& now, Options& options)
-        : old_(before, false), new_(now, true), options_(options), system_(named_system(options.name)) {}
+        : old_(before, false), new_(now, true), options_(options), system_(named_system(options.name)), distribution_(made_for(before, now)) {}
 
     std::vector<Finding> run() {
         align(old_, new_);
@@ -578,6 +579,7 @@ public:
         requirements();
         applications();
         version();
+        packaging();
         gone();
         size();
         for (const std::string& line : options_.accepted.unused())
@@ -1160,11 +1162,29 @@ private:
                 add(Level::note, check, path, before, after + ", but the libstdc++ that the last one needed has it", same);
             } else if (covers(first, group, now.version)) {
                 add(Level::note, check, path, before, after + ", but the program that the AppImage starts needed as much before");
+            } else if (distribution_ && (group == "GLIBC" ? now.version <= Version{2, distribution_->glibc} : cpp_library(group, now.version).value_or(UINT64_MAX) <= distribution_->cpp)) {
+                add(Level::note, check, path, before, after + ", but the package is for " + distribution_->name + ", which has it", same);
+            } else if (group == "GLIBC" && now.version <= Version{2, 5}) {
+                add(Level::note, check, path, before, after + ", but every Linux since 2007 has that", same);
+            } else if (group != "GLIBC" && in_system_with(a, cpp_library(group, now.version))) {
+                add(Level::note, check, path, before, after + ", but systems with the glibc that the last one needed have it", same);
+            } else if ((group == "GLIBC" && now.version <= Version{2, 17} && !path.ends_with(".node")) || (new_.source.package() && file.binary.format != Format::elf)) {
+                // See absent(). CentOS 7 has this one, and was the oldest system in wide use when its updates ended in 2024.
+                add(options_.accepted.version(check, now.version) ? Level::accepted : Level::warning, check, path, before, after, same);
+            } else if (group == "GLIBC" && path.ends_with(".node") && now.version <= Version{2, 17}) {
+                add(Level::note, check, path, before, after + ", but Node.js needs 2.17 itself since version 12", same);
             } else {
                 add(options_.accepted.version(check, now.version) ? Level::accepted : Level::lost, check, path, before,
                     after, same);
             }
         }
+    }
+
+    // Distributions update glibc and libstdc++ together. These are the lowest pairs of Ubuntu, Debian, Fedora and Enterprise Linux.
+    static bool in_system_with(const std::map<std::string, Need>& needs, std::optional<uint64_t> cpp) {
+        static const std::pair<Version, uint64_t> pairs[] = {{{2, 23}, 21}, {{2, 27}, 24}, {{2, 31}, 28}, {{2, 34}, 29}, {{2, 35}, 30}};
+        const auto it = needs.find("GLIBC");
+        return cpp && it != needs.end() && std::any_of(std::begin(pairs), std::end(pairs), [&](const auto& p) { return *cpp <= p.second && it->second.version >= p.first; });
     }
 
     // What the program that the last AppImage starts needed from the system. Where that one does not start,
@@ -1240,14 +1260,14 @@ private:
                 if (const File* before = needed_before(name))
                     add(Level::note, "library", name, "needed by " + before->path, late);
                 else
-                    lost("library", name, name, "not needed", late);
+                    absent(name, late);
                 continue;
             }
             const std::string now = user + " loads it at start, and " + absence(name);
             if (const File* before = needed_before(name))
                 add(Level::note, "library", name, "needed by " + before->path, now);
             else
-                lost("library", name, name, "not needed", now);
+                absent(name, now);
         }
         for (const std::string& name : new_libraries)
             add(Level::note, "library", name, "",
@@ -1262,6 +1282,14 @@ private:
             f.also.assign(++it, new_functions.end());
             out_.push_back(std::move(f));
         }
+    }
+
+    // A program for Windows in a .deb or .rpm often lies there unused.
+    void absent(const std::string& library, const std::string& now) {
+        if (new_.source.package() && library.find(".so") == std::string::npos)
+            doubt("library", library, library, "not needed", now);
+        else
+            lost("library", library, library, "not needed", now);
     }
 
     // A file of the last release that already needed this library from outside, or another one of the same runtime.
@@ -2020,6 +2048,7 @@ private:
             lost("gone", runtime[0], "ucrt", c_runtime_of_windows, now);
             out_.back().also.assign(runtime.begin() + 1, runtime.end());
         }
+        std::erase_if(files, [&](const std::string& path) { return told_.contains(path); });
         list("files", files, "not at the same place in the new release");
         list("unused", unused, "no longer in the release, and nothing there loads it at start");
         list("unused", own, "no longer in the release, but every Windows has it");
@@ -2118,6 +2147,30 @@ private:
         return false;
     }
 
+    // A .deb or .rpm has more to lose than files.
+    void packaging() {
+        Known known;
+        for (const File& f : new_.files)
+            for (const std::string& library : f.binary.libraries)
+                if (f.binary.format == Format::elf && !new_.ships(library, f)) known.loaded.insert(library);
+        Version glibc;
+        for (const File& f : old_.files)
+            if (const auto it = f.binary.needs.find("GLIBC"); it != f.binary.needs.end() && newer(it->second.version, glibc)) glibc = it->second.version;
+        if (!glibc.empty()) known.glibc = to_string(glibc);
+        if (!options_.new_version.empty() && options_.old_version != options_.new_version) known.number = options_.old_version;
+        const auto before = parse_version(options_.old_version), after = parse_version(options_.new_version);
+        known.older = before && after && newer(*before, *after);
+        for (const SystemLoss& l : compare_packaging(old_.source, new_.source, known)) {
+            if (l.kind == SystemLoss::lost)
+                lost(l.check, l.path, l.accept, l.before, l.now);
+            else if (l.kind == SystemLoss::warning)
+                doubt(l.check, l.path, l.accept, l.before, l.now);
+            else
+                add(Level::note, l.check, l.path, l.before, l.now);
+            told_.insert(l.path);
+        }
+    }
+
     void list(const std::string& check, const std::vector<std::string>& files, const std::string& text) {
         if (files.empty()) return;
         out_.push_back({Level::note, check, files[0], "", text, {files.begin() + 1, files.end()}, {}, {}});
@@ -2142,8 +2195,10 @@ private:
     Side old_, new_;
     Options& options_;
     const std::optional<Format> system_;
+    const System* const distribution_;  // of a .deb or .rpm that names one
     std::map<size_t, size_t> pairs_;
     std::map<size_t, size_t> changed_;  // see same_change()
+    std::set<std::string> told_;  // files that packaging() has already named
     std::vector<Finding> out_;
     std::set<std::string> seen_;
     std::unordered_map<std::string, size_t> places_;  // of the findings in out_ that others can join
@@ -2315,7 +2370,7 @@ std::optional<Version> WindowsTable::find(const Import& f) const {
 
 Accepted::Accepted(std::istream& in) {
     static const std::set<std::string> versions{"windows", "glibc", "glibcxx", "cxxabi", "macos"};
-    static const std::set<std::string> names{"arch", "signature", "signer", "system", "permission", "empty", "gone", "library", "version", "damaged", "package", "checksum"};
+    static const std::set<std::string> names{"arch", "signature", "signer", "system", "permission", "empty", "gone", "library", "version", "damaged", "package", "checksum", "service", "config", "script", "depends", "name", "system-file"};
     int number = 0;
     for (std::string text; std::getline(in, text);) {
         ++number;
