@@ -2,6 +2,17 @@
 
 The versions up to 0.4.6 came out before the repository became public on 31 December 2026. Dates are in UTC.
 
+## 3.0.1, 31 December 2026
+
+Only repairs, each with a test. If you use the action, please update.
+
+- The action builds rsStepBack and looks for releases in a folder of its own, not in the folder of your project. A file called `cmake` there made the build fail. Paths in `old`, `new`, `accept`, `changes` and `windows-table` still start in your project.
+- Line breaks and percent signs in inputs and file names stay part of the message in the log of a workflow. The program shows `##[` in a name as `##?`.
+- A folder called like an option, such as `--help`, can be given as `old` or `new` in the action.
+- On Windows the action builds the program with its runtime inside, and the program loads parts of Windows only from Windows.
+- A file in a folder with more than 2 GB is `NOT CHECKED`, as it was in a zip file already. An archive or program with more than 4 GB, and a text file for an option with more than 64 MB, end the comparison with code 2. They could use up the memory before.
+- `--json` does not write through a link that leads nowhere.
+
 ## 3.0.0, 31 December 2026
 
 The number does not stand for a new kind of program. It was chosen so that the 20 projects of this account come together under one version. After 0.4.9 there are only repairs and no new checks. There is no blind number for this version. The last blind trial, before 0.4.9, had 3 false alarms in 10 failing steps (30%, the limit was 10%).

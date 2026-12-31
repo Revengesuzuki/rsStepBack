@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(rsStepBack VERSION 3.0.0 LANGUAGES CXX)
+project(rsStepBack VERSION 3.0.1 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -41,6 +41,10 @@ if(WIN32)
   configure_file(src/version.rc.in version.rc @ONLY)
   target_sources(rsstepback PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/version.rc)
   target_link_libraries(rsstepback PRIVATE shell32)
+  if(RSB_STATIC AND MSVC)
+    # Only parts of Windows are left to load, and never from the folder of the program.
+    target_link_options(rsstepback PRIVATE /DEPENDENTLOADFLAG:0x800)
+  endif()
 endif()
 if(RSB_STATIC AND NOT MSVC AND NOT APPLE)
   target_link_options(rsstepback PRIVATE -static)

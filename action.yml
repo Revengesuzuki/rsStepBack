@@ -38,7 +38,10 @@ runs:
       shell: bash
       run: |
         work="$RUNNER_TEMP/rsstepback"
-        cmake -S "$GITHUB_ACTION_PATH" -B "$work/build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF > "$work.log" &&
+        # Nothing in the folder of the project may take part in this. On Windows the program brings its own runtime.
+        mkdir -p "$work" && cd "$work" || exit 2
+        cmake -S "$GITHUB_ACTION_PATH" -B "$work/build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
+            "-DRSB_STATIC=$([ "$RUNNER_OS" = Windows ] && echo ON || echo OFF)" > "$work.log" &&
         cmake --build "$work/build" --config Release --parallel 4 >> "$work.log" &&
         cmake --install "$work/build" --config Release --prefix "$work" >> "$work.log" ||
         { cat "$work.log"; exit 2; }

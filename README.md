@@ -32,7 +32,7 @@ three can read releases for all three systems.
 The packages are built, tested and started on Ubuntu 24.04, on the Windows runner of
 GitHub and on an Apple silicon Mac. The Intel half of the macOS program was started
 there too, through Rosetta, but never on an Intel Mac. None of the packages is signed, so Windows and macOS may
-warn before the first start.
+warn before the first start. The SHA-256 of each package is in the notes of its release.
 
 To build it, you need a C++20 compiler and CMake 3.20 or newer:
 
@@ -49,7 +49,7 @@ The program is then `here/bin/rsstepback`, and `--help` lists its options.
 
 Run it after your build and before you publish:
 
-    - uses: Revengesuzuki/rsStepBack@v3.0.0
+    - uses: Revengesuzuki/rsStepBack@v3.0.1
       with:
         old: downloads/tool-1.4.zip
         new: dist/tool-1.5.zip
@@ -64,7 +64,7 @@ processors. A job can use it several times, once for each package, and builds it
 If the last release is on GitHub, the action can fetch it. Give the name of one
 file in it, with `*` for the parts that change:
 
-    - uses: Revengesuzuki/rsStepBack@v3.0.0
+    - uses: Revengesuzuki/rsStepBack@v3.0.1
       with:
         old-asset: tool-*-linux.zip
         new: dist/tool-1.5-linux.zip
@@ -73,6 +73,10 @@ It takes the newest full release whose tag is not the one being built, or the
 one named in `old-tag`. When there is no earlier release, the step says so and
 passes, and the output `json` is empty.
 Our own packages are compared this way.
+
+The permission `contents: read` is enough. The action writes only to the temporary folder of the runner, the run summary and
+its output. It starts CMake with your compiler, and `gh` when you use `old-asset`. Only `gh` connects to anything, which is GitHub. The program itself starts no other program,
+connects to nothing and writes only the file of `--json`.
 
 A [workflow](.github/workflows/action.yml) here uses the action on a small C++ program, and [another repository](https://github.com/Revengesuzuki/rsStepBack-example) uses it from outside, with every input. That one also runs the commands of this page with the published packages, on Linux, Windows and macOS.
 
@@ -313,11 +317,11 @@ No table is included at the moment.
 ## JSON
 
 `--json result.json` writes the result to a file as well. It replaces an earlier
-result, and no other file:
+result, and no other file with content. It does not write through a link that leads nowhere:
 
     {
       "format": 1,
-      "rsstepback": "3.0.0",
+      "rsstepback": "3.0.1",
       "result": "lost",
       "old": "tool-1.4.zip",
       "new": "tool-1.5.zip",
@@ -353,7 +357,7 @@ The limit of 1 in 10 was broken every time. The last set has old and small progr
 | Wrong results | 1 of 39 (2.6%) | at most 5% |
 
 After that we wrote no more rules. Every check that had given false alarms became a warning, as we had decided before the trial: missing files and a system without programs, and scripts without the mark for starting, which gave seven false alarms in releases without any program. Two parts of `gone` stay losses, because neither was wrong in
-the last three trials: the main program, and a library that something still loads or refers to. On the same steps 5 fail with 0.4.9. All 5 have a real loss, and 5 of the other 6 are warnings. That is no blind number, because the change came from these steps. There is no blind number for 0.4.9 or for 3.0.0.
+the last three trials: the main program, and a library that something still loads or refers to. On the same steps 5 fail with 0.4.9. All 5 have a real loss, and 5 of the other 6 are warnings. That is no blind number, because the change came from these steps. There is no blind number for 0.4.9, 3.0.0 or 3.0.1.
 
 A run that passes says less than before. Read the warnings, or use `--strict`, where each of them fails the run.
 
@@ -583,7 +587,9 @@ not checked in 244, and 220 listed new Windows functions.
   and missing data files are only notes.
 - A tar.xz file that was packed with a filter such as `xz --x86` cannot be read, and the comparison stops with code 2.
 - A tar.gz or tar.xz file is unpacked in memory and may hold up to 2 GB. In a zip file each
-  file may have up to 2 GB.
+  file may have up to 2 GB, and so may each file in a folder. A larger one is `NOT CHECKED`. An archive or
+  program itself may have 4 GB.
+- The files for `--accept`, `--changes` and `--windows-table` may have 64 MB each.
 - Hard links count with their full size. All files of a tar archive may have 16 GB
   together, and so may the files inside all AppImages of a release.
 - A tar archive or AppImage may hold a million files, and a name in it 4096 bytes.
