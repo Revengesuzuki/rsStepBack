@@ -142,12 +142,12 @@ The files inside are compared like those of an archive, and these come on top. T
 | `service` | a unit of systemd or a script in `/etc/init.d` is gone and its program is still there, or a timer is gone and nothing else starts its service |
 | `config` | a configuration file in a `.deb` is no longer marked as one, so an update replaces what the user wrote |
 | `script` | the scripts no longer make the user that a service runs as, or no longer give special rights to a program that is still there. The same goes for starting a service or making a link, when the new package has no script at all |
-| `depends` | the package asks for a newer `libc6`, `glibc` or `libstdc++6`, or for another number of a library, such as `libssl3` for `libssl1.1`. Older systems refuse it then. Or it asks for no library any more, although its programs still load some |
+| `depends` | the package asks for a newer `libc6`, `glibc` or `libstdc++6`, and older systems refuse it then. Or it asks for no library any more, although its programs still load some |
 | `version` | the version is lower for dpkg or rpm than the one before, or still the same, so systems do not update. When the number of the release is lower too, as for a repair of an older version, this is a note |
 | `permission` | a program no longer runs with the rights of its owner or has lost its capabilities, and no script gives them back |
 | `signature` | an `.rpm` was signed and is not |
 
-These are warnings, because they are often meant: a service that is gone together with its program, a configuration file that is not brought any more, any other package that is not asked for any more, another name of the package, a script that no longer does one of the things above or sets the owner of files, a `.deb` without its signature, and as `system-file` a missing menu entry or a missing file for udev, D-Bus, polkit, cron, tmpfiles or logrotate.
+These are warnings, because they are often meant: a service that is gone together with its program, a configuration file that is not brought any more, any other package that is not asked for any more, another number of a library, such as `libssl3` for `libssl1.1`, a program for Windows in the package that needs a new library, a glibc up to 2.17, another name of the package, a script that no longer does one of the things above or sets the owner of files, a `.deb` without its signature, and as `system-file` a missing menu entry or a missing file for udev, D-Bus, polkit, cron, tmpfiles or logrotate.
 
 When the versions of both packages name the same system, as `1.5.0-1.el9` and `1.5.0-1~noble` do, needing a glibc or libstdc++ that this system has is a note. rsStepBack knows Ubuntu 18.04 to 24.04, Debian 10 to 13 and Enterprise Linux 7 to 10.
 
@@ -155,7 +155,20 @@ rsStepBack only reads the scripts, line by line, and looks for commands such as 
 
 A `.deb` is only compared with a `.deb` in this way, and an `.rpm` with an `.rpm`.
 
-We tried this on 1362 steps between releases of packages from 87 repositories of vendors and 68 projects on GitHub, in four groups, and changed the rules after each. No loss that `dpkg-deb` and `rpm` show was missing from the results of the first three groups. In the last group 17 steps failed, and 8 of them were false alarms: four times a repair of an older version was compared with a newer release, and four times the program needed a glibc or libstdc++ that every system in use has. Both are no losses any more, but there is no number yet for the rules as they are now. Few real packages lost a service or a script, so we also took one thing out of real packages, such as the service, and looked at what rsStepBack says.
+We tried this on 2199 steps between releases of packages, from 151 repositories of vendors and 68 projects on GitHub, in six groups. Our limit was that at most 1 in 10 failing steps is a false alarm. The first five groups broke it:
+
+| Group | Steps | Failed | False alarms among them |
+| --- | ---: | ---: | ---: |
+| A | 452 | 4 | 1 |
+| B | 255 | 5 | 4 |
+| C | 346 | 6 | 2 |
+| D | 309 | 17 | 8 |
+| E | 593 | 18 | 16 |
+| F | 244 | 2 | 0 |
+
+After A to D the rules changed. After E we changed no rule any more: the two results behind its 16 false alarms, another number of a library and Windows programs inside a package, are only warnings now. F was tried once with that. Two failed steps are few, so F says little about how often a failure is right. rsStepBack also crashed on two steps of F, with packages that have no files and no version in their names. That is repaired. If you want these warnings to fail the run, use `--strict`.
+
+Few real packages lost a service or a script, so we also took one thing out of real packages, such as the service, and looked at what rsStepBack says. Packages for other processors than x86_64 were not tried.
 
 ## What counts as lost
 

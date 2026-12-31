@@ -2,7 +2,7 @@
 
 The versions up to 0.4.6 came out before the repository became public on 31 December 2026. Dates are in UTC.
 
-## 2.0.0, not released yet
+## 2.0.0, 31 December 2026
 
 rsStepBack opens packages for Linux. A `.deb` or `.rpm` that comes out without its service, or asks for a library that older systems do not have, breaks the next update for everybody. Until now rsStepBack listed such a file as `NOT CHECKED`.
 
@@ -15,6 +15,7 @@ Changed for other releases:
 
 - A new need for glibc up to 2.17 is a warning. CentOS 7 has that one, and was the oldest system in wide use when its updates ended in 2024. Up to 2.5 it is a note, and so it is up to 2.17 in a `.node` file, because Node.js needs that itself since version 12.
 - A new need for libstdc++ is a note when systems with the glibc that the last release needed have it.
+- README.md has the numbers of six trials with real packages. In five of them more than 1 in 10 failures were false alarms, so the results behind that are only warnings.
 - With `--packages`, a `.deb` or `.rpm` that is damaged now fails the run when the last one could be read.
 
 ## 1.0.1, 31 December 2026
