@@ -49,7 +49,7 @@ The program is then `here/bin/rsstepback`, and `--help` lists its options.
 
 Run it after your build and before you publish:
 
-    - uses: Revengesuzuki/rsStepBack@v3.0.1
+    - uses: Revengesuzuki/rsStepBack@v3.0.2
       with:
         old: downloads/tool-1.4.zip
         new: dist/tool-1.5.zip
@@ -64,7 +64,7 @@ processors. A job can use it several times, once for each package, and builds it
 If the last release is on GitHub, the action can fetch it. Give the name of one
 file in it, with `*` for the parts that change:
 
-    - uses: Revengesuzuki/rsStepBack@v3.0.1
+    - uses: Revengesuzuki/rsStepBack@v3.0.2
       with:
         old-asset: tool-*-linux.zip
         new: dist/tool-1.5-linux.zip
@@ -74,8 +74,8 @@ one named in `old-tag`. When there is no earlier release, the step says so and
 passes, and the output `json` is empty.
 Our own packages are compared this way.
 
-The permission `contents: read` is enough. The action writes only to the temporary folder of the runner, the run summary and
-its output. It starts CMake with your compiler, and `gh` when you use `old-asset`. Only `gh` connects to anything, which is GitHub. The program itself starts no other program,
+The permission `contents: read` is enough. The action writes only to the temporary folders of the runner, the run summary and
+its output. It starts CMake with your compiler, and `gh` when you use `old-asset`. Only `gh` connects to anything, which is GitHub, with its report about its own use turned off. The program itself starts no other program,
 connects to nothing and writes only the file of `--json`.
 
 A [workflow](.github/workflows/action.yml) here uses the action on a small C++ program, and [another repository](https://github.com/Revengesuzuki/rsStepBack-example) uses it from outside, with every input. That one also runs the commands of this page with the published packages, on Linux, Windows and macOS.
@@ -321,7 +321,7 @@ result, and no other file with content. It does not write through a link that le
 
     {
       "format": 1,
-      "rsstepback": "3.0.1",
+      "rsstepback": "3.0.2",
       "result": "lost",
       "old": "tool-1.4.zip",
       "new": "tool-1.5.zip",
@@ -357,7 +357,7 @@ The limit of 1 in 10 was broken every time. The last set has old and small progr
 | Wrong results | 1 of 39 (2.6%) | at most 5% |
 
 After that we wrote no more rules. Every check that had given false alarms became a warning, as we had decided before the trial: missing files and a system without programs, and scripts without the mark for starting, which gave seven false alarms in releases without any program. Two parts of `gone` stay losses, because neither was wrong in
-the last three trials: the main program, and a library that something still loads or refers to. On the same steps 5 fail with 0.4.9. All 5 have a real loss, and 5 of the other 6 are warnings. That is no blind number, because the change came from these steps. There is no blind number for 0.4.9, 3.0.0 or 3.0.1.
+the last three trials: the main program, and a library that something still loads or refers to. On the same steps 5 fail with 0.4.9. All 5 have a real loss, and 5 of the other 6 are warnings. That is no blind number, because the change came from these steps. There is no blind number for 0.4.9 or any 3.0 version.
 
 A run that passes says less than before. Read the warnings, or use `--strict`, where each of them fails the run.
 

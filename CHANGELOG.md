@@ -2,6 +2,10 @@
 
 The versions up to 0.4.6 came out before the repository became public on 31 December 2026. Dates are in UTC.
 
+## 3.0.2, 31 December 2026
+
+With `old-asset` the action started `gh`, which left a cache and a number for the device in the home folder of the runner, and could report its use to GitHub. Its files go to the temporary folder of the runner now, and the report is off. README.md of 3.0.1 already said that nothing is written elsewhere, which was wrong for `old-asset`. The program itself is the same as in 3.0.1.
+
 ## 3.0.1, 31 December 2026
 
 Only repairs, each with a test. If you use the action, please update.

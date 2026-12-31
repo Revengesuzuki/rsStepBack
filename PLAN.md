@@ -1733,6 +1733,25 @@ loosens the gate. Before 3.0.0:
 
 Where it stands on 31 December 2026, with 3.0.0: all seven are done. For 3 and 4 that is the run of the example repository with the packages of 3.0.0. What was not tried: an Intel Mac, a real Windows 7, and a blind trial for this version.
 
+## The harmless test for 3.0.1 and 3.0.2, 31 December 2026
+
+The question was whether rsStepBack or its action can change, break or leak anything of a project. It ran on Linux in a workspace of our own and on the free runners of GitHub.
+
+Faults it found, all repaired in 3.0.1 with tests: the action built in the folder of the project, where a file called `cmake` stopped it. A line break in an input ended the message in the log. `##[` in a file name stayed as it was. Files of any size in a folder went into memory, and so did a text file without an end. `--json` made a new file behind a link that led nowhere.
+
+The run of the example repository with 3.0.1 found one more: `gh` left two files in the home folder. That is repaired in 3.0.2.
+
+What was tried:
+
+- The list, content, rights and times of all files of a project, a home folder and a temporary folder, before and after the action. Nothing changed in the project, and `git status` was the same. The project had files called like 13 programs the action or a build uses, and none was started. The example repository repeats this on Linux, Windows and macOS.
+- A project that is read-only, links to the outside, to `/dev/zero` and to nowhere, a pipe, results in place of files that exist, a full disk, and stopping the program in the middle.
+- The program under `strace`: it starts no other program and opens no connection. The action starts CMake with the compiler, small tools of the system, and `gh` for `old-asset`.
+- 700 damaged, cut and empty releases and text files with the sanitizers: no crash, none took a minute, at most 40 MB of memory.
+- Files of 6.5 and 200 GB without content. Two folders with a program of exactly 2 GB each still need more than 6 GB of memory.
+- On Windows, a path with spaces and files called like 18 parts of Windows next to the program and in the folder where it starts.
+
+Not tried: runners of one's own, an Intel Mac, a real Windows 7, and a disk that fails while reading.
+
 ## Next
 
 Only audits and repairs. No new checks, no new notes and no new blind trial.
