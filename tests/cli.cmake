@@ -224,3 +224,42 @@ expect(0 "Exit code" -h)
 expect(2 "--accept: unknown option or missing value" ${WORK}/old ${WORK}/new --accept)
 expect(2 "Compares two releases" ${WORK}/old --json ${WORK}/result.json)
 json_has("needs two releases, got 1" error)
+
+# A link that leads nowhere would make the result a new file in another folder.
+if(UNIX)
+  file(MAKE_DIRECTORY ${WORK}/elsewhere)
+  execute_process(COMMAND ln -s elsewhere/made.json ${WORK}/link.json)
+  expect(2 "does not replace it" ${WORK}/old ${WORK}/new --json ${WORK}/link.json)
+  if(EXISTS ${WORK}/elsewhere/made.json)
+    message(FATAL_ERROR "--json wrote through a link that leads nowhere")
+  endif()
+  foreach(option accept changes windows-table)
+    expect(2 "has more than 64 MB" ${WORK}/old ${WORK}/without --${option} /dev/zero)
+  endforeach()
+  # These need no space on the disk and would need all of the memory.
+  file(COPY ${WORK}/new/ DESTINATION ${WORK}/huge)
+  execute_process(COMMAND dd if=/dev/null of=${WORK}/huge/${name} bs=1048576 seek=2049 ERROR_QUIET)
+  execute_process(COMMAND dd if=/dev/null of=${WORK}/huge.zip bs=1048576 seek=4097 ERROR_QUIET)
+  expect(0 "larger than 2048 MB" ${WORK}/old ${WORK}/huge --main none)
+  expect(2 "huge.zip: larger than 4096 MB" ${WORK}/old ${WORK}/huge.zip)
+endif()
+# Commands in the logs of GitHub and Azure can stand anywhere in a line.
+file(WRITE ${WORK}/control.txt "gone x##[error]y##vso[a]z#[b]\n")
+expect(0 "gone x##?error]y##vso?a]z#[b]" ${WORK}/old ${WORK}/new --main none --accept ${WORK}/control.txt)
+
+# Files called like parts of Windows, next to the program and where it is started. Loading one would stop it.
+if(name MATCHES "[.]exe$")
+  set(place "${WORK}/a folder/with spaces")
+  file(COPY ${TOOL} DESTINATION ${place})
+  file(COPY ${TOOL} DESTINATION ${place}/here)
+  foreach(part kernel32 kernelbase shell32 msvcp140 vcruntime140 vcruntime140_1 ucrtbase version cryptbase profapi
+      shcore combase windows.storage wintypes user32 gdi32 msvcp_win bcryptprimitives)
+    file(WRITE ${place}/${part}.dll "text")
+    file(WRITE ${place}/here/${part}.dll "text")
+  endforeach()
+  execute_process(COMMAND ${place}/${name} ${WORK}/old ${WORK}/new --main none WORKING_DIRECTORY ${place}/here
+    RESULT_VARIABLE got OUTPUT_VARIABLE out ERROR_VARIABLE err)
+  if(NOT got STREQUAL 0 OR NOT out MATCHES "Nothing lost")
+    message(FATAL_ERROR "started next to other files: ${got}\n${out}${err}")
+  endif()
+endif()
