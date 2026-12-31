@@ -19,8 +19,10 @@ expect "$1" .result "nothing lost"
 expect "$1" '.count.lost + .count.accepted' 0
 expect "$1" '.count["not checked"]' 0
 expect "$2" .result lost
-expect "$2" "$lost" "glibc gone"
+expect "$2" "$lost" glibc
+expect "$2" .count.warning 1
 expect "$2" '.findings[] | select(.check == "gone") | .mentioned' "Remove tool-helper, tool does its work"
 expect "$3" .result "nothing lost"
 expect "$3" .count.accepted 2
+expect "$3" .count.warning 0
 echo "All three results are right."
