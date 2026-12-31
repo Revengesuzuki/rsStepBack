@@ -2315,7 +2315,7 @@ std::optional<Version> WindowsTable::find(const Import& f) const {
 
 Accepted::Accepted(std::istream& in) {
     static const std::set<std::string> versions{"windows", "glibc", "glibcxx", "cxxabi", "macos"};
-    static const std::set<std::string> names{"arch", "signature", "signer", "system", "permission", "empty", "gone", "library", "version", "damaged"};
+    static const std::set<std::string> names{"arch", "signature", "signer", "system", "permission", "empty", "gone", "library", "version", "damaged", "package", "checksum"};
     int number = 0;
     for (std::string text; std::getline(in, text);) {
         ++number;

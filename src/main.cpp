@@ -27,6 +27,8 @@ const char usage[] =
     "Compares two releases, each a folder, a zip, tar.gz or tar.xz file, an\n"
     "AppImage or a single program, and reports what the new one lost.\n"
     "\n"
+    "  --packages              both are folders with all files of a release page, each file\n"
+    "                          a package. Compares them one by one and lists what is missing\n"
     "  --main <file>           program whose version number must rise, when it is not the\n"
     "                          only one and is not called like the release\n"
     "  --old-version <number>  version of the old release, read from its name when left out\n"
@@ -79,7 +81,9 @@ std::string clean(const std::string& text) {
 
 void print(const rsb::Finding& f) {
     static const char* const names[] = {"LOST", "WARNING", "ACCEPTED", "NOTE", "NOT CHECKED"};
-    std::cout << names[static_cast<int>(f.level)] << "  " << f.check << "  " << clean(f.path) << '\n';
+    std::cout << names[static_cast<int>(f.level)] << "  " << f.check << "  ";
+    if (!f.package.empty()) std::cout << clean(f.package) << ": ";
+    std::cout << clean(f.path) << '\n';
     if (!f.before.empty()) std::cout << "    old  " << clean(f.before) << '\n';
     if (!f.now.empty()) std::cout << "    new  " << clean(f.now) << '\n';
     if (!f.mentioned.empty()) std::cout << "    said " << clean(f.mentioned) << '\n';
@@ -144,14 +148,35 @@ void write_json(const std::string& path, const rsb::Report& report) {
     if (!out.flush()) throw std::runtime_error(path + ": cannot be written");
 }
 
+std::vector<rsb::Finding> compare_two(const std::vector<std::string>& paths, rsb::Options& options) {
+    std::unique_ptr<rsb::Release> releases[2];
+    for (size_t i = 0; i < 2; ++i) {
+        try {
+            releases[i] = rsb::open_release(as_path(paths[i]));
+        } catch (const rsb::Damaged& e) {
+            throw rsb::Damaged(paths[i] + ": " + e.what());
+        }
+        // An empty side would make everything or nothing look lost.
+        if (releases[i]->entries().empty()) throw rsb::Damaged(paths[i] + ": has no files");
+    }
+
+    options.name = name_of(paths[1]);
+    for (size_t i = 0; i < 2; ++i) {
+        std::string& version = i ? options.new_version : options.old_version;
+        if (version.empty()) version = version_of(paths[i], *releases[i]);
+    }
+    return rsb::compare(*releases[0], *releases[1], options);
+}
+
 int run(const std::vector<std::string>& args, std::string& json, rsb::Report& report) {
     std::vector<std::string> paths;
     std::string changes;
     std::set<std::string> given;
     rsb::Options options;
+    bool packages = false;
     // Known before anything can go wrong, so that this file always tells about this run.
     for (size_t i = 0; i + 1 < args.size(); ++i)
-        if (args[i].starts_with("--") && args[i] != "--strict" && args[i++] == "--json") json = args[i];
+        if (args[i].starts_with("--") && args[i] != "--strict" && args[i] != "--packages" && args[i++] == "--json") json = args[i];
     // With the name left out, as in "old.zip --json new.zip", it would be a release.
     if (other_file(json)) throw rsb::Damaged(std::exchange(json, {}) + ": exists and is not the result of an earlier run, so --json does not replace it");
     for (size_t i = 0; i < args.size(); ++i) {
@@ -171,6 +196,11 @@ int run(const std::vector<std::string>& args, std::string& json, rsb::Report& re
         if (arg == "--strict") {
             if (options.strict) throw rsb::Damaged(arg + ": given twice");
             options.strict = true;
+            continue;
+        }
+        if (arg == "--packages") {
+            if (packages) throw rsb::Damaged(arg + ": given twice");
+            packages = true;
             continue;
         }
         if (i + 1 == args.size()) throw rsb::Damaged(arg + ": unknown option or missing value");
@@ -209,25 +239,15 @@ int run(const std::vector<std::string>& args, std::string& json, rsb::Report& re
     }
     report.before = paths[0], report.now = paths[1];
 
-    std::unique_ptr<rsb::Release> releases[2];
-    for (size_t i = 0; i < 2; ++i) {
-        try {
-            releases[i] = rsb::open_release(as_path(paths[i]));
-        } catch (const rsb::Damaged& e) {
-            throw rsb::Damaged(paths[i] + ": " + e.what());
-        }
-        // An empty side would make everything or nothing look lost.
-        if (releases[i]->entries().empty()) throw rsb::Damaged(paths[i] + ": has no files");
-    }
-
-    options.name = name_of(paths[1]);
-    for (size_t i = 0; i < 2; ++i) {
-        std::string& version = i ? options.new_version : options.old_version;
-        if (version.empty()) version = version_of(paths[i], *releases[i]);
-    }
-
     size_t count[5]{};
-    report.findings = rsb::compare(*releases[0], *releases[1], options);
+    if (packages) {
+        for (const std::string& path : paths)
+            if (!std::filesystem::is_directory(as_path(path))) throw rsb::Damaged(path + ": is not a folder, and --packages needs two");
+        report.packages.emplace();
+        report.findings = rsb::compare_packages(as_path(paths[0]), as_path(paths[1]), options, *report.packages);
+    } else {
+        report.findings = compare_two(paths, options);
+    }
     if (!changes.empty()) {
         auto in = open_text(changes);
         rsb::mention(report.findings, in);
@@ -244,6 +264,8 @@ int run(const std::vector<std::string>& args, std::string& json, rsb::Report& re
     else
         std::cout << "\nNothing lost in what was checked";
     std::cout << ". Warnings: " << count[1] << ", accepted: " << count[2] << ", notes: " << count[3] << ", not checked: " << count[4] << ".\n";
+    if (report.packages)
+        std::cout << "Packages compared: " << report.packages->compared << ", missing: " << report.packages->missing << ", new: " << report.packages->added << ".\n";
     return count[0] ? 1 : 0;
 }
 

@@ -56,6 +56,7 @@ struct Finding {
     std::vector<std::string> also;  // other files with the same change
     std::string same;               // findings with equal text here are one change
     std::string mentioned;          // line of the project's own notes about it
+    std::string package{};          // the file of the release it is in, only with --packages
 };
 
 struct Options {

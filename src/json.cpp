@@ -59,11 +59,17 @@ std::string to_json(const Report& r) {
     if (finished) {
         out += ",\n  \"count\": {";
         for (size_t i = 0; i < count.size(); ++i) out += (i ? ", " : "") + quoted(levels[i]) + ": " + std::to_string(count[i]);
-        out += "},\n  \"findings\": [";
+        out += "}";
+        if (r.packages)
+            out += ",\n  \"packages\": {\"compared\": " + std::to_string(r.packages->compared) + ", \"missing\": " + std::to_string(r.packages->missing) +
+                   ", \"added\": " + std::to_string(r.packages->added) + "}";
+        out += ",\n  \"findings\": [";
         const char* comma = "\n";
         for (const Finding& f : r.findings) {
             out += std::string(comma) + "    {\"level\": " + quoted(levels[static_cast<size_t>(f.level)]);
-            out += ", \"check\": " + quoted(f.check) + ", \"files\": [" + quoted(f.path);
+            out += ", \"check\": " + quoted(f.check);
+            if (!f.package.empty()) out += ", \"package\": " + quoted(f.package);
+            out += ", \"files\": [" + quoted(f.path);
             for (const std::string& path : f.also) out += ", " + quoted(path);
             out += "], \"old\": " + quoted(f.before) + ", \"new\": " + quoted(f.now);
             if (!f.mentioned.empty()) out += ", \"mentioned\": " + quoted(f.mentioned);
