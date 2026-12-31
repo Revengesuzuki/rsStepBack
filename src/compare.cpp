@@ -520,6 +520,16 @@ std::set<std::string> words_in(std::vector<uint8_t> data, const std::multimap<ui
     return out;
 }
 
+// Tells people about the release. No program reads it.
+bool for_reading(const std::string& path) {
+    const std::string name = lower(base_name(path));
+    for (const char* end : {".md", ".rst", ".htm", ".html"})
+        if (name.ends_with(end)) return true;
+    for (const char* start : {"change", "readme", "release", "history", "news", "licen"})
+        if (name.starts_with(start) && (name.ends_with(".txt") || name.find('.') == std::string::npos)) return true;
+    return false;
+}
+
 // The AppImages of two releases that belong together, in the order of Comparison::pair_files().
 std::vector<std::pair<size_t, size_t>> pair_images(std::map<size_t, std::string> a, std::map<size_t, std::string> b) {
     std::vector<std::pair<size_t, size_t>> out;
@@ -744,7 +754,7 @@ private:
 
     // The ones whose old name with its ending is still in another file of the new release, such as a program that
     // loads it later. In libdemo.dll there is no demo.dll.
-    std::set<size_t> still_named(const std::map<size_t, size_t>& changed) const {
+    std::set<size_t> still_named(const std::map<size_t, size_t>& changed, bool texts_too = true) const {
         std::multimap<uint32_t, std::string> words;
         std::map<size_t, std::string> left;
         for (const auto& [i, k] : changed) {
@@ -757,7 +767,7 @@ private:
         std::set<size_t> out;
         for (size_t n = 0; n < new_.files.size() && !left.empty(); ++n) {
             const File& f = new_.files[n];
-            if (!f.entry->link.empty() || f.entry->same != no_entry || f.entry->opened) continue;
+            if (!f.entry->link.empty() || f.entry->same != no_entry || f.entry->opened || (!texts_too && for_reading(f.path))) continue;
             std::string text;
             std::set<std::string> found;
             try {
@@ -1959,7 +1969,7 @@ private:
         // Another copy answers to the same name.
         std::map<size_t, size_t> nowhere = alone;
         std::erase_if(nowhere, [&](const auto& item) { return copy_left(old_.files[item.first]); });
-        const std::set<size_t> asked_for = still_named(nowhere);
+        const std::set<size_t> asked_for = still_named(nowhere, false);
         for (const auto& [i, none] : alone) missing(i, has_program && !asked_for.contains(i) && !main_program(old_.files[i]));
         for (const auto& [format, list] : systems) {
             const std::string system = system_name(format);
