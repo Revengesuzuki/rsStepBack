@@ -2,6 +2,18 @@
 
 The versions up to 0.4.6 came out before the repository became public on 31 December 2026. Dates are in UTC.
 
+## 1.0.0, 31 December 2026
+
+rsStepBack compares whole releases. Until now it saw one package at a time, so a release that came out without its package for macOS passed.
+
+- `--packages` takes two folders with all files of a release page, matches the packages by their names without the version, and compares each pair. A system or processor that has no package any more is a loss. README.md describes the rest under "A whole release".
+- It checks the files against the SHA-256 lists of the new release.
+- The action has the input `packages: true`. It fetches all files of the last release.
+- `--accept` knows the names `package` and `checksum`.
+- The JSON file has the fields `package` and `packages` then. Nothing else in it changed, so `format` stays 1.
+
+Without `--packages` the results are those of 0.4.10.
+
 ## 0.4.10, 31 December 2026
 
 Only repairs, each with a test. If you use the action, please update. There is no blind number for this version.

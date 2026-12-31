@@ -8,6 +8,8 @@ inputs:
     description: The same of the last release
   old-asset:
     description: Name of a file in the last GitHub release, * allowed. Used when old is empty
+  packages:
+    description: Set to true when new is a folder with all files of the release. Compares each with the one of the last GitHub release, or of the folder in old, and lists missing ones
   old-tag:
     description: Release that old-asset is taken from. The newest full release when empty
   main:
@@ -52,6 +54,7 @@ runs:
         OLD: ${{ inputs.old }}
         NEW: ${{ inputs.new }}
         OLD_ASSET: ${{ inputs.old-asset }}
+        PACKAGES: ${{ inputs.packages }}
         OLD_TAG: ${{ inputs.old-tag }}
         MAIN: ${{ inputs.main }}
         OLD_VERSION: ${{ inputs.old-version }}

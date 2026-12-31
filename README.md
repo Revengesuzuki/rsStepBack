@@ -49,7 +49,7 @@ The program is then `here/bin/rsstepback`, and `--help` lists its options.
 
 Run it after your build and before you publish:
 
-    - uses: Revengesuzuki/rsStepBack@v0.4.10
+    - uses: Revengesuzuki/rsStepBack@v1.0.0
       with:
         old: downloads/tool-1.4.zip
         new: dist/tool-1.5.zip
@@ -64,7 +64,7 @@ processors. A job can use it several times, once for each package, and builds it
 If the last release is on GitHub, the action can fetch it. Give the name of one
 file in it, with `*` for the parts that change:
 
-    - uses: Revengesuzuki/rsStepBack@v0.4.10
+    - uses: Revengesuzuki/rsStepBack@v1.0.0
       with:
         old-asset: tool-*-linux.zip
         new: dist/tool-1.5-linux.zip
@@ -78,9 +78,49 @@ The permission `contents: read` is enough. The action writes only to the tempora
 its output. It starts CMake with your compiler, and `gh` when you use `old-asset`. Only `gh` connects to anything, which is GitHub, with its report about its own use turned off. The program itself starts no other program,
 connects to nothing and writes only the file of `--json`.
 
+To compare everything you publish, give the folder with all files of the new release:
+
+    - uses: Revengesuzuki/rsStepBack@v1.0.0
+      with:
+        packages: true
+        new: dist
+
+The action then fetches all files of the last release, or those that `old-asset` names. [A whole release](#a-whole-release) says what it looks for.
+
 A [workflow](.github/workflows/action.yml) here uses the action on a small C++ program, and [another repository](https://github.com/Revengesuzuki/rsStepBack-example) uses it from outside, with every input. That one also runs the commands of this page with the published packages, on Linux, Windows and macOS.
 
 <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/art/divider-light.webp"><img width="100%" src="docs/images/art/divider-dark.webp" alt=""></picture>
+
+## A whole release
+
+When one job of a build fails, the release can come out without its package for macOS or for ARM, and everybody else still finds theirs. With `--packages` the two arguments are folders with all files of a release page:
+
+    $ rsstepback v1.4 v1.5 --packages
+    LOST  glibc  tool-1.5.0-linux-x86_64.zip: bin/tool
+        old  2.34  GLIBC_2.34 from libc.so.6 (__libc_start_main)
+        new  2.38  GLIBC_2.38 from libc.so.6 (__isoc23_strtol)
+    LOST  package  tool-1.4.0-linux-arm64.zip
+        old  a package for Linux aarch64
+        new  the new release has none for Linux aarch64
+
+    Lost: 2. Warnings: 0, accepted: 0, notes: 0, not checked: 0.
+    Packages compared: 1, missing: 1, new: 0.
+
+rsStepBack finds the old and the new file of each package by the name without its version and compares the two as described below. It also looks at the release as a whole:
+
+| Name | Result | Meaning |
+| --- | --- | --- |
+| `package` | lost | the new release has nothing any more for a system or processor |
+| `package` | warning | a package is missing, but another one for the same system is there, or nothing says what it was for. So is a signature or checksum, or a file that programs read to update themselves, such as `latest.yml` |
+| `checksum` | lost | a file is not the one that the SHA-256 list of the release describes |
+| `checksum` | warning | the list names a file that is not there |
+| `empty`, `damaged` | lost | a package has no content, or can no longer be read |
+| `name` | note | the only package for a system has a new name, so old links to it no longer work |
+
+System and processor come from the name of the file, and from the programs inside when the name does not say them. Every file is one package, so do not unpack them. Files may also lie in folders right inside, as `actions/download-artifact` makes them. An installer such as `.msi`, `.dmg`, `.deb` or `.rpm` cannot be opened. It is `NOT CHECKED`, but its absence is noticed.
+Only SHA-256 lists are compared. `package Linux aarch64` in the [file for `--accept`](#intended-changes) accepts that there is no package for it any more, and `package tool-linux-arm64.zip` accepts one file.
+
+We tried this on 48 steps between releases of 24 projects on PyPI that we had not looked at before. In 7 steps 12 systems or processors had lost their packages, counted by another script from the file names. rsStepBack reported these 12 and no other. All of these packages are wheels for Python, whose names follow a rule. Names on other release pages are less regular, so expect more to be missed there.
 
 ## What counts as lost
 
@@ -321,7 +361,7 @@ result, and no other file with content. It does not write through a link that le
 
     {
       "format": 1,
-      "rsstepback": "0.4.10",
+      "rsstepback": "1.0.0",
       "result": "lost",
       "old": "tool-1.4.zip",
       "new": "tool-1.5.zip",
@@ -336,7 +376,7 @@ result, and no other file with content. It does not write through a link that le
 `result` is `lost`, `warning`, `nothing lost` or `not finished`. The last one comes with an
 `error` and has no `count` and no `findings`. It is `warning` when there are warnings and no loss. `level` is one of the five names
 in `count`. A finding has a field `mentioned` when `--changes` had a line for
-it. `format` goes up when a field changes its meaning or disappears.
+it, and a field `package` with `--packages`. Then there is also `packages` with the numbers `compared`, `missing` and `added`. `format` goes up when a field changes its meaning or disappears.
 
 <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/art/divider-light.webp"><img width="100%" src="docs/images/art/divider-dark.webp" alt=""></picture>
 
@@ -357,7 +397,7 @@ The limit of 1 in 10 was broken every time. The last set has old and small progr
 | Wrong results | 1 of 39 (2.6%) | at most 5% |
 
 After that we wrote no more rules. Every check that had given false alarms became a warning, as we had decided before the trial: missing files and a system without programs, and scripts without the mark for starting, which gave seven false alarms in releases without any program. Two parts of `gone` stay losses, because neither was wrong in
-the last three trials: the main program, and a library that something still loads or refers to. On the same steps 5 fail with 0.4.9. All 5 have a real loss, and 5 of the other 6 are warnings. That is no blind number, because the change came from these steps. There is no blind number for 0.4.9 or 0.4.10.
+the last three trials: the main program, and a library that something still loads or refers to. On the same steps 5 fail with 0.4.9. All 5 have a real loss, and 5 of the other 6 are warnings. That is no blind number, because the change came from these steps. There is no blind number for these checks since 0.4.9.
 
 A run that passes says less than before. Read the warnings, or use `--strict`, where each of them fails the run.
 

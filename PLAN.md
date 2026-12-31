@@ -1742,3 +1742,23 @@ Not tried: runners of one's own, an Intel Mac, a real Windows 7, and a disk that
 A main version (1.0.0, then 2.0.0, then 3.0.0) brings one large thing that people who use the program notice. Repairs, audits and documents get a small number. 3.0.0, 3.0.1 and 3.0.2 held only repairs after 0.4.9, so they were withdrawn on the day they came out, and 0.4.10 has their content.
 
 Before each main version: the new thing is tried on real releases, one audit of the new code finds nothing, the tests and packages pass on Linux, Windows and macOS, the example repository uses it, and the harmless test above is repeated with the new code. The end of the work is midnight before 7 January 2027. The date loosens none of this.
+
+## 1.0.0: a whole release at once, 31 December 2026
+
+Why this one: the question of the project is what a release silently lost, and the largest thing it can lose is a package. rsStepBack was given one package at a time, so nobody told it about the one that was not there. Users report this again and again: the package for ARM or macOS is missing from one release, the installer gets a 404, and the
+cause is one failed job of the build. The old release says which packages belong there, so no list has to be kept.
+
+Rules: a system or processor without any package is a loss, because the files prove it. A missing package next to another one for the same system is a warning, because formats are dropped on purpose. A new name is a note.
+
+First set, from which the rules came: 20 steps of 10 projects on PyPI. It showed two faults, both repaired with tests: a wheel for a new Python was taken for the renamed one of an old Python, and names of processors from the file name and from the program were mixed.
+
+Second set, chosen before the program ran on it, no rule changed afterwards: 48 steps of 24 other projects. A script without code of rsStepBack counted 12 lost systems or processors in 7 steps from the tags of the wheels. rsStepBack reported the same 12. 11 steps failed in all. The 6 other losses in them are needs for a newer glibc or macOS, which were not judged one by one.
+
+Harmless test with the new code: 500 pairs of folders with damaged packages, hostile names, links and broken lists of checksums, with the sanitizers. No crash, no command in the output, no file changed, at most 40 MB of memory. The program starts nothing and opens no connection. A folder that is read-only works. 9000 packages take less than a second.
+
+Not tried: release pages with other names than wheels in numbers, and packages of more than 150 MB together.
+
+## What comes after
+
+- 2.0.0, planned: Linux packages, `.deb` and `.rpm`. They are the installers rsStepBack cannot open, and they can lose things of their own: a service file, a declared dependency, a configuration file or the script that runs after installing.
+- 3.0.0, planned: a promise instead of an old release. The project writes down on which systems its program must start, such as Ubuntu 22.04 or Windows 10, and each release is checked against that. It also helps with the first release, and with slow losses over several releases.
