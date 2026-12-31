@@ -135,6 +135,7 @@ private:
             if (unix_made && (mode & 0170000) == 0120000) try {
                     const auto target = read(index, 4096);
                     e.link.assign(target.begin(), target.end());
+                    e.size = 0;  // as in a folder or a tar archive
                 } catch (const Damaged&) {
                     // Whoever reads the entry gets the reason again.
                 }

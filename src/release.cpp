@@ -48,6 +48,9 @@ public:
         }
     }
     std::vector<uint8_t> read(size_t index, uint64_t limit) const override {
+        // A link holds its target, as in an archive. It can lead to a folder, out of the release or to a pipe.
+        if (const std::string& link = entries_.at(index).link; !link.empty())
+            return {link.begin(), link.begin() + static_cast<std::ptrdiff_t>(std::min<uint64_t>(limit, link.size()))};
         return read_file(files_.at(index), limit);
     }
 
