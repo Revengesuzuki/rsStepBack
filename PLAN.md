@@ -1845,6 +1845,39 @@ Harmless test with the last code: 2800 runs over 700 pairs of damaged packages w
 
 Not tried: packages for other processors than x86_64, and formats of other distributions.
 
+## 3.0.0: a promise instead of the last release, 31 December 2026
+
+Written before the code.
+
+Until now rsStepBack needs an old release to compare with. The first release of a project has none, and a need that grows a little with each release never looks large. A project often says in its README on which systems its program runs. With `--promise FILE` it writes that down once, and each release is checked against it, with or without an old one:
+
+    # the systems on which the program must start
+    ubuntu 22.04
+    enterprise linux 9
+    windows 10
+    macos 11
+
+    rsstepback --promise systems.txt tool-1.5.0.zip
+
+A line is `ubuntu`, `debian` or `enterprise linux` with a version that rsStepBack knows, `glibc` with a number for any other Linux, `windows` with 7, 8, 8.1, 10 or 11, or `macos` with a number. Anything else ends with exit code 2, because a line that nobody understands would be a promise that nobody checks.
+
+What breaks a promise, because the files prove it, is a loss with the name `promise`:
+
+- Linux: a program, or a library from the release that it loads at start, needs a newer glibc or libstdc++ than the system has. A copy of libstdc++ in the release counts as there. `glibc` lines say nothing about libstdc++.
+- `.deb` and `.rpm`: the package asks for a newer `libc6`, `glibc` or `libstdc++6` than the system has. A .deb is checked for Ubuntu and Debian, an .rpm for Enterprise Linux, and a package whose version names one system only for that one.
+- Windows: the number in the header of a program is higher, or it loads a library at start that this Windows does not have. Functions only with `--windows-table`, and without it the output says so.
+- macOS: the lowest version in the Info.plist or in the program is higher.
+
+A promised system for which the release has no program is `NOT CHECKED` with one package. With `--packages` it is a loss, because then all packages are there. A program for musl on a system with glibc is `NOT CHECKED` too.
+
+`--accept` and the action get `promise`. Without `--promise` nothing changes.
+
+Not promised by this: that the program works. rsStepBack reads the files and starts nothing.
+
+Before the release: real releases of projects that name their oldest systems, chosen before the program runs on them, at least 100 packages. A script with `readelf`, `objdump` and the headers of macOS files decides for each whether the promise holds. At most 1 in 20 broken promises may be wrong. Where that is not reached, the result becomes a warning or the check goes, as in 2.0.0. Two audits of the new code in a row find nothing, and the harmless test runs again.
+
+3.0.0 was the number of a withdrawn release with only repairs. CHANGELOG.md has to say that this is another one.
+
 ## What comes after
 
-- 3.0.0, planned: a promise instead of an old release. The project writes down on which systems its program must start, such as Ubuntu 22.04 or Windows 10, and each release is checked against that. It also helps with the first release, and with slow losses over several releases.
+- 3.0.0: a promise instead of an old release, see above.
