@@ -29,6 +29,9 @@ static void libraries() {
     const auto naming = [](const std::string& name) { Data d = exe(2); d.insert(d.end(), name.begin(), name.end()); return d; };
     CHECK(lost(plain({tool, {"part.dll", dll()}}, {{"tool.exe", naming("cannot open Part.dll")}})) == 1);
     CHECK(lost(plain({tool, {"part.dll", dll()}}, {next, {"tool.ini", text("load=part.dll")}})) == 1);
+    // A change log or a manual only tells about it.
+    for (const char* name : {"CHANGES.txt", "docs/ReadMe.txt", "notes.md", "manual/index.html"})
+        CHECK(lost(plain({tool, {"part.dll", dll()}}, {next, {name, text("part.dll is now called new.dll")}})) == 0);
     CHECK(lost(plain({tool, {"part.dll", dll()}, {"other.dll", dll("x")}}, {{"tool.exe", naming("other.dll")}})) == 1);
 
     // A program loads it at start.
