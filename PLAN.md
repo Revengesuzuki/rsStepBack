@@ -1911,8 +1911,16 @@ The third audit began with real packages for iOS, Android, FreeBSD, NetBSD, Open
 - An application for iOS or Android whose name says no system took the place of a missing package for macOS or Linux.
 - A .deb counted as checked when all programs in it were for iOS or for musl.
 
-A program for Solaris without a mark is `NOT CHECKED`, and the reason given is musl, which is wrong.
+The fourth reading covered the code for archives, compression, signatures and packages. The rest was not read again. It found four faults, each shown by a test first:
+
+- A program for Linux that brings its own `liblog.so` was taken for one for Android, and its needs were not looked at.
+- A program for Solaris without a mark kept a promise for Linux when it loads `libc.so.1`.
+- With `libc.so` the reason was musl, also for Solaris and Android. All three have a library with that name, and the output says so now.
+- A `.tar.zst` that begins with a note, as tools that pack with several processors at once write it, was refused.
+
+Main versions no longer wait for two clean audits in a row, by a decision of 1 January 2027. What can stop one is harm to somebody's files or computer, a security hole, or a wrong result of its main feature.
 
 ## What comes after
 
 - 3.0.0: a promise instead of an old release, see above.
+- 3.1: a second reading of the comparison and of the rules for Linux packages. A missing package for Solaris is called one for BSD when only the program inside says it. Programs in a zip file or an ordinary folder that run with the rights of their owner are not compared for that. A promise about Android or a BSD cannot be written.

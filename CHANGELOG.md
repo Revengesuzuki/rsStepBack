@@ -16,6 +16,7 @@ Without `--promise` this changed too:
 
 - When a loss is accepted, the last lines say `Nothing that fails the run` and no longer `Nothing lost in what was checked`. The exit code is the same.
 - With `--packages`, a word such as `ios`, `android` or `wasm` in the name of a project hid the system of its packages. A missing `demo-wasm-x86_64-macos.tar.gz` was only a warning and is a loss now. An application for a phone no longer takes the place of a missing package for macOS or Linux.
+- It reads a `.tar.zst` that begins with a note, as tools that pack with several processors at once write it.
 
 This is not the 3.0.0 that was out for a few hours. That one, 3.0.1 and 3.0.2 held only repairs and are withdrawn, see 0.4.10. If you have one of them, fetch this release.
 
