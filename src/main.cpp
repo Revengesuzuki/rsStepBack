@@ -23,12 +23,18 @@ namespace {
 
 const char usage[] =
     "rsstepback <old> <new> [options]\n"
+    "rsstepback --promise <file> <new> [options]\n"
     "\n"
     "Compares two releases, each a folder, a zip or tar file, a .deb or .rpm\n"
     "package, an AppImage or a single program, and reports what the new one lost.\n"
+    "With --promise it also checks the new one against the systems you name, and\n"
+    "then needs no old one.\n"
     "\n"
     "  --packages              both are folders with all files of a release page, each file\n"
     "                          a package. Compares them one by one and lists what is missing\n"
+    "  --promise <file>        systems on which the programs must start, one per line, as in\n"
+    "                          ubuntu 22.04, debian 12, enterprise linux 9, glibc 2.31,\n"
+    "                          windows 10, macos 12\n"
     "  --main <file>           program whose version number must rise, when it is not the\n"
     "                          only one and is not called like the release\n"
     "  --old-version <number>  version of the old release, read from its name when left out\n"
@@ -84,7 +90,7 @@ void print(const rsb::Finding& f) {
     std::cout << names[static_cast<int>(f.level)] << "  " << f.check << "  ";
     if (!f.package.empty()) std::cout << clean(f.package) << ": ";
     std::cout << clean(f.path) << '\n';
-    if (!f.before.empty()) std::cout << "    old  " << clean(f.before) << '\n';
+    if (!f.before.empty()) std::cout << (f.check == "promise" ? "    for  " : "    old  ") << clean(f.before) << '\n';
     if (!f.now.empty()) std::cout << "    new  " << clean(f.now) << '\n';
     if (!f.mentioned.empty()) std::cout << "    said " << clean(f.mentioned) << '\n';
     if (f.also.empty()) return;
@@ -149,9 +155,10 @@ void write_json(const std::string& path, const rsb::Report& report) {
     if (!out.flush()) throw std::runtime_error(path + ": cannot be written");
 }
 
+// The last path is the new release. Without another one only the promise is checked.
 std::vector<rsb::Finding> compare_two(const std::vector<std::string>& paths, rsb::Options& options) {
     std::unique_ptr<rsb::Release> releases[2];
-    for (size_t i = 0; i < 2; ++i) {
+    for (size_t i = 0; i < paths.size(); ++i) {
         try {
             releases[i] = rsb::open_release(as_path(paths[i]));
         } catch (const rsb::Damaged& e) {
@@ -161,7 +168,8 @@ std::vector<rsb::Finding> compare_two(const std::vector<std::string>& paths, rsb
         if (releases[i]->entries().empty() && !releases[i]->package()) throw rsb::Damaged(paths[i] + ": has no files");
     }
 
-    options.name = name_of(paths[1]);
+    options.name = name_of(paths.back());
+    if (paths.size() == 1) return rsb::check(*releases[0], options);
     for (size_t i = 0; i < 2; ++i) {
         std::string& version = i ? options.new_version : options.old_version;
         if (version.empty()) version = version_of(paths[i], *releases[i]);
@@ -218,11 +226,13 @@ int run(const std::vector<std::string>& args, std::string& json, rsb::Report& re
             const std::string number = value.starts_with('v') ? value.substr(1) : value;
             if (!rsb::parse_version(number)) throw rsb::Damaged(arg + ": \"" + value + "\" is not a version number");
             (arg == "--old-version" ? options.old_version : options.new_version) = number;
-        } else if (arg == "--accept" || arg == "--windows-table") {
+        } else if (arg == "--accept" || arg == "--windows-table" || arg == "--promise") {
             auto in = open_text(value);
             try {
                 if (arg == "--accept")
                     options.accepted = rsb::Accepted(in);
+                else if (arg == "--promise")
+                    options.promise = rsb::Promise(in);
                 else
                     options.windows = rsb::WindowsTable(in);
             } catch (const rsb::Damaged& e) {
@@ -232,20 +242,22 @@ int run(const std::vector<std::string>& args, std::string& json, rsb::Report& re
             throw rsb::Damaged(arg + ": unknown option");
         }
     }
-    if (paths.size() != 2) {
+    const bool alone = paths.size() == 1 && !options.promise.lines.empty();
+    if (paths.size() != 2 && !alone) {
         std::cerr << usage;
         report.error = "needs two releases, got " + std::to_string(paths.size());
         write_json(json, report);
         return 2;
     }
-    report.before = paths[0], report.now = paths[1];
+    report.before = alone ? "" : paths[0], report.now = paths.back();
 
     size_t count[5]{};
     if (packages) {
         for (const std::string& path : paths)
-            if (!std::filesystem::is_directory(as_path(path))) throw rsb::Damaged(path + ": is not a folder, and --packages needs two");
+            if (!std::filesystem::is_directory(as_path(path))) throw rsb::Damaged(path + (alone ? ": is not a folder, and --packages needs one" : ": is not a folder, and --packages needs two"));
         report.packages.emplace();
-        report.findings = rsb::compare_packages(as_path(paths[0]), as_path(paths[1]), options, *report.packages);
+        report.findings = alone ? rsb::check_packages(as_path(paths[0]), options, *report.packages)
+                                : rsb::compare_packages(as_path(paths[0]), as_path(paths[1]), options, *report.packages);
     } else {
         report.findings = compare_two(paths, options);
     }
@@ -262,10 +274,14 @@ int run(const std::vector<std::string>& args, std::string& json, rsb::Report& re
         std::cout << "\nLost: " << count[0];
     else if (count[1])
         std::cout << "\nNothing that fails the run";
+    else if (alone)
+        std::cout << "\nEvery promise holds in what was checked";
     else
         std::cout << "\nNothing lost in what was checked";
     std::cout << ". Warnings: " << count[1] << ", accepted: " << count[2] << ", notes: " << count[3] << ", not checked: " << count[4] << ".\n";
-    if (report.packages)
+    if (report.packages && alone)
+        std::cout << "Packages checked: " << report.packages->compared << ".\n";
+    else if (report.packages)
         std::cout << "Packages compared: " << report.packages->compared << ", missing: " << report.packages->missing << ", new: " << report.packages->added << ".\n";
     return count[0] ? 1 : 0;
 }

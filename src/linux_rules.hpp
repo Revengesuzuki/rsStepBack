@@ -21,6 +21,12 @@ struct System {
     uint64_t cpp;    // 33 for libstdc++.so.6.0.33
     std::string gcc;  // the version of the package with that
 };
+// "enterprise linux 9" in small letters, nothing when it is not in the table.
+const System* system_called(const std::string& name);
+// The one that a version such as "1.4.0-1.el9", or a file name, stands for.
+const System* named_in(const std::string& text);
+// What a .deb or .rpm asks for that this system is too old for, as "libc6 (>= 2.38)". Empty when there is nothing.
+std::string too_new_for(const PackageInfo& info, const System& system);
 // The one that the versions of both packages name, as "1.4.0-1.el9" or "1.4.0-1~noble" do.
 const System* made_for(const Release& before, const Release& now);
 

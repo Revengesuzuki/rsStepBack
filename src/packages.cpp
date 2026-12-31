@@ -7,6 +7,7 @@
 #include <map>
 #include <optional>
 #include <regex>
+#include <utility>
 
 namespace fs = std::filesystem;
 
@@ -159,7 +160,7 @@ public:
     Packages(const fs::path& before, const fs::path& now, Options& options, PackageCount& count) : options_(options), count_(count) {
         roots_[0] = before, roots_[1] = now;
         const bool given = !options_.old_version.empty() || !options_.new_version.empty();
-        for (size_t side = 0; side < 2; ++side) {
+        for (size_t side = before.empty() ? 1 : 0; side < 2; ++side) {
             try {
                 files_[side] = list(roots_[side], links_[side]);
             } catch (const Damaged& e) {
@@ -186,8 +187,16 @@ public:
         }
     }
 
+    // Without an older release.
+    std::vector<Finding> run_alone() {
+        for (const std::string& name : links_[1]) add(Level::unknown, "package", name, "", "a link, which is not followed");
+        promises(true);
+        return finish(options_.strict);
+    }
+
     std::vector<Finding> run() {
         for (const std::string& name : links_[1]) add(Level::unknown, "package", name, "", "a link, which is not followed");
+        promises(false);
         match();
         const bool strict = options_.strict;
         const std::string old_version = options_.old_version, new_version = options_.new_version;
@@ -199,6 +208,11 @@ public:
         }
         missing();
         checksums();
+        return finish(strict);
+    }
+
+private:
+    std::vector<Finding> finish(bool strict) {
         for (const std::string& line : options_.accepted.unused()) add(Level::note, "accept", line, "", "this line matched nothing and can go");
         if (strict)
             for (Finding& f : out_)
@@ -207,7 +221,32 @@ public:
         return std::move(out_);
     }
 
-private:
+    // Every package of the new release, also one that the old release did not have.
+    void promises(bool alone) {
+        if (options_.promise.lines.empty()) return;
+        const std::string given = options_.name;
+        for (const File& f : files_[1]) {
+            if (f.kind != Kind::package) continue;
+            if (alone) ++count_.compared;
+            std::string problem;
+            bool broken = false;
+            const auto release = open(f, problem, broken);
+            options_.name = f.name;
+            if (release) {
+                for (Finding& found : check_promise(*release, options_, f.name)) out_.push_back(std::move(found));
+                continue;
+            }
+            if (alone) add(Level::unknown, "package", f.name, "", "could not be opened: " + problem);
+            for (Promise::Line& line : options_.promise.lines) {
+                const std::string system = line.kind == Promise::Line::windows ? "Windows" : line.kind == Promise::Line::macos ? "macOS" : "Linux";
+                if (line.reason.empty() && (f.targets.empty() || std::any_of(f.targets.begin(), f.targets.end(), [&](const std::string& t) { return system_of(t) == system; })))
+                    line.reason = f.name + " could not be opened: " + problem;
+            }
+        }
+        options_.name = given;
+        for (Finding& found : not_covered(options_, true)) out_.push_back(std::move(found));
+    }
+
     void add(Level level, std::string check, std::string path, std::string before, std::string now) {
         out_.push_back({level, std::move(check), std::move(path), std::move(before), std::move(now), {}, {}, {}, {}});
     }
@@ -372,7 +411,11 @@ private:
         const std::string own[2] = {version_in(x.name), version_in(y.name)};
         if (!own[0].empty() && !own[1].empty() && own[0] != own[1]) options_.old_version = own[0], options_.new_version = own[1];
         options_.name = y.name;
-        for (Finding& f : compare(*a, *b, options_)) {
+        // promises() has looked at the whole release already.
+        const Promise promise = std::exchange(options_.promise, {});
+        std::vector<Finding> found = compare(*a, *b, options_);
+        options_.promise = promise;
+        for (Finding& f : found) {
             if (f.check == "accept") continue;  // another package can need the line
             f.package = y.name;
             out_.push_back(std::move(f));
@@ -663,6 +706,8 @@ std::string package_key(const std::string& name, const std::string& version) {
     static const std::regex stage("#[-._+~]?(alpha|beta|preview|pre|post|rc|dev|nightly|a|b)[-._]?[0-9]*(?![a-z0-9])");
     return std::regex_replace(out, stage, "#");
 }
+
+std::vector<Finding> check_packages(const fs::path& now, Options& options, PackageCount& count) { return Packages({}, now, options, count).run_alone(); }
 
 std::vector<Finding> compare_packages(const fs::path& before, const fs::path& now, Options& options, PackageCount& count) {
     return Packages(before, now, options, count).run();

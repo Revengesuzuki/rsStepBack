@@ -32,6 +32,9 @@ struct PackageCount {
 // Two folders with all files of a release, as they are on its download page. Every file is one package.
 std::vector<Finding> compare_packages(const std::filesystem::path& before, const std::filesystem::path& now, Options& options, PackageCount& count);
 
+// One folder, for the systems in Options::promise alone.
+std::vector<Finding> check_packages(const std::filesystem::path& now, Options& options, PackageCount& count);
+
 std::string sha256(const std::filesystem::path& file);
 
 }  // namespace rsb

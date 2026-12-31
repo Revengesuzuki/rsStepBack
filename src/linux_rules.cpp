@@ -134,32 +134,11 @@ int compare_versions(const std::string& a, const std::string& b, Part part) {
     return part(x[2], y[2]);
 }
 
-const System* named_in(const std::string& version) {
-    struct Name {
-        std::string text;
-        size_t system;
-    };
-    static const std::vector<System> systems{{"Ubuntu 24.04", 39, 33, "14"}, {"Ubuntu 22.04", 35, 30, "12"}, {"Ubuntu 20.04", 31, 28, "10"}, {"Ubuntu 18.04", 27, 25, "8"},
-        {"Debian 13", 41, 33, "14"}, {"Debian 12", 36, 30, "12"}, {"Debian 11", 31, 28, "10"}, {"Debian 10", 28, 25, "8"},
-        {"Enterprise Linux 10", 39, 33, "14"}, {"Enterprise Linux 9", 34, 29, "11"}, {"Enterprise Linux 8", 28, 25, "8"}, {"Enterprise Linux 7", 17, 19, "4.8"}};
-    static const std::vector<Name> names = [] {
-        std::vector<Name> out{{"noble", 0}, {"jammy", 1}, {"focal", 2}, {"bionic", 3}, {"trixie", 4}, {"bookworm", 5}, {"bullseye", 6}, {"buster", 7}, {".el10", 8}, {".el9", 9}, {".el8", 10}, {".el7", 11}};
-        const char* const ubuntu[] = {"24.04", "22.04", "20.04", "18.04"};
-        for (size_t i = 0; i < 4; ++i)
-            for (const char* before : {"ubuntu", "ubuntu.", "ubuntu-", "ubu", "pgdg"}) out.push_back({before + std::string(ubuntu[i]), i});
-        const char* const debian[] = {"13", "12", "11", "10"};
-        for (size_t i = 0; i < 4; ++i)
-            for (const char* before : {"deb", "debian", "debian.", "pgdg"}) out.push_back({before + std::string(debian[i]), i + 4});
-        return out;
-    }();
-    for (const Name& n : names)
-        for (size_t at = version.find(n.text); at != std::string::npos; at = version.find(n.text, at + 1)) {
-            const size_t end = at + n.text.size();
-            const bool whole = end == version.size() || !(digit(n.text.back()) ? digit(version[end]) : letter(version[end]));
-            if (whole && (at == 0 || !letter(n.text[0]) || !letter(version[at - 1]))) return &systems[n.system];
-        }
-    return nullptr;
-}
+// The numbers of glibc and libstdc++ are the ones of the packages in each system.
+const std::vector<System> systems{{"Ubuntu 24.04", 39, 33, "14"}, {"Ubuntu 22.04", 35, 30, "12"}, {"Ubuntu 20.04", 31, 28, "10"}, {"Ubuntu 18.04", 27, 25, "8"},
+    {"Debian 13", 41, 33, "14"}, {"Debian 12", 36, 30, "12"}, {"Debian 11", 31, 28, "10"}, {"Debian 10", 28, 25, "8"},
+    {"Enterprise Linux 10", 39, 33, "14"}, {"Enterprise Linux 9", 34, 29, "11"}, {"Enterprise Linux 8", 28, 25, "8"}, {"Enterprise Linux 7", 17, 19, "4.8"},
+    {"Ubuntu 26.04", 43, 35, "16"}, {"Ubuntu 16.04", 23, 21, "5"}, {"Debian 9", 24, 22, "6"}};
 
 struct Unit {
     std::string path, program;  // the first program it starts
@@ -776,6 +755,54 @@ private:
 };
 
 }  // namespace
+
+const System* named_in(const std::string& version) {
+    struct Name {
+        std::string text;
+        size_t system;
+    };
+    static const std::vector<Name> names = [] {
+        std::vector<Name> out{{"noble", 0}, {"jammy", 1}, {"focal", 2}, {"bionic", 3}, {"trixie", 4}, {"bookworm", 5}, {"bullseye", 6}, {"buster", 7}, {".el10", 8}, {".el9", 9}, {".el8", 10}, {".el7", 11}, {"resolute", 12}, {"ubuntu26.04", 12}, {"ubuntu-26.04", 12}};
+        const char* const ubuntu[] = {"24.04", "22.04", "20.04", "18.04"};
+        for (size_t i = 0; i < 4; ++i)
+            for (const char* before : {"ubuntu", "ubuntu.", "ubuntu-", "ubu", "pgdg"}) out.push_back({before + std::string(ubuntu[i]), i});
+        const char* const debian[] = {"13", "12", "11", "10"};
+        for (size_t i = 0; i < 4; ++i)
+            for (const char* before : {"deb", "debian", "debian.", "pgdg"}) out.push_back({before + std::string(debian[i]), i + 4});
+        return out;
+    }();
+    for (const Name& n : names)
+        for (size_t at = version.find(n.text); at != std::string::npos; at = version.find(n.text, at + 1)) {
+            const size_t end = at + n.text.size();
+            const bool whole = end == version.size() || !(digit(n.text.back()) ? digit(version[end]) : letter(version[end]));
+            if (whole && (at == 0 || !letter(n.text[0]) || !letter(version[at - 1]))) return &systems[n.system];
+        }
+    return nullptr;
+}
+
+const System* system_called(const std::string& name) {
+    const auto it = std::find_if(systems.begin(), systems.end(), [&](const System& s) { 
+        std::string small = s.name;
+        for (char& c : small)
+            if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+        return small == name;
+    });
+    return it == systems.end() ? nullptr : &*it;
+}
+
+std::string too_new_for(const PackageInfo& info, const System& system) {
+    // The same C library has another name in each family.
+    const auto refused = [&](const std::pair<std::string, std::string>& need) {
+        const auto& [name, version] = need;
+        const bool c = name == "libc6" || name == "glibc", cpp = name == "libstdc++6" || name == "libstdc++";
+        if (version.empty() || (!c && !cpp)) return false;
+        const std::string has = c ? "2." + std::to_string(system.glibc) + "-999" : system.gcc + ".999";
+        return (info.rpm ? compare_rpm_versions(version, has) : compare_deb_versions(version, has)) > 0;
+    };
+    for (const auto& n : read_needs(info))
+        if (std::all_of(n.names.begin(), n.names.end(), refused)) return n.text;
+    return {};
+}
 
 const System* made_for(const Release& before, const Release& now) {
     if (!before.package() || !now.package()) return nullptr;
