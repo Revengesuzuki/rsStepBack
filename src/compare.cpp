@@ -2527,6 +2527,8 @@ public:
     Promised(const Release& now, Options& options, const std::string& package) : now_(now, false), options_(options), package_(package), name_(lower(options.name)) {
         now_.find_places();
         for (const std::string& target : targets_of(options.name)) systems_.insert(target.substr(0, target.find(' ')));
+        // "app-release.apk" does not say that its libraries are for Android.
+        if (now_.by_path.contains("AndroidManifest.xml") || now_.by_path.contains("base/manifest/AndroidManifest.xml")) systems_ = {"Android"};
     }
 
     std::vector<Finding> run() {
@@ -2592,7 +2594,7 @@ private:
         std::vector<size_t> programs, libraries;
         for (size_t i = 0; i < now_.files.size(); ++i) {
             const File& f = now_.files[i];
-            if (f.binary.format != format || !f.entry->link.empty()) continue;
+            if (f.binary.format != format || f.binary.elsewhere || !f.entry->link.empty()) continue;
             if (!f.binary.program)
                 libraries.push_back(i);
             else if (!for_tests(f.path))
