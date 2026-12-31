@@ -1546,6 +1546,49 @@ study of that version.
 **Java: stays out.** The highest version rises in 5 of 41 steps, which is more than 1 in 20. In 3 of the 5 the classes of the program itself have the higher number. The other 2 are two packages of one program, where only 49 of 14,386 classes have it, all of them for one kind of server that
 the program may never use. That is 60%, and the limit was 90%. A rule that asks for the main class might do better, but it would come from these five steps, and an older Java says itself which version it needs.
 
+## Which checks are wrong, 31 December 2026
+
+The next version is 3.0.0, by 14 January 2027. Before that the false alarms have to go. The eleventh set had 11 in 34 failing steps, and 5 of its 28 steps with a real loss passed.
+
+The 11 false alarms by check:
+
+| Check | False alarms | Reason |
+| --- | ---: | --- |
+| `version` | 6 | in 5 the field has the number of a script language and not of the release, in 1 nobody changed it in a new program |
+| `gone` | 5 | 2 libraries for debugging and 1 encoder that nobody needs any more, 1 library that every Windows has, 1 fault that is repaired |
+
+The 5 real losses that passed: 2 kits without their static libraries, which are data files for rsStepBack, 1 program for Linux that needs GTK 3 instead of GTK 2, and 2 programs that need parts of Windows which version 7 does not have. The last three are shown as notes. None of the five has a repair that brings no false alarms.
+
+The files of that set are gone, so the reasons were checked on new ones. Two of the Scoop catalogues and one for games name 385 projects with a zip or tar file whose names are in none of the lists that earlier sets came from (Ubuntu, Debian, AppImage, winget, Homebrew, the packages ending in `-bin` of the Arch User Repository).
+For 176 of them an older version answers under the same address. Every second one, in an order made with SHA-256, was used here: 88 projects, 151 steps. The other half was not opened.
+
+11 of the 151 steps failed. 7 of these were false alarms: 5 of `version`, for the same two reasons, 1 `gone` for translations, and 1 `damaged`, where a file called `.lib` had been a copy of the `.dll` and is a proper library now. The other 4 are real: 2 other signers, one of them with a newer Windows, a lost signature, and a newer Windows.
+
+What changed, each with a test that failed before:
+
+- `version` fails only when it is certain: the number was the one of the last release, and the program is the same or its number fell. When `--main` names the program, it fails as before. Otherwise it is a warning.
+- A missing library that nothing in the new release loads or names is a warning, and so is a missing translation for .NET. No rule could tell the ones that are missed from the others, see "Is there a safe way to 1 in 10?". When the release has no program it stays a loss, and so does a missing program.
+- `msvcrt.dll` and four more that every Windows has are a note, also when a program loads them.
+- A `.lib` or `.a` file with the content of one is not called "neither a program nor a library" any more.
+- `--strict` turns every warning into a loss, for those who want to look at each one.
+
+On the same 151 steps 5 fail now, 1 of them a false alarm: only files with translations were new in that release, so its program was the same with the old number. The rules come from these steps, so this is no blind number.
+
+## A thirteenth set, for 3.0.0, 31 December 2026
+
+This part was written before any file of the set was opened. It asks the questions of the eleventh set again.
+
+The set: the unopened half from above, 88 projects, and 260 more from the community catalogues of Scoop, found and filtered in the same way, with files up to 25 MB and one project for each site outside GitHub. Together these are 620 steps between releases of 348 projects. The SHA-256 of the list of projects, versions, addresses and sizes is
+`0f4491535d311e6fd6749de5a87e23c4b8cb6f805e18a301d778b152c9491fb4`.
+
+How it is measured: once, with the Linux program built from this commit. Every step with a loss or a warning is judged, with the words of the sixth set. A second program reads both files of every step and lists programs and libraries that are gone, lost processors and signatures, newer systems, new libraries that are not in the release,
+files that are empty now, and versions that did not rise. Every step that passes although this list has something is judged too. A step with a real loss that only warns counts as one that passes.
+
+Limits, the same three as before: at least 19 in 20 of the steps with a real loss fail, at most 1 in 20 results is wrong, at most 1 in 10 of the failing steps is a false alarm. We expect the first one to break, because missing libraries only warn now. We also count how many of the real losses are at least a warning.
+With fewer than 20 failing steps the share of false alarms says little, and README.md says so then.
+
+The releases differ from those of the eleventh set: they are newer, mostly for Windows, and nearly all on GitHub. Older versions were found by counting the number in the address down, so projects that change the address are missing. A better number than 32% can come from that too.
+
 ## Next
 
 1. Until 20 January bugs. The trial with changes in the code is done for all files, the rules of 0.4.6 and 0.4.7 were read again, and there is no idea left against false alarms that is safe.

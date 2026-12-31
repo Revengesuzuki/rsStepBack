@@ -20,6 +20,8 @@ inputs:
     description: File with intended changes
   changes:
     description: File with release notes or commit subjects. A loss they mention is shown with that line
+  strict:
+    description: Set to true to fail on warnings too
   windows-table:
     description: File with the first Windows version of each function
   token:
@@ -53,6 +55,7 @@ runs:
         NEW_VERSION: ${{ inputs.new-version }}
         ACCEPT: ${{ inputs.accept }}
         CHANGES: ${{ inputs.changes }}
+        STRICT: ${{ inputs.strict }}
         WINDOWS_TABLE: ${{ inputs.windows-table }}
         GH_TOKEN: ${{ inputs.token }}
         GH_REPO: ${{ github.repository }}
