@@ -34,6 +34,7 @@ jobs:
         with:
           old: try/old
           new: try/bad
+          main: rsstepback
       - env:
           OUTCOME: ${{ steps.bad.outcome }}
           JSON: ${{ steps.bad.outputs.json }}
