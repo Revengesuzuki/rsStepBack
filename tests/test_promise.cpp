@@ -101,6 +101,17 @@ static void on_linux() {
     ElfOptions musl;
     musl.library = "libc.musl-x86_64.so.1", musl.versions = {};
     CHECK(is(held({{"tool", make_elf(musl)}}, "ubuntu 22.04"), "?", "is built for musl"));
+    // Solaris and Android have a library called "libc.so" too, so that name alone does not say which system it is.
+    musl.library = "libc.so";
+    CHECK(is(held({{"tool", make_elf(musl)}}, "ubuntu 22.04"), "?", "needs libc.so, the C library of musl, Android or Solaris"));
+    musl.library = "libc.so.1";
+    CHECK(is(held({{"tool", make_elf(musl)}}, "ubuntu 22.04"), "?", "has no program for it"));
+    musl.library = "libc.so", musl.more_libraries = {"liblog.so"};
+    CHECK(is(held({{"tool", make_elf(musl)}}, "ubuntu 22.04"), "?", "has no program for it"));
+    // A project can have a library with the name of the one for messages on Android.
+    ElfOptions own;
+    own.more_libraries = {"liblog.so"}, own.versions = {{"GLIBC_2.38", false, "puts"}};
+    CHECK(is(held({{"tool", make_elf(own)}}, "ubuntu 22.04"), "L", "needs GLIBC_2.38"));
     ElfOptions alone;
     alone.dynamic = false;
     CHECK(is(held({{"tool", make_elf(alone)}}, "ubuntu 16.04\nglibc 2.5"), ""));

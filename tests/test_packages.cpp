@@ -117,6 +117,9 @@ int main() {
     // A name that says all of it is not mixed with what the programs inside call their processor.
     all = whole({{"tool-1.0.1-a-linux-ppc64le.zip", one}, {"tool-1.0.1-b-linux-ppc64le.zip", one}}, {{"tool-1.0.2-a-linux-ppc64le.zip", one}}, o);
     CHECK(lost(all) == 0 && find(all, Level::warning, "package"));
+    // A word in the name of the project does not hide that the package for macOS is gone.
+    all = whole({{"demo-wasm-1.4.0-x86_64-linux.zip", one}, {"demo-wasm-1.4.0-x86_64-macos.zip", win}}, {{"demo-wasm-1.5.0-x86_64-linux.zip", one}}, o);
+    CHECK((f = find(all, Level::lost, "package")) && f->path == "demo-wasm-1.4.0-x86_64-macos.zip" && f->now == "the new release has none for macOS x86_64");
     // The only package for a system got a new name.
     all = whole({{"tool-linux.zip", one}, {"tool-win.zip", win}}, {{"app-linux.zip", one}, {"tool-win.zip", win}}, o);
     CHECK((f = find(all, Level::note, "name")) && f->path == "app-linux.zip" && f->before == "tool-linux.zip" && lost(all) == 0);
