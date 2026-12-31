@@ -122,7 +122,7 @@ bool other_file(const std::string& path) {
     std::string start(64, '\0');
     in.read(start.data(), static_cast<std::streamsize>(start.size()));
     start.resize(static_cast<size_t>(in.gcount()));
-    return !start.empty() && !(start.starts_with("{\n  \"format\": ") && start.find("\"rsstepback\": ") != std::string::npos);
+    return !start.empty() && !(start.starts_with('{') && start.find("\"format\": ") != std::string::npos && start.find("\"rsstepback\": ") != std::string::npos);
 }
 
 void write_json(const std::string& path, const rsb::Report& report) {
