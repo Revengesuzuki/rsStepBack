@@ -18,6 +18,8 @@ Kind kind_of(const std::string& name);
 // name there is only the system. A name without a system has the one given, or none.
 std::set<std::string> targets_of(const std::string& name, const std::string& system = {});
 
+// Whether it is an application for Android, .apk or .aab. Its libraries have the same format as the ones for Linux.
+bool for_android(const Release& release);
 // The number that most of the names share, empty when there is none.
 std::string common_version(const std::vector<std::string>& names);
 // The whole numbers, as 131 in "tool-v131.zip", that most of the names share.

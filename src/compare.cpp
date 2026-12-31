@@ -2528,7 +2528,9 @@ public:
         now_.find_places();
         for (const std::string& target : targets_of(options.name)) systems_.insert(target.substr(0, target.find(' ')));
         // "app-release.apk" does not say that its libraries are for Android.
-        if (now_.by_path.contains("AndroidManifest.xml") || now_.by_path.contains("base/manifest/AndroidManifest.xml")) systems_ = {"Android"};
+        if (for_android(now)) systems_ = {"Android"};
+        // Nor does "wasm-tools-x86_64.zip" say for which system the tools are.
+        systems_.erase("WebAssembly");
     }
 
     std::vector<Finding> run() {
@@ -2620,6 +2622,8 @@ private:
         const uint64_t cpp = line.system ? line.system->cpp : UINT64_MAX;
         const Version glibc = line.system ? Version{2, line.system->glibc} : line.version;
         const std::string has = line.system ? ", which has glibc " + to_string(glibc) : "";
+        // A package may have no program at all, but not only ones for another system. iPhones have .deb packages too.
+        bool meant = all.empty() && std::none_of(now_.files.begin(), now_.files.end(), [](const File& f) { return f.binary.elsewhere || lower(f.path).ends_with(".ipa"); });
         for (const size_t i : all) {
             const File& f = now_.files[i];
             if (std::any_of(f.binary.libraries.begin(), f.binary.libraries.end(), [](const std::string& l) { return l == "libc.so" || l.starts_with("libc.musl-"); })) {
@@ -2628,7 +2632,7 @@ private:
             }
             // FreeBSD and Android have programs in the same format.
             if (std::any_of(f.binary.libraries.begin(), f.binary.libraries.end(), [](const std::string& l) { return l == "libc.so.7" || l == "liblog.so"; })) continue;
-            line.checked = true;
+            line.checked = meant = true;
             unread(line, f);
             std::pair<Version, std::string> c;
             std::pair<uint64_t, std::string> plus;
@@ -2649,8 +2653,9 @@ private:
             if (plus.first > cpp) broken(line, f.path, ", which has libstdc++.so.6.0." + std::to_string(cpp), "needs " + plus.second);
         }
         if (const PackageInfo* const info = now_.source.package(); info && line.system) {
-            line.checked = true;
-            if (const std::string need = too_new_for(*info, *line.system); !need.empty())
+            const std::string need = too_new_for(*info, *line.system);
+            line.checked |= meant || !need.empty();
+            if (!need.empty())
                 broken(line, options_.name, ", which has glibc " + to_string(glibc) + " and libstdc++ of GCC " + line.system->gcc, "asks for " + need);
         }
     }
