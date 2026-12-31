@@ -45,6 +45,20 @@ static Data mac(uint32_t major, uint32_t minor = 0, uint32_t cpu = 0x01000007) {
     o.cpu = cpu, o.minimum = major << 16 | minor << 8, o.libraries = {"/usr/lib/libSystem.B.dylib"};
     return make_macho(o);
 }
+// The first command of make_macho() says which system it is built for, 1 for macOS and 2 for iOS.
+static Data built_for(uint32_t platform, uint32_t command = 0x32) {
+    Data out = mac(17);
+    out[32] = static_cast<uint8_t>(command), out[40] = static_cast<uint8_t>(platform);
+    return out;
+}
+// The byte behind the version of ELF names the system, 9 for FreeBSD.
+static Data elf_for(uint8_t system, bool dynamic) {
+    ElfOptions o;
+    o.dynamic = dynamic;
+    Data out = make_elf(o);
+    out[7] = system;
+    return out;
+}
 static Data plist(const std::string& version) {
     return bytes_of("<plist><dict><key>LSMinimumSystemVersion</key><string>" + version + "</string></dict></plist>");
 }
@@ -172,6 +186,29 @@ static void on_macos() {
     CHECK(is(held({{in + "Info.plist", plist("11.0")}, {in + "MacOS/tool", mac(12)}}, "macos 11"), ""));
 }
 
+// Programs in the same formats for systems that no line can name. They keep no promise and break none.
+static void for_others() {
+    CHECK(is(held({{"Payload/Tool.app/Tool", built_for(2)}}, "macos 12"), "?", "has no program for it"));
+    CHECK(is(held({{"tool", built_for(0, 0x25)}}, "macos 12"), "?", "has no program for it"));
+    CHECK(is(held({{"tool", make_fat({built_for(2), built_for(7)})}}, "macos 12"), "?", "has no program for it"));
+    CHECK(is(held({{"libpart.dylib", built_for(2)}, {"tool", mac(13)}}, "macos 12"), "L"));
+    // A part for macOS is enough, and an application for both kinds of Apple's systems runs there too.
+    CHECK(is(held({{"tool", make_fat({mac(11), built_for(2)})}}, "macos 12"), ""));
+    CHECK(is(held({{"tool", built_for(6)}}, "macos 12"), ""));
+
+    for (const uint8_t system : {2, 6, 9, 12}) CHECK(is(held({{"tool", elf_for(system, false)}}, "ubuntu 22.04"), "?", "has no program for it"));
+    for (const uint8_t system : {0, 3}) CHECK(is(held({{"tool", elf_for(system, false)}}, "ubuntu 22.04"), ""));
+    // An application for Android, whose name does not say so.
+    const Data part = elf("GLIBC_2.17", false);
+    ElfOptions o;
+    o.library = "libc.so", o.versions = {}, o.program = false;
+    for (const Data& library : {part, make_elf(o)}) {
+        CHECK(is(held({{"AndroidManifest.xml", bytes_of("x")}, {"lib/arm64-v8a/libtool.so", library}}, "ubuntu 22.04", "app-release.apk"), "?", "has no program for it"));
+        CHECK(is(held({{"base/manifest/AndroidManifest.xml", bytes_of("x")}, {"base/lib/arm64-v8a/libtool.so", library}}, "ubuntu 22.04", "app.aab"), "?", "has no program for it"));
+    }
+    CHECK(is(held({{"docs/AndroidManifest.xml", bytes_of("x")}, {"tool", elf("GLIBC_2.38")}}, "ubuntu 22.04"), "L"));
+}
+
 static void accepted() {
     const std::vector<ZipItem> newest{{"tool", elf("GLIBC_2.38")}, {"other", elf("GLIBC_2.39")}};
     const auto with = [&](const std::string& line) {
@@ -217,6 +254,8 @@ static void whole() {
     // All packages are here, so a system without one is a loss.
     CHECK(is(run_on(one, "macos 11"), "L", "(release) | macos 11 | has no program for it"));
     CHECK(is(run_on(one, "macos 11", "promise macos 11"), "A"));
+    const fs::path phones = folder("phones", {{"app-1.4.apk", make_zip({{"AndroidManifest.xml", bytes_of("x")}, {"lib/arm64-v8a/libtool.so", elf("GLIBC_2.17", false)}})}, {"app-1.4.ipa", make_zip({{"Payload/Tool.app/Tool", built_for(2)}})}});
+    CHECK(is(run_on(phones, "ubuntu 22.04\nmacos 12"), "LL", "has no program for it"));
     // Unless it is in a file that cannot be opened.
     const fs::path two = folder("two", {{"tool-1.4-linux.zip", too_new}, {"tool-1.4.dmg", bytes_of("something else")}});
     CHECK(is(run_on(two, "macos 11"), "??", "tool-1.4.dmg could not be opened"));
@@ -257,6 +296,7 @@ int main() {
     packages_for_linux();
     on_windows();
     on_macos();
+    for_others();
     accepted();
     both();
     whole();
