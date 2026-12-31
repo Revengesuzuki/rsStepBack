@@ -2,10 +2,23 @@
 
 The versions up to 0.4.6 came out before the repository became public on 31 December 2026. Dates are in UTC.
 
-## 0.4.8, not published yet
+## 0.4.8, 31 December 2026
 
-- A Windows program that needs a part of Windows by a name that version 7 does not have, such as `api-ms-win-core-synch-l1-2-0.dll`, and did not before, had only its functions listed as `NOT CHECKED`. Now there is a note as well. On 399 steps between releases of
-  154 projects it came up once, and rightly. It does not fail the run.
+This version fails the run less often. Up to 0.4.7 about every third failing step was a false alarm. Two new trials with releases that no version had seen broke the limit of 1 in 10 as well: 6 of 24 failing steps (25%) with the first draft of this version, and 1 of 7 (14%) after repairs. 7 steps are too few to rely on. README.md has all numbers.
+
+Changed, each with a test that failed before:
+
+- A missing program or library that nothing in the new release loads or names is a warning and does not fail the run. It is still a loss when it is the main program, or when no program is left.
+- A version number that did not rise is a loss only when it was the one of the last release and the program is the same or its number fell, or when `--main` names the program. Otherwise it is a warning.
+- `--strict`, and `strict: true` in the action, make every warning a loss, as before.
+- A program for Windows that needs a part of Windows by a name that version 7 does not have, such as `api-ms-win-core-synch-l1-2-0.dll`, fails the run. It was `NOT CHECKED` before.
+
+Repaired:
+
+- `msvcrt.dll` and four more libraries that every Windows has were a loss when the release no longer brought them.
+- `System.*` libraries of an application that moved to .NET were a loss, although .NET has most of them itself. They are a warning.
+- A `.lib` or `.a` file was called "neither a program nor a library" when it had been a copy of the `.dll` before.
+- "SMITH Ann" and "Ann Smith" counted as two signers in certificates for an "Open Source Developer".
 
 ## 0.4.7, 31 December 2026
 

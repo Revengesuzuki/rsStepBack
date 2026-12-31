@@ -49,14 +49,14 @@ The program is then `here/bin/rsstepback`, and `--help` lists its options.
 
 Run it after your build and before you publish:
 
-    - uses: Revengesuzuki/rsStepBack@v0.4.7
+    - uses: Revengesuzuki/rsStepBack@v0.4.8
       with:
         old: downloads/tool-1.4.zip
         new: dist/tool-1.5.zip
 
 The step fails when something was lost and writes the result to the run
 summary, with up to five files per finding. The inputs `main`, `old-version`,
-`new-version`, `accept`, `changes` and `windows-table` are the options described below.
+`new-version`, `accept`, `changes`, `strict` and `windows-table` are the options described below.
 The output `json` holds the path of the [result as JSON](#json). The action
 builds rsStepBack from source, which takes about half a minute on a runner with two
 processors. A job can use it several times, once for each package, and builds it only once.
@@ -64,7 +64,7 @@ processors. A job can use it several times, once for each package, and builds it
 If the last release is on GitHub, the action can fetch it. Give the name of one
 file in it, with `*` for the parts that change:
 
-    - uses: Revengesuzuki/rsStepBack@v0.4.7
+    - uses: Revengesuzuki/rsStepBack@v0.4.8
       with:
         old-asset: tool-*-linux.zip
         new: dist/tool-1.5-linux.zip
@@ -93,13 +93,21 @@ These end with exit code 1:
 | `signature` | a signed file is unsigned, or lost its certificate |
 | `signer` | a program is signed by someone else |
 | `system` | no program or library for Windows, Linux or macOS is left |
-| `gone` | a program or library is missing, or only a link that leads nowhere or to a folder is left |
-| `library` | a program now needs a library that is neither in the release nor part of the system |
+| `gone` | the main program, or a program or library that something in the new release still loads or names, is missing. A link that leads nowhere or to a folder counts as missing |
+| `library` | a program now needs a library that is neither in the release nor part of the system, or a part of Windows that version 7 does not have |
 | `empty` | a file had content and has none now |
 | `permission` | a program or script for Linux or macOS can no longer be started without `chmod` |
 | `macos` | an application names a newer macOS in its `Info.plist`, or any other program in its header |
 | `damaged` | a file that could be read no longer can, or a program or library is now something else, such as one for another system |
-| `version` | the version number of the main program did not rise |
+| `version` | the main program is still the old one under a new number, or its number fell |
+
+Some losses are often none, and the files do not say which. These are listed as `WARNING` and do not fail the run:
+
+- a missing program or library that nothing in the new release loads or names. Often it only has a new name, or nobody needs it any more. When no program is left, or the release never had one, it is a loss,
+- a version number that did not rise, when the program is another one or when nothing says that this is the number of the release. It can be the one of a script language, or nobody changed it,
+- a missing `System.*` or `Microsoft.Win32.*` library in an application for .NET, which may have it itself.
+
+Read the warnings before you publish, or let them fail the run with `--strict`. In the action the input is `strict: true`. Up to version 0.4.7 they always did.
 
 A program that is a link is compared by the file the link leads to. A program is
 judged together with the shipped libraries it loads at start. A
@@ -135,7 +143,7 @@ where no file is. A library for another processor does not count as being there.
 people install the Visual Studio runtime, more files of the same runtime are
 fine. When it was another program that needed it, there is a note. The same goes for a
 library that only a plugin needs, and for the C runtime that Windows has since version 10.
-When a program for Windows needs a part of Windows by a name that version 7 does not have, such as `api-ms-win-core-synch-l1-2-0.dll`, that is a note too, unless its header asks for Windows 8 or newer already.
+When a program for Windows needs a part of Windows by a name that version 7 does not have, such as `api-ms-win-core-synch-l1-2-0.dll`, it no longer starts there. That is a loss, unless its header asks for Windows 8 or newer already or the last release needed such a part too.
 
 A missing library is only a note when a file of the old release loaded it at
 start and no file of the new one does. That is what linking it statically or
@@ -198,7 +206,7 @@ release has several programs, the one called like the release is checked, such a
 `tool.exe` in `tool-1.5-windows.zip`. Use `--main tool` to name another one.
 
 A Windows program has a version field and a macOS application has an
-`Info.plist` in XML form; there the number must rise. A number that stays the same
+`Info.plist` in XML form; there the number must rise. It is a loss when the number was the one of the last release and the program is the same or its number fell, or when `--main` names the program. Otherwise it is a warning. A number that stays the same
 and never matched the one of the release is ignored, and one that never matched and falls is a note,
 because some setup programs have the number of the tool that made them. When a Windows program has no version field any more, that is a warning.
 A version of only zeros in an `Info.plist` counts as none. Other programs are
@@ -280,7 +288,7 @@ with that line. The result stays the same.
     git log --format=%s v1.4..v1.5 > changes.txt
     rsstepback tool-1.4.zip tool-1.5.zip --changes changes.txt
 
-    LOST  gone  bin/decompiler
+    WARNING  gone  bin/decompiler
         old  program
         new  not in the new release
         said Remove decompiler (#2769)
@@ -334,10 +342,26 @@ it. `format` goes up when a field changes its meaning or disappears.
 
 <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/art/measured-light.webp"><img align="right" width="110" src="docs/images/art/measured-dark.webp" alt=""></picture>
 
-That depends on the kind of release. Nine times we took steps between releases by lot,
-and wrote down before that at most 1 in 20 results may be wrong and at
-most 1 in 10 failing steps a false alarm. The first two tests and the last one missed both limits, the
-other six only the one for false alarms.
+That depends on the kind of release. Eleven times we took steps between releases by lot, and wrote down before that at most 1 in 20 results may be wrong and at most 1 in 10 failing steps a false alarm. The last three times we also wanted at least 19 in 20 of the steps with a real loss to fail.
+
+The limit of 1 in 10 was broken every time. These are the last three sets:
+
+| | 0.4.7 | trial for 0.4.8 | second trial |
+| --- | ---: | ---: | ---: |
+| Releases | many old and small programs | newer programs, mostly for Windows, on GitHub | the same kind, other projects |
+| Projects | 70 | 348 | 330 |
+| Steps | 222 | 578 | 570 |
+| Steps that failed | 34 | 24 | 7 |
+| False alarms among them | 11 (32%) | 6 (25%) | 1 (14%) |
+| Steps with a real loss that failed | 23 of 28 (82%) | 17 of 30 (57%) | 6 of 6 |
+| Wrong results | 4 of 64 (6%) | 3 of 59 (5.1%) | 0 of 30 |
+
+After each set the rules changed, so each column is another version. 7 failing steps are too few to say that the share of false alarms is below 1 in 10, or that no real loss passes. The projects of the last two sets make other mistakes than those of the first one. Expect more false alarms with old and small programs.
+
+What the first trial showed: 14 programs needed a part of Windows that version 7 does not have, all of them rightly, and 12 of these steps passed with a note. That is a loss now. Four of its false alarms were missing programs with a new name or a second copy. These are warnings now. On its steps 30 fail with these rules, 1 of them a false alarm, but the rules came from there.
+The false alarm of the second trial was a library with a new name, whose old name was only in the change log. Files like that no longer count.
+
+The nine sets before these two:
 
 | | 0.3.0 | 0.3.5 | 0.3.6 | 0.3.7 | before 0.4.0 | 0.4.0 | 0.4.5 | 0.4.6 | 0.4.7 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -424,7 +448,7 @@ The other five steps with a real loss:
 
 - In two, a kit for developers no longer has the static libraries for debugging. Static libraries are data files for rsStepBack, so that is a note.
 - One program for Linux needs GTK 3 instead of GTK 2, which is a note as well.
-- One Windows program needs libraries that Windows 7 does not have. That was `NOT CHECKED`. Version 0.4.8 has a note for it.
+- One Windows program needs libraries that Windows 7 does not have. That was `NOT CHECKED`. Since version 0.4.8 it is a loss.
 - One Windows program needs the C runtime of Windows 10 now, and rsStepBack said nothing. Now that is a note.
 
 All 4 wrong results came from one step. That release had programs for two processors, and rsStepBack followed a link to the library for the other one. This is repaired. On the same steps 33 fail now,
@@ -486,6 +510,8 @@ We damaged 264 real releases in known ways with other tools and asked rsStepBack
 | old build under a new number | 184 | 145 | 39 | |
 | newly used Windows function | 105 | | 105 | |
 
+These numbers are from before 0.4.8. Since then a missing library, program or number can be a warning. We repeated that part with 81 releases: of 90 libraries taken out, one at a time, 61 failed the run, 21 were a warning and 8 a note. With `--strict` 82 failed.
+
 In 4 more cases the library was the only file, and the comparison stopped with
 code 2. The two silent glibc cases changed a weak need, which does not stop a program.
 The three silent macOS cases removed a signature from the Intel part only.
@@ -535,7 +561,7 @@ not checked in 244, and 220 listed new Windows functions.
 - Static libraries and Java archives are data files. A missing one is only a note.
 - AppImages of the first kind, with an ISO image inside, those with a DwarFS image and those with LZ4, LZO
   or LZMA1 compression are listed as `NOT CHECKED`.
-- A plugin forgotten in an AppImage does not fail the run, and neither does a library that a program opens later, such as OpenSSL. Read the warnings before you publish.
+- A forgotten plugin does not fail the run, only `--strict` does that. In an AppImage neither does a library that a program opens later, such as OpenSSL. Read the warnings before you publish.
 - A signature is reported as present or absent. It is not verified.
 - Input is a folder, a zip, tar.gz or tar.xz file, an AppImage or a single
   program. Unpack `.7z`, `.tar.bz2`, `.tar.zst` and installers first.

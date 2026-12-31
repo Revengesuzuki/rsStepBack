@@ -1591,7 +1591,7 @@ The releases differ from those of the eleventh set: they are newer, mostly for W
 
 ### Result of the thirteenth set
 
-963 of 968 files arrived. That leaves 616 steps. One did not finish, because its new file is no zip file, and in 37 one of the releases has no program or library that the second program can read. 579 steps are left.
+963 of 968 files arrived. That leaves 616 steps. One did not finish, because its new file is no zip file, and in 37 one of the releases has no program or library that the second program can read. 578 steps are left.
 
 | | Result | Limit |
 | --- | ---: | ---: |
@@ -1621,9 +1621,32 @@ This part was written before any file of the set was opened. The rules changed a
 The set: the next projects from the same list, 601 steps between releases of 330 projects. No project is in one of the other sets. The SHA-256 of the list is
 `fb319e8a2517d721a5c471dc1a0701e392404e222a937f4da07d5e08ff8f5f01`.
 
+### Result of the fourteenth set
+
+All 931 files arrived. One step did not finish, because its new file is a bzip2 file under another name. In 30 one release has no program or library, and 2 of the projects use a compression that the second program cannot read, so their 3 steps count only for the first one. That leaves 570 steps.
+
+| | Result | Limit |
+| --- | ---: | ---: |
+| Steps with a real loss that fail | 6 of 6 | at least 95% |
+| Wrong results | 0 of 30 | at most 5% |
+| False alarms among the failing steps | 1 of 7 (14%) | at most 10% |
+
+The third limit is broken, and 7 failing steps are fewer than the 20 that we wanted. One step with a warning is undecided: a native module is gone, and nobody can tell whether the program has it inside now.
+The false alarm is a library with a new name. The change log named the old one, and that counted as "still named". Change logs, manuals and licences are not searched any more. The test failed before.
+
+## The gate for 3.0.0
+
+3.0.0 comes by 14 January 2027, directly from 0.4.x, and the README by 17 January. From 6 January on there are no new features, only audits and repairs. The old dates of 20, 21, 23 and 25 January no longer count. Before 3.0.0:
+
+1. Two audits in a row that find nothing.
+2. The tests on the main branch pass on Linux, Windows and macOS.
+3. The packages of the release start in a clean environment.
+4. Every command and every use of the action in README.md was tried in another public repository.
+5. Damaged, empty, very large and hostile input neither crashes the program nor changes a file.
+6. No open pull request and no draft.
+7. README.md and CHANGELOG.md fit the version.
+
 ## Next
 
-1. Until 20 January bugs. The trial with changes in the code is done for all files, the rules of 0.4.6 and 0.4.7 were read again, and there is no idea left against false alarms that is safe.
-   The real losses that passed in the eleventh set were looked at again, see the twelfth. 0.4.8 comes out when there is more in it, or on 23 January.
-2. From 21 January audit and bug fixes only. Last release on 23 January, and only
-   if something changed since the last one. Deadline 25 January.
+1. The gate above, from its first point.
+2. A fifteenth set with old and small programs, if a source for them turns up. The last two sets have few of those.
