@@ -89,6 +89,9 @@ static void on_linux() {
     ElfOptions alone;
     alone.dynamic = false;
     CHECK(is(held({{"tool", make_elf(alone)}}, "ubuntu 16.04\nglibc 2.5"), ""));
+    Data cut = elf("GLIBC_2.38");
+    cut.resize(cut.size() / 2);
+    CHECK(is(held({{"tool", elf("GLIBC_2.17")}, {"cut", cut}}, "ubuntu 22.04"), "?", "promise cut |  | could not be read"));
     CHECK(is(held({{"notes.txt", bytes_of("nothing")}}, "ubuntu 22.04"), "?", "has no program for it"));
     CHECK(is(held({{"tool.exe", pe(6)}}, "ubuntu 22.04"), "?", "has no program for it"));
 }
@@ -101,6 +104,12 @@ static void named() {
     CHECK(is(held(newest, "enterprise linux 8\ndebian 11", "tool-ubuntu.zip"), "??"));
     CHECK(is(held(newest, "ubuntu 22.04", "tool-ubuntu.zip"), "L"));
     CHECK(is(held(newest, "ubuntu 22.04", "tool-1.4.fc40.x86_64.zip"), "?"));
+    // Between two versions of the table, and with a number that is the one of the release.
+    CHECK(is(held(newest, "ubuntu 22.04\nglibc 2.17", "tool-Ubuntu-25.04-x86_64.zip"), "??"));
+    CHECK(is(held(newest, "ubuntu 22.04", "tool-ubuntu64-questing.zip"), "?"));
+    CHECK(is(held(newest, "enterprise linux 8\nenterprise linux 9", "tool-RHEL-AlmaLinux-9.zip"), "L?", "| enterprise linux 9,"));
+    CHECK(is(held(newest, "debian 11\ndebian 12", "tool-debian-12.zip"), "L?", "| debian 12,"));
+    CHECK(is(held(newest, "debian 11", "tool-debian-1.4.0.zip"), "L"));
     // A file for Windows in a package for Linux is not what the promise is about.
     CHECK(is(held({{"tool", elf("GLIBC_2.17")}, {"launcher.exe", pe(10)}}, "windows 7", "tool-linux-x86_64.zip"), "?"));
 }
