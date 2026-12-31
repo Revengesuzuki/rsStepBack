@@ -338,7 +338,7 @@ private:
 }  // namespace
 
 bool packed_tar(Bytes start) {
-    return (start.has(0, 2) && (start.u16(0) == 0x8b1f || start.u16(0) == 0x37fd)) || (start.has(0, 4) && (start.u32(0) == 0xfd2fb528 || (start.u32(0) & 0xffffff) == 0x685a42)) ||
+    return (start.has(0, 2) && (start.u16(0) == 0x8b1f || start.u16(0) == 0x37fd)) || (start.has(0, 4) && (start.u32(0) == 0xfd2fb528 || (start.u32(0) & 0xfffffff0) == 0x184d2a50 || (start.u32(0) & 0xffffff) == 0x685a42)) ||
            (start.has(0, 262) && start.u32(257, true) == 0x75737461 && start.u8(261) == 'r');
 }
 

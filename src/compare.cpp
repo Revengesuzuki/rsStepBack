@@ -2626,12 +2626,14 @@ private:
         bool meant = all.empty() && std::none_of(now_.files.begin(), now_.files.end(), [](const File& f) { return f.binary.elsewhere || lower(f.path).ends_with(".ipa"); });
         for (const size_t i : all) {
             const File& f = now_.files[i];
-            if (std::any_of(f.binary.libraries.begin(), f.binary.libraries.end(), [](const std::string& l) { return l == "libc.so" || l.starts_with("libc.musl-"); })) {
-                if (line.reason.empty()) line.reason = f.path + " is built for musl, and this system has glibc";
+            // The C library tells the systems apart that have programs in the same format. It is libc.so.7 for FreeBSD and libc.so.1 for Solaris.
+            const std::set<std::string>& loads = f.binary.libraries;
+            const bool shared = loads.contains("libc.so");
+            if (loads.contains("libc.so.7") || loads.contains("libc.so.1") || (shared && loads.contains("liblog.so"))) continue;
+            if (shared || std::any_of(loads.begin(), loads.end(), [](const std::string& l) { return l.starts_with("libc.musl-"); })) {
+                if (line.reason.empty()) line.reason = f.path + (shared ? " needs libc.so, the C library of musl, Android or Solaris" : " is built for musl") + ", and this system has glibc";
                 continue;
             }
-            // FreeBSD and Android have programs in the same format.
-            if (std::any_of(f.binary.libraries.begin(), f.binary.libraries.end(), [](const std::string& l) { return l == "libc.so.7" || l == "liblog.so"; })) continue;
             line.checked = meant = true;
             unread(line, f);
             std::pair<Version, std::string> c;
