@@ -24,6 +24,11 @@ jobs:
           cp build/rsstepback try/old
           cp build/rsstepback try/new
           echo text > try/bad/notes.txt
+          # The folder of a project can hold files called like the programs that the action starts.
+          for name in cmake gh sed head tail tee c++ make ninja; do
+            printf '#!/bin/sh\ntouch "$GITHUB_WORKSPACE/started"\nexit 1\n' > $name
+            chmod +x $name
+          done
       - uses: ./
         with:
           old: try/old
@@ -40,4 +45,5 @@ jobs:
           JSON: ${{ steps.bad.outputs.json }}
         run: |
           test "$OUTCOME" = failure
+          test ! -e started
           test "$(jq -r '.result, .findings[0].check, .findings[0].files[0]' "$JSON" | xargs)" = "lost gone rsstepback"

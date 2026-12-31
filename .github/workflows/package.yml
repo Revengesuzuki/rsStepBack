@@ -74,6 +74,13 @@ jobs:
           test "$code" = 1
           code=0; "$tool" "../$PACKAGE.zip" "$PACKAGE" --main none || code=$?
           test "$code" = 0
+      - name: Files called like the programs that the action starts
+        run: |
+          for name in cmake gh sed head tail tee cl link msbuild c++ make; do
+            printf '#!/bin/sh\ntouch "$GITHUB_WORKSPACE/started"\nexit 1\n' > "$name"
+            chmod +x "$name"
+            cp "$name" "$name.exe"
+          done
       # Our own releases go through the action too. The new release must still be a
       # draft, or the run must start from its tag, because the action takes the newest one that is out.
       - name: Compare with the last release
@@ -83,6 +90,7 @@ jobs:
         with:
           old-asset: rsstepback-*-${{ matrix.name }}-*.zip
           new: ${{ env.PACKAGE }}.zip
+      - run: test ! -e started
       # Without a tag this is only a trial, and the version may not have changed yet. In the step
       # above `inputs` did not have the tag: 0.4.2 got its packages although the comparison had failed.
       - name: Stop when the comparison failed
