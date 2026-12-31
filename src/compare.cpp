@@ -345,6 +345,11 @@ bool part_of_windows_10(const std::string& library) {
     return library.starts_with("api-ms-win-") || library == "ucrtbase.dll";
 }
 
+// Every Windows has these, also without a runtime of Visual Studio.
+bool in_every_windows(const std::string& library) {
+    return library == "msvcrt.dll" || library == "msvcirt.dll" || library == "msvcp60.dll" || library == "mfc42.dll" || library == "mfc42u.dll";
+}
+
 bool part_of_glibc(const std::string& library) {
     for (const char* name : {"libc.so", "libm.so", "libdl.so", "librt.so", "libpthread.so", "libutil.so",
                              "libresolv.so", "libnsl.so", "ld-linux", "ld64.so", "ld.so"})
@@ -561,6 +566,9 @@ public:
         size();
         for (const std::string& line : options_.accepted.unused())
             add(Level::note, "accept", line, "", "this line matched nothing and can go");
+        if (options_.strict)
+            for (Finding& f : out_)
+                if (f.level == Level::warning) f.level = Level::lost;
         std::stable_sort(out_.begin(), out_.end(), [](const Finding& a, const Finding& b) { return a.level < b.level; });
         return std::move(out_);
     }
@@ -581,6 +589,13 @@ private:
     void lost(const std::string& check, const std::string& path, const std::string& accept_value,
               const std::string& before, const std::string& now) {
         add(options_.accepted.name(check, accept_value) ? Level::accepted : Level::lost, check, path, before, now);
+    }
+
+    // The files do not say whether anyone misses this, and often nobody does.
+    void doubt(const std::string& check, const std::string& path, const std::string& accept_value,
+               const std::string& before, const std::string& now) {
+        const bool accepted = options_.accepted.name(check, accept_value);
+        add(accepted ? Level::accepted : Level::warning, check, path, before, now);
     }
 
     // Where a file would be in the other release. Its AppImage may have another name there.
@@ -758,7 +773,7 @@ private:
             text = lower(std::move(text));
             for (const auto& [i, name] : left) {
                 if (!found.contains(name) || changed.at(i) == n) continue;
-                const std::string now = lower(base_name(new_.files[changed.at(i)].path));
+                const std::string now = changed.at(i) == no_entry ? "" : lower(base_name(new_.files[changed.at(i)].path));
                 const size_t front = now.ends_with(name) ? now.size() - name.size() : 0;
                 for (size_t at = text.find(name); at != std::string::npos; at = text.find(name, at + 1))
                     if (!front || at < front || text.compare(at - front, now.size(), now) != 0) {
@@ -972,6 +987,8 @@ private:
                 const std::string script = "script, " + b.script;
                 return shell && a.binary.format != Format::pe ? add(Level::note, "damaged", path, was, script) : lost("damaged", path, path, was, script);
             }
+            if (!b.is_binary() && (path.ends_with(".lib") || path.ends_with(".a")) && new_.text(new_index).starts_with("!<arch>\n"))
+                return add(Level::note, "damaged", path, was, "static or import library");
             if (!b.is_binary()) return lost("damaged", path, path, was, "neither a program nor a library");
             const std::string now = (b.binary.program ? "program for " : "library for ") + std::string(system_name(b.binary.format));
             // The last release had one for the wrong system between its programs.
@@ -1360,7 +1377,7 @@ private:
             if (!options_.old_version.empty() && !options_.new_version.empty() && *now < *was_field &&
                 !build_of(*was_field, *parse_version(options_.old_version)) && !build_of(*now, *parse_version(options_.new_version)))
                 return add(Level::note, "version", b.path, to_string(*was_field), to_string(*now) + ", and neither is the number of the release");
-            if (*now <= *was_field) lost("version", b.path, b.path, to_string(*was_field), to_string(*now));
+            if (*now <= *was_field) not_risen(a, b, *was_field, *was_field == *now, to_string(*was_field), to_string(*now));
             return;
         }
         const std::string plist_a = old_.plist(a), plist_b = new_.plist(b);
@@ -1372,12 +1389,23 @@ private:
             if (!now && plist_b.find("CFBundleShortVersionString") != std::string::npos)
                 add(Level::unknown, "version", b.path, "Info.plist " + shown(*was), "Info.plist without a number");
             else if (!now || *now <= *was)
-                lost("version", b.path, b.path, "Info.plist " + shown(*was), now ? "Info.plist " + shown(*now) : "none");
+                not_risen(a, b, was->first, now && *was == *now, "Info.plist " + shown(*was), now ? "Info.plist " + shown(*now) : "none");
             return;
         }
         if (new_.has_folder(folder(b.path) + "resources/app.asar"))
             return add(Level::unknown, "version", b.path, "", "an Electron application, its number is not in the program");
         version_text(b.path, old_.text(found[0].first) + '\n' + plist_a, new_.text(found[0].second) + '\n' + plist_b);
+    }
+
+    // Certain when the number was the one of the last release, and the program is the same or its number fell. Otherwise it
+    // can be the number of something else, or nobody changed it in a new program.
+    void not_risen(const File& a, const File& b, const Version& was, bool equal, const std::string& before, const std::string& now) {
+        const bool follows = !options_.old_version.empty() && build_of(was, *parse_version(options_.old_version));
+        const bool same = equal && old_.source.read(a.first) == new_.source.read(b.first);
+        if (!options_.main.empty() || (follows && (same || !equal)))
+            lost("version", b.path, b.path, before, now);
+        else
+            doubt("version", b.path, b.path, before, now + (follows ? ", but it is another program" : ", which may not be the number of the release"));
     }
 
     static std::string shown(const std::pair<Version, Version>& v) {
@@ -1584,11 +1612,14 @@ private:
     // A program or library that nothing loads at start. In an AppImage most of these are plugins of
     // others that came and went with the build image, and the files do not say who needed them. Only
     // a program that the AppImage starts itself is certain to be missed.
-    void missing(size_t index) {
+    // `alone`: a library that nothing in the new release loads or names.
+    void missing(size_t index, bool alone = false) {
         const File& f = old_.files[index];
         const bool warn = f.image && !(f.binary.program && started(index)) && !options_.accepted.name("gone", f.path);
         if (warn)
             add(Level::warning, "gone", f.path, f.binary.program ? "program" : "library", "not in the new release");
+        else if (alone)
+            doubt("gone", f.path, f.path, "library", "not in the new release");
         else
             lost("gone", f.path, f.path, f.binary.program ? "program" : "library", "not in the new release");
     }
@@ -1853,8 +1884,9 @@ private:
         const Unnamed now_unnamed = known ? unnamed_now(was_loaded, still_loaded) : Unnamed{};
         const std::set<size_t> named = still_named(changed_);
         const std::set<size_t> elsewhere = joined(still_loaded), unpacked = dropped_from_asar();
-        std::vector<std::string> files, unused, runtime, dropped, linked, packages;
+        std::vector<std::string> files, unused, runtime, dropped, linked, packages, own;
         std::map<Format, std::vector<std::string>> systems;  // nothing left for these
+        std::map<size_t, size_t> alone;  // for still_named()
         bool runtime_loaded = false;
         for (size_t i = 0; i < old_.files.size(); ++i) {
             const File& f = old_.files[i];
@@ -1871,6 +1903,8 @@ private:
                 files.push_back(path);
             else if (part_of_windows_10(lower(base_name(path))))
                 runtime.push_back(path), runtime_loaded |= still_loaded.contains(i);
+            else if (f.binary.format == Format::pe && in_every_windows(lower(base_name(path))) && user_at_start != still_loaded.end())
+                own.push_back(path);
             else if (user_at_start != still_loaded.end())
                 still_needed(f, user_at_start->second);
             else if (inside.contains(i) || elsewhere.contains(i))
@@ -1881,8 +1915,8 @@ private:
                 unused.push_back(path);
             else if (dropped_package(f, unlisted))
                 dropped.push_back(path);
-            else if (shipped.contains(plain))  // the same name for another system or processor
-                missing(i);
+            else if (shipped.contains(plain))  // the same name for another system, processor or, as a translation for .NET, language
+                missing(i, has_program && path.ends_with(".resources.dll"));
             else if (const auto user = refers.find(plain); user != refers.end())
                 lost("gone", path, path, "library", "not in the new release, but " + user->second + " refers to it");
             else if (!f.binary.program && known && referred.contains(plain))
@@ -1896,8 +1930,10 @@ private:
             else if (now_unnamed.strays.contains(i))
                 unused.push_back(path);
             else
-                missing(i);
+                alone.emplace(i, no_entry);
         }
+        const std::set<size_t> asked_for = still_named(alone);
+        for (const auto& [i, none] : alone) missing(i, has_program && !old_.files[i].binary.program && !asked_for.contains(i));
         for (const auto& [format, list] : systems) {
             const std::string system = system_name(format);
             lost("system", list[0], system, std::to_string(list.size()) + " for " + system, "none for " + system);
@@ -1913,6 +1949,7 @@ private:
         }
         list("files", files, "not at the same place in the new release");
         list("unused", unused, "no longer in the release, and nothing there loads or mentions it");
+        list("unused", own, "no longer in the release, but every Windows has it");
         list("unused", linked, "no longer in the release, another file there contains it now");
         list("unused", packages, "no longer in the release, nor is the package it belonged to in the .asar archive");
         list("unused", dropped, "no longer in the release, nor in the list of packages the application needs (.deps.json)");

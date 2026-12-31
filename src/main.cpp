@@ -32,6 +32,7 @@ const char usage[] =
     "  --old-version <number>  version of the old release, read from its name when left out\n"
     "  --new-version <number>  version of the new release, likewise\n"
     "  --accept <file>         changes that are intended, one per line\n"
+    "  --strict                warnings fail the run too\n"
     "  --windows-table <file>  functions and the first Windows version with them\n"
     "  --changes <file>        release notes or commit subjects, searched for every loss\n"
     "  --json <file>           also write the result to this file as JSON\n"
@@ -135,7 +136,7 @@ int run(const std::vector<std::string>& args, std::string& json, rsb::Report& re
     rsb::Options options;
     // Known before anything can go wrong, so that this file always tells about this run.
     for (size_t i = 0; i + 1 < args.size(); ++i)
-        if (args[i].starts_with("--") && args[i++] == "--json") json = args[i];
+        if (args[i].starts_with("--") && args[i] != "--strict" && args[i++] == "--json") json = args[i];
     // With the name left out, as in "old.zip --json new.zip", it would be a release.
     if (other_file(json)) throw rsb::Damaged(std::exchange(json, {}) + ": exists and is not a JSON file, so --json does not replace it");
     for (size_t i = 0; i < args.size(); ++i) {
@@ -150,6 +151,11 @@ int run(const std::vector<std::string>& args, std::string& json, rsb::Report& re
         }
         if (!arg.starts_with("--")) {
             paths.push_back(arg);
+            continue;
+        }
+        if (arg == "--strict") {
+            if (options.strict) throw rsb::Damaged(arg + ": given twice");
+            options.strict = true;
             continue;
         }
         if (i + 1 == args.size()) throw rsb::Damaged(arg + ": unknown option or missing value");

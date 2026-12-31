@@ -45,7 +45,7 @@ private:
     std::vector<Line> lines_;
 };
 
-// A warning is a loss that does not fail the run.
+// A warning is a loss that often is none. It does not fail the run, unless Options::strict is set.
 enum class Level { lost, warning, accepted, note, unknown };
 
 struct Finding {
@@ -66,6 +66,7 @@ struct Options {
     std::string old_version, new_version;
     WindowsTable windows;
     Accepted accepted;
+    bool strict = false;  // every warning is a loss
 };
 
 // Looks up every loss in the project's own words: release notes, or the subjects
