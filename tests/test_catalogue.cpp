@@ -815,6 +815,24 @@ static void newly_needed() {
     CHECK(find(run({plain}, {{"T.exe", make_pe(ten)}}, o), Level::lost, "windows"));
     CHECK(!find(run({plain}, {{"T.exe", make_pe(ten)}}, o), Level::note, "library"));
 
+    // Names for parts of Windows. Version 7 has 35 of them, and a program that loads another one at start does not start there.
+    const std::string wait = "api-ms-win-core-synch-l1-2-0.dll", beep = "ext-ms-win-ntuser-misc-l1-1-0.dll";
+    const auto r = run({plain}, {{"T.exe", file({wait, beep})}}, o);
+    CHECK(lost(r) == 0 && find(r, Level::note, "library"));
+    CHECK(find(r, Level::note, "library")->path == wait && find(r, Level::note, "library")->also == std::vector<std::string>{beep});
+    CHECK(find(r, Level::note, "library")->now == "newly needed, Windows 7 does not bring it");
+    CHECK(notes({{"T.exe", file({"part.dll"})}, {"part.dll", file({}, true)}}, {{"T.exe", file({"part.dll"})}, {"part.dll", file({wait}, true)}}) == 1);
+    CHECK(notes({plain}, {{"T.exe", file({"API-MS-Win-Core-Synch-L1-1-0.dll", "api-ms-win-service-management-l2-1-0.dll", "api-ms-win-security-sddl-l1-1-0.dll"})}}) == 0);
+    CHECK(notes({plain}, {{"T.exe", file({"api-ms-win-core-synch-l2-1-0.dll"})}}) == 1 && notes({plain}, {{"T.exe", file({"api-ms-win-core-winrt-l1-1-0.dll"})}}) == 1);
+    // The last release needed one already, the header says it, or the new one ships it.
+    CHECK(notes({{"T.exe", file({"api-ms-win-core-path-l1-1-0.dll"})}}, {{"T.exe", file({"api-ms-win-core-path-l1-1-0.dll", wait})}}) == 0);
+    PeOptions eight;
+    eight.major = 6, eight.minor = 2, eight.version = {}, eight.imports = {{"KERNEL32.dll", {"ExitProcess"}}, {wait, {"f"}}};
+    CHECK(!find(run({plain}, {{"T.exe", make_pe(eight)}}, o), Level::note, "library"));
+    eight.minor = 1;
+    CHECK(find(run({plain}, {{"T.exe", make_pe(eight)}}, o), Level::note, "library"));
+    CHECK(notes({plain}, {{"T.exe", file({wait})}, {wait, file({}, true)}}) == 0);
+
     // A plugin that nothing loads at start.
     const auto plugin = [&](std::vector<std::string> needs, const ZipItem& program) { return std::vector<ZipItem>{program, {"plugins/red.dll", file(std::move(needs), true)}}; };
     const auto two = run(plugin({}, plain), plugin({"msvcr100.dll", "msvcp100.dll"}, plain), o);
