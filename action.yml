@@ -5,7 +5,7 @@ inputs:
     description: Folder, zip or tar file, .deb or .rpm package, AppImage or program you are about to publish
     required: true
   old:
-    description: The same of the last release
+    description: The same of the last release. Not needed with promise
   old-asset:
     description: Name of a file in the last GitHub release, * allowed. Used when old is empty
   packages:
@@ -22,6 +22,8 @@ inputs:
     description: File with intended changes
   changes:
     description: File with release notes or commit subjects. A loss they mention is shown with that line
+  promise:
+    description: File with the systems on which the programs must start, one per line, such as ubuntu 22.04. Also works for the first release
   strict:
     description: Set to true to fail on warnings too
   windows-table:
@@ -61,6 +63,7 @@ runs:
         NEW_VERSION: ${{ inputs.new-version }}
         ACCEPT: ${{ inputs.accept }}
         CHANGES: ${{ inputs.changes }}
+        PROMISE: ${{ inputs.promise }}
         STRICT: ${{ inputs.strict }}
         WINDOWS_TABLE: ${{ inputs.windows-table }}
         GH_TOKEN: ${{ inputs.token }}
