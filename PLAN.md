@@ -1691,6 +1691,16 @@ and a library that a file of the new release still loads or refers to. And `perm
 
 On the same steps 5 fail now, all with a real loss, and no step fails that passed before. That is no blind number. The search for the old name in other files is gone from the code, because it no longer decides anything there.
 
+## Audits of 0.4.9, 31 December 2026
+
+First round, on the code that changed: three faults, all from the repairs above and none of them published. A program that already needed one of the seven names hid a real need for a newer Windows. The same program got a note about the C runtime although it had needed the update before. And a script whose old release
+was no AppImage and whose new one is stopped the comparison with an internal error. On Windows a test showed a fourth: `--json` did not know the result of an earlier run with Windows line ends. Each has a test that failed before.
+
+We also ran 1800 damaged archives through the program with the sanitizers: none crashed it, none took more than a minute, and no input changed. An empty file, an archive without files, an empty folder, 3 GB of zeros in a small tar.gz, a file of 5 GB, a cut archive, names that lead out of the archive, links in a circle and a pipe
+all ended with code 0 or 2, and nothing was written.
+
+The count of audits without a finding is 0.
+
 ## The gate for 3.0.0
 
 The dates of 31 December 2026, which replace all earlier ones: open work until the end of 1 January 2027, only audits and repairs from 2 to 4 January, 3.0.0 and its README by 5 January, directly from 0.4.x, and the end of all work at midnight before 7 January. No date
@@ -1704,6 +1714,15 @@ loosens the gate. Before 3.0.0:
 6. No open pull request and no draft.
 7. README.md and CHANGELOG.md fit the version.
 
+Where it stands on 31 December 2026, after 0.4.9:
+
+- Done: 2, on the commit of 0.4.9. 6. 7 for 0.4.9.
+- Partly: 3 and 4. In the example repository every use of the action passes, and so does the build from source. The job that runs the commands and the hostile input with the packages passes on Linux, with alpine, Ubuntu 14.04 and busybox, and on macOS. It fails on Windows, for a reason we have not found yet.
+- Partly: 5. It holds on Linux and macOS, see the audits of 0.4.9.
+- Open: 1. The count is 0.
+
 ## Next
 
-1. The gate above, from its first point.
+1. The Windows job of the example repository: find the step that fails, and repair the job or the program.
+2. Two audits in a row without a finding.
+3. 3.0.0 and its README.

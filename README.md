@@ -74,10 +74,7 @@ one named in `old-tag`. When there is no earlier release, the step says so and
 passes, and the output `json` is empty.
 Our own packages are compared this way.
 
-So far the action has only run inside this repository. A
-[workflow](.github/workflows/action.yml) uses it on a small C++ program with an
-earlier release, an accept file and a change log. Nobody has tried it from
-another repository yet.
+A [workflow](.github/workflows/action.yml) here uses the action on a small C++ program, and [another repository](https://github.com/Revengesuzuki/rsStepBack-example) uses it from outside, with every input. That one also runs the commands of this page with the published packages. It passes on Linux and macOS. The same job fails on Windows, and we do not know yet whether the fault is in the job or in the program.
 
 <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/art/divider-light.webp"><img width="100%" src="docs/images/art/divider-dark.webp" alt=""></picture>
 
