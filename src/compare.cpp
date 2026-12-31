@@ -8,6 +8,7 @@
 #include <cctype>
 #include <cstdio>
 #include <deque>
+#include <regex>
 #include <sstream>
 #include <string_view>
 #include <unordered_map>
@@ -2538,6 +2539,9 @@ public:
             else
                 linux_line(line);
         }
+        // Otherwise the promise would seem to hold for them.
+        for (const File& f : now_.files)
+            if (!f.error.empty()) add(Level::unknown, f.path, "", "could not be read: " + f.error);
         if (!functions_.empty())
             add(Level::unknown, functions_, "Windows",
                 options_.windows.empty() ? "the functions it uses were not looked up without --windows-table" : "uses functions that are not in the Windows table");
@@ -2566,8 +2570,13 @@ private:
         const PackageInfo* const info = now_.source.package();
         if (line.kind == Line::windows || line.kind == Line::macos) return !info;
         const std::string text = name_ + ' ' + (info ? lower(info->version) : "");
-        const System* const own = named_in(text);
-        if (own) return line.system == own;
+        if (const System* const own = named_in(text)) return line.system == own;
+        // Versions that are not in the table, and other ways to write the ones that are.
+        static const std::regex numbered("(^|[^a-z])(?:(ubuntu)[-_.]?([0-9]{2}[.](?:04|10))|(debian|deb)[-_.]?([0-9]{1,2})(?![0-9]|[.][0-9])|(?:rhel|centos|rocky|rockylinux|almalinux|alma|el)[-_.]?([0-9]{1,2})(?![0-9]))");
+        if (std::smatch found; std::regex_search(text, found, numbered))
+            return line.text == (found[2].matched ? "ubuntu " + found[3].str() : found[4].matched ? "debian " + found[5].str() : "enterprise linux " + found[6].str());
+        for (const char* later : {"mantic", "oracular", "plucky", "questing", "stonking", "forky"})
+            if (text.find(later) != std::string::npos) return false;
         for (const char* other : {"fedora", ".fc3", ".fc4", ".fc5", "suse", ".amzn", "amazonlinux", "alpine", "archlinux", ".mga", "openwrt"})
             if (text.find(other) != std::string::npos) return false;
         if (!line.system) return true;
