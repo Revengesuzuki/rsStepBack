@@ -40,8 +40,26 @@ int main() {
     CHECK(targets_of("tool-mac.dmg") == Set{"macOS"});
     CHECK(targets_of("tool-arm-unknown-linux-gnueabihf.tar.gz") == Set{"Linux arm"});
     CHECK(targets_of("tool-linux-armv7.tar.gz") == Set{"Linux arm"});
+    // Processors that are written in other ways, and the ones of routers. Without them such a package counted as one for any processor.
+    for (const auto& [name, target] : std::vector<std::pair<const char*, const char*>>{
+             {"tool-linux-mips.tar.gz", "Linux mips"}, {"tool_linux_mipsle", "Linux mipsle"}, {"tool-linux-mipsel.zip", "Linux mipsle"},
+             {"tool-linux-mips64le.zip", "Linux mips64le"}, {"tool-linux-mips64.zip", "Linux mips64"}, {"tool-linux-ppc64el", "Linux ppc64le"},
+             {"tool-powerpc64le-unknown-linux-gnu.zip", "Linux ppc64le"}, {"tool-powerpc64-unknown-linux-musl.zip", "Linux ppc64"}, {"tool-linux-ppcle_64.zip", "Linux ppc64le"},
+             {"tool-linux-powerpc", "Linux ppc"}, {"tool-linux-s390_64.zip", "Linux s390x"}, {"tool-osx-aarch_64.zip", "macOS aarch64"},
+             {"tool-linux-loong64.zip", "Linux loongarch64"}, {"tool-riscv64gc-unknown-linux-gnu.zip", "Linux riscv64"}, {"btool-m68k-linux.zip", "Linux m68k"},
+             {"tool_1.4_windows_x32.zip", "Windows x86"}, {"tool_1.4_linux_32-bit.tar.gz", "Linux x86"}, {"tool-1.4-64-bit.exe", "Windows x86_64"},
+             {"tool-win-64.zip", "Windows x86_64"}, {"tool-osx-64.zip", "macOS x86_64"}, {"tool-winx64.zip", "Windows x86_64"}, {"tool-linux-arm7.zip", "Linux arm"},
+             {"tool-darwin64.zip", "macOS x86_64"}, {"tool-macos-intel.dmg", "macOS x86_64"}, {"tool-macos-apple-silicon.dmg", "macOS aarch64"},
+             {"tool-1.4.pkg", "macOS"}, {"tool-1.4-1-x86_64.pkg.tar.zst", "Linux x86_64"}, {"tool-x86_64-musl.zip", "Linux x86_64"}, {"tool-gnu-amd64.zip", "Linux x86_64"},
+             {"tool-sunos-x86_64.tar.gz", "Solaris x86_64"}, {"tool-dragonfly-amd64.zip", "DragonFly x86_64"}, {"tool-aix-ppc64.tar.gz", "AIX ppc64"},
+             {"tool-haiku-amd64.zip", "Haiku x86_64"}, {"tool-plan9-386.zip", "Plan 9 x86"}, {"tool-illumos-amd64.zip", "illumos x86_64"},
+             {"twin_tool-linux-x64.zip", "Linux x86_64"}, {"tool-v1.4-x86.64.AppImage", "Linux x86_64"}})
+        if (targets_of(name) != Set{target}) ++failures, std::cerr << name << ": " << (targets_of(name).empty() ? "nothing" : *targets_of(name).begin()) << '\n';
     CHECK(targets_of("charm-1.4.zip").empty() && targets_of("winner.zip").empty() && targets_of("tool.jar").empty());
     CHECK(kind_of("SHA256SUMS") == Kind::checksum && kind_of("tool.zip.sig") == Kind::checksum && kind_of("latest-mac.yml") == Kind::update);
+    for (const char* name : {"SHASUMS256.txt", "tool-1.4-SHA-256.txt", "tool.zip.sha256.txt", "tool_1.4_checksums.txt", "SHA1SUMS", "tool.zip.sha384", "SHA2-256SUMS", "tool.deb.gpgsig", "tool.zip.minisig2", "release.pub"}) CHECK(kind_of(name) == Kind::checksum);
+    CHECK(kind_of("checksum-tool-1.4-linux.zip") == Kind::package && kind_of("tool-1.4.gz") == Kind::package);
+    for (const char* name : {"tool.1.gz", "tool.fish", "tool.desktop", "VERSION"}) CHECK(kind_of(name) == Kind::other);
     CHECK(kind_of("notes.txt") == Kind::other && kind_of("tool-linux") == Kind::package);
     CHECK(common_version({"a-1.4.0-linux.zip", "a-1.4.0-ubuntu-22.04.deb", "a.zip"}) == "1.4.0");
     CHECK(common_version({"a-1.4.0.zip", "b-2.0.0.zip", "c.zip"}).empty());
@@ -122,6 +140,29 @@ int main() {
     // The checksum of a package that is gone is not another finding.
     all = whole({{"a-linux.zip", one}, {"a-win.zip", win}, {"a-win.zip.sha256", text("b")}}, {{"a-linux.zip", one}}, o);
     CHECK(lost(all) == 1 && !find(all, Level::warning, "package"));
+    // Another processor does not stand for the one that is gone, also when few programs are built for it.
+    all = whole({{"tool-linux-arm64", text("a")}, {"tool-linux-mips", text("b")}}, {{"tool-linux-mips", text("b")}}, o);
+    CHECK((f = find(all, Level::lost, "package")) && f->path == "tool-linux-arm64" && f->now == "the new release has none for Linux aarch64");
+    // An .apk is for Android when it is a zip file and for Alpine Linux otherwise.
+    all = whole({{"tool-x86_64.apk", one}, {"tool-x86_64.deb", text("deb")}}, {{"tool-x86_64.deb", text("deb")}}, o);
+    CHECK((f = find(all, Level::lost, "package")) && f->now == "the new release has none for Android x86_64");
+    all = whole({{"tool-x86_64.apk", text("\x1f\x8b")}, {"tool-x86_64.deb", text("deb")}}, {{"tool-x86_64.deb", text("deb")}}, o);
+    CHECK(lost(all) == 0 && find(all, Level::warning, "package"));
+    // Releases that are only counted, or named by a date.
+    for (const auto& [x, y] : {std::pair<std::string, std::string>{"131", "132"}, {"9", "10"}, {"2026-11-30", "2026-12-31"}, {"20261130", "20261231"}, {"20261130-113634-bbcac864", "20261231-202157-1e552d76"}, {"1.4.0-1", "1.5.0"}}) {
+        all = whole({{"tool-v" + x + "-linux-x86_64.zip", one}, {"tool-v" + x + "-node.zip", one}, {"tool-v" + x + "-node.zip.sha256", text("a")}},
+                    {{"tool-v" + y + "-linux-x86_64.zip", one}, {"tool-v" + y + "-node.zip", one}, {"tool-v" + y + "-node.zip.sha256", text("a")}}, o, &(count = {}));
+        CHECK(count.compared == 2 && count.missing == 0 && !find(all, Level::note, "name") && !find(all, Level::warning, "package"));
+    }
+    // The signature of a package with a new name has a new name too.
+    all = whole({{"tool-linux.zip", one}, {"tool-linux.zip.sig", text("b")}}, {{"app-linux.zip", one}, {"app-linux.zip.sig", text("b")}}, o);
+    CHECK(find(all, Level::note, "name") && !find(all, Level::warning, "package"));
+    // Many new names are one finding.
+    Files many[2];
+    for (const char* t : {"linux-x86_64", "linux-arm64", "freebsd-x86_64", "freebsd-arm64", "openbsd-x86_64", "netbsd-x86_64"})
+        many[0].push_back({std::string("tool-") + t + ".zip", one}), many[1].push_back({std::string("app_") + t + ".zip", one});
+    all = whole(many[0], many[1], o);
+    CHECK((f = find(all, Level::note, "name")) && f->also.size() == 5 && std::count_if(all.begin(), all.end(), [](const Finding& x) { return x.check == "name"; }) == 1);
     // Checksums, in the forms that are in use.
     fs::create_directories(place);
     std::ofstream(place / "abc", std::ios::binary) << "abc";
@@ -139,6 +180,23 @@ int main() {
     CHECK(find(all, Level::lost, "checksum"));
     all = whole({{"tool-win.zip", win}}, {{"tool-win.zip", win}, {"SHA256SUMS", text(abc + "  tool-mac.zip")}}, o);
     CHECK(find(all, Level::warning, "checksum"));
+    // GitHub puts dots in the place of spaces and brackets when a file is uploaded.
+    all = whole({{"tool-win.zip", win}}, {{"tool-win.zip", win}, {"My.Tool.x64.bin", text("abc")}, {"SHA256SUMS", text(abc + "  My Tool (x64).bin")}}, o);
+    CHECK(!find(all, Level::warning, "checksum") && !find(all, Level::lost, "checksum"));
+    all = whole({{"tool-win.zip", win}}, {{"tool-win.zip", win}, {"My.Tool.x64.bin", text("abd")}, {"SHA256SUMS", text(abc + "  My Tool (x64).bin")}}, o);
+    CHECK(find(all, Level::lost, "checksum"));
+    // Two files with one name, each next to its own checksum.
+    for (const bool only_hash : {true, false}) {
+        const std::string rest = only_hash ? "" : "  tool";
+        const Files both = {{"linux/tool", text("abc")}, {"linux/tool.sha256", text(abc + rest)}, {"mac/tool", text("")}, {"mac/tool.sha256", text("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" + rest)}};
+        all = whole(both, both, o);
+        CHECK(!find(all, Level::lost, "checksum") && !find(all, Level::warning, "checksum"));
+    }
+    // Only a hash, in a file that is not called like the package.
+    all = whole({{"tool-win.zip", win}}, {{"tool-win.zip", win}, {"SHA256SUMS", text(abc)}}, o);
+    CHECK(!find(all, Level::lost, "checksum") && !find(all, Level::warning, "checksum") && find(all, Level::unknown, "checksum"));
+    all = whole({{"tool-win.zip", win}}, {{"tool-win.zip", win}, {"tool-win.sha256", text(abc)}}, o);
+    CHECK((f = find(all, Level::lost, "checksum")) && f->path == "tool-win.zip");
     // Folders of the jobs that built the packages are looked into, unpacked packages are not.
     all = whole({{"linux/tool-linux.zip", one}, {"win/tool-win.zip", win}}, {{"tool-linux.zip", one}, {"w/tool-win.zip", win}}, o);
     CHECK(lost(all) == 0 && !find(all, Level::note, "name"));
