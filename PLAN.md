@@ -1518,6 +1518,9 @@ rsStepBack does not look at. This set asks whether it can say so without new fal
 The set: the projects that Wikidata lists with a name on SourceForge, 1661 of them, in a new lot. The script is the one of the eleventh set with other limits: the newest three versions, files up to 30 MB, and also kits for developers and zip files without a system in
 the name. Some of these projects were in earlier sets. None of the earlier sets was used for a rule about these three things.
 
+The site stopped answering after 458 of the 1661 projects, and we did not ask further. The set is what these give: 399 steps between releases of 154 projects, 635 files. The SHA-256 of the list of projects, versions, paths, sizes and MD5 is
+`0995644513ec3117ffc4ac8d598e006f99d560b8c73f3d601955743205bf0327`. This paragraph was added after the lists arrived and before any file was opened.
+
 A second program reads every file with the archive readers of Python and pefile and lists what the three rules would find. The rules are written after that list is judged, and then have to agree with it.
 
 **Libraries of Windows.** A program that had no such need now loads an `api-ms-win-*.dll` or `ext-ms-*.dll` at start that is neither in the release nor among the 35 that Windows 7 has, and its header still names Windows 7 or older. The C runtime has its own note
@@ -1529,10 +1532,23 @@ of its own among the notes when at least half of the steps are real losses. Othe
 **Java.** The highest version of the classes in all `.jar` and `.class` files, without `module-info.class` and the folder `META-INF/versions`, which older versions of Java ignore. It becomes a note when it rises in at least 1 in 20 of the steps with Java classes, and when in at least 9 in 10 of these
 steps the program itself needs the newer Java: its own classes have the higher number, or a library that it cannot start without. It stays out when it costs more than twice the time on the largest release of the set with Java classes.
 
+### Result of the twelfth set
+
+All 635 files arrived. One of them is no zip file although it is called one, so 398 steps are left. In 180 of them both releases have programs or libraries for Windows, in 24 the last release has static libraries, and in 41 both have Java classes. The second program does not open AppImages.
+
+**Libraries of Windows: a note.** One step has it. A program with a header for Windows 5.2 loads a library at start that now asks `api-ms-win-core-synch-l1-2-0.dll` for `WaitOnAddress`, a function of Windows 8. The first run of the second program missed this step, because it also asked for the header of the library.
+The rule above only speaks of the header of the program, so we corrected it before the rule was written. One step is too few for a loss. The test failed before, and on all 399 steps the new version changes nothing but this one, where the note agrees with pefile. The list of the 35 names that Windows 7 has comes from a published
+study of that version.
+
+**Static libraries: no change.** Four steps have one, in 3 projects. In one step the script had put the older release last. In one the library was left in the source folder by a build, and in one it belongs to the kit for a scripting language and an application had it by accident. In the last one a kit lost
+3 of its 5 libraries, and we count that as a real loss. That is 1 of 3 and less than half, so they stay among the other files.
+
+**Java: stays out.** The highest version rises in 5 of 41 steps, which is more than 1 in 20. In 3 of the 5 the classes of the program itself have the higher number. The other 2 are two packages of one program, where only 49 of 14,386 classes have it, all of them for one kind of server that
+the program may never use. That is 60%, and the limit was 90%. A rule that asks for the main class might do better, but it would come from these five steps, and an older Java says itself which version it needs.
+
 ## Next
 
-1. The twelfth set, see above.
-2. Until 20 January bugs. The trial with changes in the code is done for all files, the rules of 0.4.6 and 0.4.7 were read again, and there is no idea left against false alarms that is safe.
-   Real losses that pass are worth another look, see the eleventh set: static libraries, and libraries of Windows that only newer versions have.
-3. From 21 January audit and bug fixes only. Last release on 23 January, and only
+1. Until 20 January bugs. The trial with changes in the code is done for all files, the rules of 0.4.6 and 0.4.7 were read again, and there is no idea left against false alarms that is safe.
+   The real losses that passed in the eleventh set were looked at again, see the twelfth. 0.4.8 comes out when there is more in it, or on 23 January.
+2. From 21 January audit and bug fixes only. Last release on 23 January, and only
    if something changed since the last one. Deadline 25 January.

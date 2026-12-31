@@ -135,6 +135,7 @@ where no file is. A library for another processor does not count as being there.
 people install the Visual Studio runtime, more files of the same runtime are
 fine. When it was another program that needed it, there is a note. The same goes for a
 library that only a plugin needs, and for the C runtime that Windows has since version 10.
+When a program for Windows needs a part of Windows by a name that version 7 does not have, such as `api-ms-win-core-synch-l1-2-0.dll`, that is a note too, unless its header asks for Windows 8 or newer already.
 
 A missing library is only a note when a file of the old release loaded it at
 start and no file of the new one does. That is what linking it statically or
@@ -423,7 +424,7 @@ The other five steps with a real loss:
 
 - In two, a kit for developers no longer has the static libraries for debugging. Static libraries are data files for rsStepBack, so that is a note.
 - One program for Linux needs GTK 3 instead of GTK 2, which is a note as well.
-- One Windows program needs libraries that Windows 7 does not have. That was `NOT CHECKED`.
+- One Windows program needs libraries that Windows 7 does not have. That was `NOT CHECKED`. Version 0.4.8 has a note for it.
 - One Windows program needs the C runtime of Windows 10 now, and rsStepBack said nothing. Now that is a note.
 
 All 4 wrong results came from one step. That release had programs for two processors, and rsStepBack followed a link to the library for the other one. This is repaired. On the same steps 33 fail now,

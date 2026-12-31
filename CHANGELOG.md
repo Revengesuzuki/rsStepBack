@@ -2,6 +2,11 @@
 
 The versions up to 0.4.6 came out before the repository became public on 31 December 2026. Dates are in UTC.
 
+## 0.4.8, not published yet
+
+- A Windows program that needs a part of Windows by a name that version 7 does not have, such as `api-ms-win-core-synch-l1-2-0.dll`, and did not before, had only its functions listed as `NOT CHECKED`. Now there is a note as well. On 399 steps between releases of
+  154 projects it came up once, and rightly. It does not fail the run.
+
 ## 0.4.7, 31 December 2026
 
 Seven faults, each with a test that failed before, clearer messages, and one more rule against false alarms.
