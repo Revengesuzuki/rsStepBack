@@ -44,8 +44,8 @@ try() {  # exit code, text in the output, variables...
 try 0 "Last release: v1.4.0, tool-1.4.0-linux.zip" OLD_ASSET='tool-*-linux.zip'
 grep -q "^json=.*/result-[0-9]*.json$" output
 grep -q "Nothing lost" summary
-try 1 "::error title=rsStepBack::Lost: 1." OLD_ASSET='tool-*-linux.zip' NEW=bad
-try 1 "LOST  gone  tool" OLD=old NEW=bad
+try 1 "::error title=rsStepBack::Lost: 1." OLD_ASSET='tool-*-linux.zip' NEW=bad MAIN=tool
+try 1 "LOST  gone  tool" OLD=old NEW=bad MAIN=tool
 try 2 "matches 2 files" OLD_ASSET='tool-*.zip'
 try 2 "could not be downloaded from v1.4.0" OLD_ASSET='nothing-*'
 try 2 "could not be downloaded from v1.5.0" OLD_ASSET='tool-*-linux.zip' OLD_TAG=v1.5.0
@@ -60,7 +60,7 @@ echo "gone tool" > accept.txt
 echo "Remove tool" > changes.txt
 printf 'WaitOnAddress\tapi-ms-win-core-synch-l1-2-0.dll\t6.2\n' > table.txt
 try 0 "ACCEPTED  gone  tool" OLD=old NEW=bad ACCEPT=accept.txt WINDOWS_TABLE=table.txt
-try 1 "said Remove tool" OLD=old NEW=bad CHANGES=changes.txt
+try 1 "said Remove tool" OLD=old NEW=bad MAIN=tool CHANGES=changes.txt
 try 1 "still contains $version, not 9.9.9" OLD=old MAIN=tool OLD_VERSION="v$version" NEW_VERSION=9.9.9
 try 2 "is not function, library, version" OLD=old WINDOWS_TABLE=accept.txt
 
@@ -68,6 +68,8 @@ try 2 "is not function, library, version" OLD=old WINDOWS_TABLE=accept.txt
 try 2 "it must be true or false" OLD=old STRICT=yes
 try 0 "Nothing lost" OLD=old STRICT=false
 try 0 "Nothing lost" OLD=old STRICT=true
+try 0 "WARNING  gone  tool" OLD=old NEW=bad
+try 1 "LOST  gone  tool" OLD=old NEW=bad STRICT=true
 
 # GitHub drops a summary of more than 1 MiB. Many short lines are the worst case.
 cat > temp/rsstepback/bin/rsstepback <<'END'
