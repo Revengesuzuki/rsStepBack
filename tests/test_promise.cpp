@@ -228,6 +228,25 @@ static void whole() {
     PackageCount count;
     const auto all = compare_packages(folder("three", {{"tool-1.3-linux.zip", too_new}}), folder("four", {{"tool-1.4-linux.zip", too_new}, {"extra-1.4-linux.zip", too_new}}), o, count);
     CHECK(std::count_if(all.begin(), all.end(), [](const Finding& f) { return f.check == "promise" && f.level == Level::lost; }) == 2);
+
+    // A new package without a counterpart in the old release, which nothing else would mention.
+    Options p;
+    p.promise = promise("ubuntu 22.04");
+    const auto added = compare_packages(folder("five", {{"tool-1.3-linux.zip", old_enough}}), folder("six", {{"tool-1.4-linux.zip", old_enough}, {"extra-1.4-linux.7z", bytes_of("something else")}}), p, count);
+    CHECK(std::count_if(added.begin(), added.end(), [](const Finding& f) { return f.level == Level::unknown && f.path == "extra-1.4-linux.7z" && f.now.starts_with("could not be opened"); }) == 1);
+    // One that the old release had too is there once.
+    Options q;
+    q.promise = promise("ubuntu 22.04");
+    const auto known = compare_packages(folder("seven", {{"tool-1.3-linux.7z", bytes_of("something else")}}), folder("eight", {{"tool-1.4-linux.7z", bytes_of("something new")}}), q, count);
+    CHECK(std::count_if(known.begin(), known.end(), [](const Finding& f) { return f.level == Level::unknown && f.path == "tool-1.4-linux.7z"; }) == 1);
+
+    // A link is not followed, so it is no proof that a system was left out. Windows makes one only with special rights.
+    std::error_code no_link;
+    fs::create_symlink(place / "nine.zip", one / "tool-1.4-macos.zip", no_link);
+    if (!no_link) {
+        CHECK(is(run_on(one, "macos 11"), "??", "tool-1.4-macos.zip is a link"));
+        CHECK(is(run_on(one, "windows 10"), "L?", "has no program for it"));
+    }
     fs::remove_all(place);
 }
 
