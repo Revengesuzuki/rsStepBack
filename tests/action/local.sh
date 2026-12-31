@@ -36,7 +36,7 @@ try() {  # exit code, text in the output, variables...
     : > output
     : > summary
     env PATH="$PWD/bin:$PATH" RUNNER_TEMP="$PWD/temp" GITHUB_OUTPUT=output GITHUB_STEP_SUMMARY=summary \
-        GITHUB_REF_NAME=v1.5.0 GITHUB_REF_TYPE=tag RELEASES="v1.5.0 v1.4.0" OLD= NEW=new OLD_ASSET= OLD_TAG= MAIN=none \
+        GITHUB_REF_NAME=v1.5.0 GITHUB_REF_TYPE=tag RELEASES="v1.5.0 v1.4.0" OLD= NEW=new OLD_ASSET= OLD_TAG= PACKAGES= MAIN=none \
         OLD_VERSION= NEW_VERSION= ACCEPT= CHANGES= STRICT= WINDOWS_TABLE= "$@" bash "$script" > log 2>&1 || code=$?
     if [ "$code" != "$want" ] || ! grep -qF -- "$text" log; then
         echo "$*: exit code $code, expected $want and \"$text\""
@@ -57,6 +57,18 @@ try 0 "no earlier release" OLD_ASSET='tool-*-linux.zip' RELEASES=v1.5.0
 try 2 "Set old or old-asset" MAIN=
 try 2 "did not finish" OLD=old NEW=missing
 
+# A whole release: the last one has a package more.
+mkdir -p dist
+cp gh/v1.4.0/tool-1.4.0-linux.zip dist/tool-1.5.0-linux.zip
+try 0 "Last release: v1.4.0, 2 files" PACKAGES=true NEW=dist
+grep -q "Packages compared: 1, missing: 1, new: 0" summary
+cp gh/v1.4.0/tool-1.4.0-linux.zip gh/v1.4.0/tool-1.4.0-windows-x86_64.zip
+rm gh/v1.4.0/tool-1.4.0-debug.zip
+try 1 "LOST  package  tool-1.4.0-windows-x86_64.zip" PACKAGES=true NEW=dist
+try 0 "Last release: v1.4.0, 1 files" PACKAGES=true NEW=dist OLD_ASSET='tool-*-linux.zip'
+try 2 "packages is" OLD=old PACKAGES=yes
+rm gh/v1.4.0/tool-1.4.0-windows-x86_64.zip
+
 # Nothing in the inputs or names is a command for GitHub, for the shell or an option.
 quiet() {  # nothing but our own commands, and no file from the shell
     if grep -E '^[[:space:]]*::|##\[' log | grep -vE '^::(error|notice) title=rsStepBack::' || [ -e ran ]; then
@@ -65,7 +77,7 @@ quiet() {  # nothing but our own commands, and no file from the shell
     fi
 }
 evil=$'"; touch ran; $(touch ran) `touch ran` "\r\n::error::x\n::set-output name=json::x\n##[error]x 100%0A'
-for input in OLD NEW OLD_ASSET MAIN OLD_VERSION NEW_VERSION ACCEPT CHANGES STRICT WINDOWS_TABLE; do
+for input in OLD NEW OLD_ASSET MAIN OLD_VERSION NEW_VERSION ACCEPT CHANGES STRICT WINDOWS_TABLE PACKAGES; do
     want=2 text="::error title=rsStepBack::"
     if [ $input = MAIN ]; then want=0 text="Nothing lost"; fi
     if [ $input = OLD_ASSET ]; then try $want "$text" "OLD_ASSET=$evil"; else try $want "$text" OLD=old "$input=$evil"; fi
