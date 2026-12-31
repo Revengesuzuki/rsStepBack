@@ -55,6 +55,19 @@ try 2 "could not be downloaded from v1.4.0" OLD_ASSET='nothing-*'
 try 2 "could not be downloaded from v1.5.0" OLD_ASSET='tool-*-linux.zip' OLD_TAG=v1.5.0
 try 0 "no earlier release" OLD_ASSET='tool-*-linux.zip' RELEASES=v1.5.0
 try 2 "Set old or old-asset" MAIN=
+
+# The systems of a promise, without a last release and next to one. The program is one for the system of this test.
+case $(uname -s) in Linux) other="windows 10" ;; *) other="glibc 2.17" ;; esac
+echo "$other" > systems.txt
+try 0 "NOT CHECKED  promise" PROMISE=systems.txt
+grep -q "Every promise holds" summary
+try 0 "only the promise was checked" OLD_ASSET='tool-*-linux.zip' RELEASES=v1.5.0 PROMISE=systems.txt
+try 0 "Last release: v1.4.0" OLD_ASSET='tool-*-linux.zip' PROMISE=systems.txt
+grep -q "NOT CHECKED  promise" summary
+grep -q "Nothing lost" summary
+echo "ubuntu 1.04" > systems.txt
+try 2 "is no system that rsStepBack knows" PROMISE=systems.txt
+echo "$other" > systems.txt
 try 2 "did not finish" OLD=old NEW=missing
 
 # A whole release: the last one has a package more.
