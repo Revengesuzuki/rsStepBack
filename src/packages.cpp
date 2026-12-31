@@ -592,7 +592,7 @@ Kind kind_of(const std::string& name) {
 std::set<std::string> targets_of(const std::string& name, const std::string& system) {
     std::string n = lower(name);
     for (size_t at = n.find("darwin"); at != std::string::npos; at = n.find("darwin")) n.replace(at, 6, "macos");  // it has "win" inside
-    // "aarch64-linux-android" is no Linux, "android-tools-linux" is.
+    // "aarch64-linux-android" is no Linux, "demo-android-linux" is.
     for (const char* triple : {"linux-android", "linux_android", "linux-ohos", "linux_ohos"})
         for (size_t at = n.find(triple); at != std::string::npos; at = n.find(triple)) n.erase(at, 6);
     std::set<std::string> systems, archs;
@@ -614,7 +614,7 @@ std::set<std::string> targets_of(const std::string& name, const std::string& sys
     if (word(n, {"ohos", "openharmony"})) systems.insert("OpenHarmony");
     if (ios) systems.insert("iOS");
     if (tvos) systems.insert("tvOS, watchOS or visionOS");
-    // Tools for it, such as "wasm-tools-linux.zip", have the word in their own name.
+    // Tools for it, such as "demo-wasm-linux.zip", have the word in their own name.
     if (systems.empty() && word(n, {"wasm", "wasi", "wasm32", "emscripten", "pyodide"})) systems.insert("WebAssembly");
 
     if (has(n, {"x86_64", "x86-64", "amd64", "win64"}) || any({"x64", "x8664", "x86.64", "winx64", "macx64", "linuxx64"}) || has(n, {"-64bit", "linux64", "macos64", "mac64", "osx64"})) archs.insert("x86_64");

@@ -2529,7 +2529,7 @@ public:
         for (const std::string& target : targets_of(options.name)) systems_.insert(target.substr(0, target.find(' ')));
         // "app-release.apk" does not say that its libraries are for Android.
         if (for_android(now)) systems_ = {"Android"};
-        // Nor does "wasm-tools-x86_64.zip" say for which system the tools are.
+        // Nor does "demo-wasm-x86_64.zip" say for which system the tools are.
         systems_.erase("WebAssembly");
     }
 
