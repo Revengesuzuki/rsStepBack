@@ -2,6 +2,12 @@
 
 The versions up to 0.4.6 came out before the repository became public on 31 December 2026. Dates are in UTC.
 
+## 2.0.1, 31 December 2026
+
+A repair for `--packages`, with a test that failed before. Without `--packages` nothing changed.
+
+- A word such as `ios`, `android` or `wasm` in the name of a project hid the system of its packages. When `demo-wasm-x86_64-macos.tar.gz` was missing from the new release, that was only a warning, because the package for Linux seemed to be for the same system. It is a loss now.
+
 ## 2.0.0, 31 December 2026
 
 rsStepBack opens packages for Linux. A `.deb` or `.rpm` that comes out without its service, or asks for a library that older systems do not have, breaks the next update for everybody. Until now rsStepBack listed such a file as `NOT CHECKED`.
