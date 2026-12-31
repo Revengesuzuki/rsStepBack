@@ -469,6 +469,10 @@ static void modules_marked() {
         const auto r = images({tool, package, script(name, 0100755)}, {tool, package, script(name, 0100644)});
         CHECK(lost(r) == 0 && find(r, Level::warning, "permission"));
     }
+    // The last release was no AppImage.
+    Options o = numbers("", "");
+    const auto r = compare(*release({tool, script("usr/bin/start", 0100755)}), Image({tool, script("usr/bin/start", 0100644)}), o);
+    CHECK(lost(r) == 0 && find(r, Level::warning, "permission"));
     CHECK(lost(images({tool, package, script("AppRun", 0100755)}, {tool, package, script("AppRun", 0100644)})) == 1);
 }
 
@@ -848,6 +852,13 @@ static void newly_needed() {
     CHECK(notes({modern}, {{"T.exe", make_pe(update)}}) == 0);
     update.imports.push_back({"api-ms-win-core-file-l1-2-0.dll", {"CreateFile2"}});
     CHECK(lost(run({plain}, {{"T.exe", make_pe(update)}}, o)) == 1);
+    // One of the seven in the last release did not keep it from starting on version 7, and says that the runtime was needed.
+    PeOptions before;
+    before.version = {}, before.imports = {{"KERNEL32.dll", {"ExitProcess"}}, {wait, {"SleepConditionVariableCS"}}};
+    PeOptions modern_part = before;
+    modern_part.imports.push_back({"api-ms-win-core-winrt-l1-1-0.dll", {"f"}});
+    CHECK(lost(run({{"T.exe", make_pe(before)}}, {{"T.exe", make_pe(modern_part)}}, o)) == 1);
+    CHECK(notes({{"T.exe", make_pe(before)}}, {modern}) == 0);
     // Another program of the last release needed such a part, so it did not start on version 7 before either.
     const ZipItem second{"U.exe", file({"api-ms-win-core-path-l1-1-0.dll"})};
     CHECK(notes({plain, second}, {{"T.exe", file({wait})}, second}) == 1);
