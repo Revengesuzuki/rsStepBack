@@ -2,6 +2,18 @@
 
 The versions up to 0.4.6 came out before the repository became public on 31 December 2026. Dates are in UTC.
 
+## 0.4.9, not published yet
+
+Repaired, each with a test that failed before:
+
+- A missing program or library failed the run when its name was only a part of another word or of another file's name, or when a library had the name of the missing program.
+- Manuals and similar papers, such as `whatsnew.txt`, `COPYING` and `.pdf` files, are no longer searched for the names of missing files.
+- Seven parts of Windows, such as `api-ms-win-core-file-l1-2-0.dll`, come to version 7 with the update that brings the C runtime. Needing one is a note now, unless the program uses a function of Windows 8 from there.
+- Needing a part of Windows that version 7 does not have is a note when another program of the last release needed such a part.
+- 1.4 and 1.4.0 count as one number for macOS and AppImages.
+- `--json` replaces only the result of an earlier run and no other JSON file.
+- A Windows program with tens of thousands of sections is refused. It took 22 seconds before, and an archive can hold many.
+
 ## 0.4.8, 31 December 2026
 
 This version fails the run less often. Up to 0.4.7 about every third failing step was a false alarm. Two new trials with releases that no version had seen broke the limit of 1 in 10 as well: 6 of 24 failing steps (25%) with the first draft of this version, and 1 of 7 (14%) after repairs. 7 steps are too few to rely on. README.md has all numbers.

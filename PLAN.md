@@ -1548,7 +1548,7 @@ the program may never use. That is 60%, and the limit was 90%. A rule that asks 
 
 ## Which checks are wrong, 31 December 2026
 
-The next version is 3.0.0, by 14 January 2027. Before that the false alarms have to go. The eleventh set had 11 in 34 failing steps, and 5 of its 28 steps with a real loss passed.
+The next version is 3.0.0. Before that the false alarms have to go. The eleventh set had 11 in 34 failing steps, and 5 of its 28 steps with a real loss passed.
 
 The 11 false alarms by check:
 
@@ -1634,9 +1634,42 @@ All 931 files arrived. One step did not finish, because its new file is a bzip2 
 The third limit is broken, and 7 failing steps are fewer than the 20 that we wanted. One step with a warning is undecided: a native module is gone, and nobody can tell whether the program has it inside now.
 The false alarm is a library with a new name. The change log named the old one, and that counted as "still named". Change logs, manuals and licences are not searched any more. The test failed before.
 
+## Audit of 0.4.8, first round, 31 December 2026
+
+We read the code that 0.4.8 added, the command line and the readers of zip, tar and Windows programs. Eight faults, each with a test that failed before:
+
+- A missing program counted as "still named" when its letters were part of another word, such as `converted` or `convert.c` for `convert`, or when the text named another file of the release, such as `libpart.dll` for `part.dll`. That made a warning a loss.
+- `demo.dll` in the new release counted as another build of a missing `demo.exe`, and `libpart.dll` as one of `part.dll`. That was a loss too.
+- Manuals, a `whatsnew.txt`, `COPYING` and files such as `.pdf` and `.rtf` were searched for names, although README.md says that papers are not.
+- For macOS, 1.4.0 after 1.4 counted as risen, and 1.4 after 1.4.0 as fallen.
+- Seven names for parts of Windows, such as `api-ms-win-core-file-l1-2-0.dll`, were a loss because version 7 does not have them. It gets them with the update that brings the C runtime, as Microsoft's list of files for KB2999226 shows. They belong to that note now, unless
+  the program uses a function of Windows 8 from there, such as `WaitOnAddress`.
+- README.md said that a part of Windows is no loss when the last release needed such a part too. The code only asked the same program and not the others.
+- `--json` replaced any JSON file, also one of another tool, such as a `package.json`. Now it replaces only the result of an earlier run.
+- A program of 6 MB with 65,000 sections kept rsStepBack busy for 22 seconds, and an archive can hold many of these. It is refused now.
+
+So the count of audits without a finding starts again.
+
+## A fifteenth set, old and small programs, 31 December 2026
+
+This part was written before any file of the set was opened. The last two sets had newer programs, and the first limit of 1 in 10 false alarms never held on old and small ones. A source for them turned up: the archive of Google Code, which closed in 2016.
+It keeps the downloads of its projects with dates, sizes and SHA-1, and it answers every request.
+
+The set: names of projects from links in several editions of Wikipedia, Wikidata, the ports of FreeBSD and nixpkgs, 1910 in all. 1507 of them have downloads. Names that Debian (5, 7, 8 and 13), Homebrew or two catalogues of Scoop have are out, which leaves 1185. The rest is the
+script of the earlier sets: zip, tar.gz, tar.xz and AppImage files from 20 kB to 30 MB with one version number in the name, no source or documentation by its name, no alpha, beta or release candidate, the newest four versions, at most two kinds of files for each project,
+and only steps where the later version was uploaded later. The projects come in an order made with SHA-256, up to the first 500 steps: 502 steps of 156 projects, 714 files. The SHA-256 of the list of projects, versions, sizes and SHA-1 is
+`84b3611ccd9aee4a01b2ad1712d73b114f3174dcdd0e4a7f948b4b2cdecb2ea6`. Many of these will have no program or library in them, and those steps are out.
+
+How it is measured: once, with the Linux program built from the source of this commit. The words, the second program and the three limits are those of the thirteenth set: at least 19 in 20 of the steps with a real loss fail, at most 1 in 20 results is wrong, and at most 1 in 10 of the
+failing steps is a false alarm. Steps that only warn although they have a real loss count as ones that pass.
+
+What follows, decided now: when the third limit breaks, no new rule is written for the steps of this set. Every check that gave false alarms, and was wrong in more than 1 in 10 of the steps that it failed, becomes a warning unless `--strict` is given, and README.md says so.
+There is no sixteenth set before 3.0.0.
+
 ## The gate for 3.0.0
 
-3.0.0 comes by 14 January 2027, directly from 0.4.x, and the README by 17 January. From 6 January on there are no new features, only audits and repairs. The old dates of 20, 21, 23 and 25 January no longer count. Before 3.0.0:
+The dates of 31 December 2026, which replace all earlier ones: open work until the end of 1 January 2027, only audits and repairs from 2 to 4 January, 3.0.0 and its README by 5 January, directly from 0.4.x, and the end of all work at midnight before 7 January. No date
+loosens the gate. Before 3.0.0:
 
 1. Two audits in a row that find nothing.
 2. The tests on the main branch pass on Linux, Windows and macOS.
@@ -1649,4 +1682,4 @@ The false alarm is a library with a new name. The change log named the old one, 
 ## Next
 
 1. The gate above, from its first point.
-2. A fifteenth set with old and small programs, if a source for them turns up. The last two sets have few of those.
+2. The result of the fifteenth set.
