@@ -151,6 +151,10 @@ file(SHA256 ${WORK}/new.zip after)
 if(NOT before STREQUAL after)
   message(FATAL_ERROR "--json replaced a release")
 endif()
+# An editor for Windows may have saved the earlier result with other line ends.
+string(ASCII 13 10 ends)
+file(WRITE ${WORK}/result.json "{${ends}  \"format\": 1,${ends}  \"rsstepback\": \"earlier\"${ends}}")
+expect(0 "Nothing lost" ${WORK}/old ${WORK}/new --main none --json ${WORK}/result.json)
 # A JSON file of somebody else is not the result of an earlier run.
 file(WRITE ${WORK}/package.json "{\"name\": \"tool\"}")
 expect(2 "does not replace it" ${WORK}/old ${WORK}/new --json ${WORK}/package.json)
