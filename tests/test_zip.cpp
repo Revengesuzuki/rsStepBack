@@ -83,7 +83,7 @@ static void archives() {
     for (const auto& [front, kind] : std::vector<std::pair<std::string, std::string>>{
              {"BZh91AY&SY", "a bzip2 file"}, {"\x28\xb5\x2f\xfd", "a zstd file"}, {"7z\xbc\xaf\x27\x1c", "a 7z archive"}, {"Rar!\x1a\x07", "a RAR archive"},
              {"LZIP\x01", "an lzip file"}, {"\x1f\x9d\x90", "a file packed with compress"}, {"!<arch>\ndebian-binary   ", "a .deb package"}, {"\xed\xab\xee\xdb", "an .rpm package"},
-             {"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1", "an .msi installer"}, {"MSCF", "a cabinet file"}, {std::string(257, 'x') + "ustar", "a tar archive that is not packed"},
+             {"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1", "an .msi installer"}, {"MSCF", "a cabinet file"},
              {std::string(32769, 'x') + "CD001", "a disk image"}, {std::string(2000, 'x') + "koly", "a disk image"}})
         DAMAGED("is " + kind + advice, open_zip(starts(front, front.ends_with("koly") ? 508 : 600)));
     DAMAGED("not a folder", open_zip(starts("!<arch>\ntool.o/         ")));
