@@ -1548,7 +1548,7 @@ the program may never use. That is 60%, and the limit was 90%. A rule that asks 
 
 ## Which checks are wrong, 31 December 2026
 
-The next version is 3.0.0. Before that the false alarms have to go. The eleventh set had 11 in 34 failing steps, and 5 of its 28 steps with a real loss passed.
+Before the next main version the false alarms have to go. The eleventh set had 11 in 34 failing steps, and 5 of its 28 steps with a real loss passed.
 
 The 11 false alarms by check:
 
@@ -1574,7 +1574,7 @@ What changed, each with a test that failed before:
 
 On the same 151 steps 5 fail now, 1 of them a false alarm: only files with translations were new in that release, so its program was the same with the old number. The rules come from these steps, so this is no blind number.
 
-## A thirteenth set, for 3.0.0, 31 December 2026
+## A thirteenth set, 31 December 2026
 
 This part was written before any file of the set was opened. It asks the questions of the eleventh set again.
 
@@ -1614,7 +1614,7 @@ What changed after that, each with a test that failed before:
 
 On the same steps 30 fail now, 1 of them a false alarm, and 29 of the 30 steps with a real loss are among them. That is no blind number.
 
-## A fourteenth set, for 3.0.0, 31 December 2026
+## A fourteenth set, 31 December 2026
 
 This part was written before any file of the set was opened. The rules changed after the thirteenth set, so the question is asked again, in the same way and with the same three limits.
 
@@ -1664,7 +1664,7 @@ How it is measured: once, with the Linux program built from the source of this c
 failing steps is a false alarm. Steps that only warn although they have a real loss count as ones that pass.
 
 What follows, decided now: when the third limit breaks, no new rule is written for the steps of this set. Every check that gave false alarms, and was wrong in more than 1 in 10 of the steps that it failed, becomes a warning unless `--strict` is given, and README.md says so.
-There is no sixteenth set before 3.0.0.
+No sixteenth set follows for these rules.
 
 ### Result of the fifteenth set
 
@@ -1701,7 +1701,7 @@ all ended with code 0 or 2, and nothing was written.
 
 The count of audits without a finding is 0.
 
-## Audits before 3.0.0, 31 December 2026
+## Audits before 0.4.10, 31 December 2026
 
 The job of the example repository failed on Windows because the runner has no `unzip`, and `&&` hid the error. The package was fine. The job unpacks it with PowerShell now and passes on all three systems.
 
@@ -1718,28 +1718,13 @@ Each fault in the program has a test. One thing lief sees and rsStepBack does no
 
 The count of audits without a finding is 2.
 
-## The gate for 3.0.0
-
-The dates of 31 December 2026, which replace all earlier ones: open work until the end of 1 January 2027, only audits and repairs from 2 to 4 January, 3.0.0 and its README by 5 January, directly from 0.4.x, and the end of all work at midnight before 7 January. No date
-loosens the gate. Before 3.0.0:
-
-1. Two audits in a row that find nothing.
-2. The tests on the main branch pass on Linux, Windows and macOS.
-3. The packages of the release start in a clean environment.
-4. Every command and every use of the action in README.md was tried in another public repository.
-5. Damaged, empty, very large and hostile input neither crashes the program nor changes a file.
-6. No open pull request and no draft.
-7. README.md and CHANGELOG.md fit the version.
-
-Where it stands on 31 December 2026, with 3.0.0: all seven are done. For 3 and 4 that is the run of the example repository with the packages of 3.0.0. What was not tried: an Intel Mac, a real Windows 7, and a blind trial for this version.
-
-## The harmless test for 3.0.1 and 3.0.2, 31 December 2026
+## The harmless test for 0.4.10, 31 December 2026
 
 The question was whether rsStepBack or its action can change, break or leak anything of a project. It ran on Linux in a workspace of our own and on the free runners of GitHub.
 
-Faults it found, all repaired in 3.0.1 with tests: the action built in the folder of the project, where a file called `cmake` stopped it. A line break in an input ended the message in the log. `##[` in a file name stayed as it was. Files of any size in a folder went into memory, and so did a text file without an end. `--json` made a new file behind a link that led nowhere.
+Faults it found, all repaired with tests: the action built in the folder of the project, where a file called `cmake` stopped it. A line break in an input ended the message in the log. `##[` in a file name stayed as it was. Files of any size in a folder went into memory, and so did a text file without an end. `--json` made a new file behind a link that led nowhere.
 
-The run of the example repository with 3.0.1 found one more: `gh` left two files in the home folder. That is repaired in 3.0.2.
+The run of the example repository found one more: `gh` left two files in the home folder. That is repaired too.
 
 What was tried:
 
@@ -1752,6 +1737,8 @@ What was tried:
 
 Not tried: runners of one's own, an Intel Mac, a real Windows 7, and a disk that fails while reading.
 
-## Next
+## How versions are numbered, 31 December 2026
 
-Only audits and repairs. No new checks, no new notes and no new blind trial.
+A main version (1.0.0, then 2.0.0, then 3.0.0) brings one large thing that people who use the program notice. Repairs, audits and documents get a small number. 3.0.0, 3.0.1 and 3.0.2 held only repairs after 0.4.9, so they were withdrawn on the day they came out, and 0.4.10 has their content.
+
+Before each main version: the new thing is tried on real releases, one audit of the new code finds nothing, the tests and packages pass on Linux, Windows and macOS, the example repository uses it, and the harmless test above is repeated with the new code. The end of the work is midnight before 7 January 2027. The date loosens none of this.

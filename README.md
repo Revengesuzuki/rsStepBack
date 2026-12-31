@@ -49,7 +49,7 @@ The program is then `here/bin/rsstepback`, and `--help` lists its options.
 
 Run it after your build and before you publish:
 
-    - uses: Revengesuzuki/rsStepBack@v3.0.2
+    - uses: Revengesuzuki/rsStepBack@v0.4.10
       with:
         old: downloads/tool-1.4.zip
         new: dist/tool-1.5.zip
@@ -64,7 +64,7 @@ processors. A job can use it several times, once for each package, and builds it
 If the last release is on GitHub, the action can fetch it. Give the name of one
 file in it, with `*` for the parts that change:
 
-    - uses: Revengesuzuki/rsStepBack@v3.0.2
+    - uses: Revengesuzuki/rsStepBack@v0.4.10
       with:
         old-asset: tool-*-linux.zip
         new: dist/tool-1.5-linux.zip
@@ -321,7 +321,7 @@ result, and no other file with content. It does not write through a link that le
 
     {
       "format": 1,
-      "rsstepback": "3.0.2",
+      "rsstepback": "0.4.10",
       "result": "lost",
       "old": "tool-1.4.zip",
       "new": "tool-1.5.zip",
@@ -357,7 +357,7 @@ The limit of 1 in 10 was broken every time. The last set has old and small progr
 | Wrong results | 1 of 39 (2.6%) | at most 5% |
 
 After that we wrote no more rules. Every check that had given false alarms became a warning, as we had decided before the trial: missing files and a system without programs, and scripts without the mark for starting, which gave seven false alarms in releases without any program. Two parts of `gone` stay losses, because neither was wrong in
-the last three trials: the main program, and a library that something still loads or refers to. On the same steps 5 fail with 0.4.9. All 5 have a real loss, and 5 of the other 6 are warnings. That is no blind number, because the change came from these steps. There is no blind number for 0.4.9 or any 3.0 version.
+the last three trials: the main program, and a library that something still loads or refers to. On the same steps 5 fail with 0.4.9. All 5 have a real loss, and 5 of the other 6 are warnings. That is no blind number, because the change came from these steps. There is no blind number for 0.4.9 or 0.4.10.
 
 A run that passes says less than before. Read the warnings, or use `--strict`, where each of them fails the run.
 

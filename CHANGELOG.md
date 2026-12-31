@@ -2,26 +2,13 @@
 
 The versions up to 0.4.6 came out before the repository became public on 31 December 2026. Dates are in UTC.
 
-## 3.0.2, 31 December 2026
+## 0.4.10, 31 December 2026
 
-With `old-asset` the action started `gh`, which left a cache and a number for the device in the home folder of the runner, and could report its use to GitHub. Its files go to the temporary folder of the runner now, and the report is off. README.md of 3.0.1 already said that nothing is written elsewhere, which was wrong for `old-asset`. The program itself is the same as in 3.0.1.
+Only repairs, each with a test. If you use the action, please update. There is no blind number for this version.
 
-## 3.0.1, 31 December 2026
+These repairs were out for a few hours as 3.0.0, 3.0.1 and 3.0.2. Those releases are withdrawn, because repairs do not make a new main version. Use 0.4.10 in their place.
 
-Only repairs, each with a test. If you use the action, please update.
-
-- The action builds rsStepBack and looks for releases in a folder of its own, not in the folder of your project. A file called `cmake` there made the build fail. Paths in `old`, `new`, `accept`, `changes` and `windows-table` still start in your project.
-- Line breaks and percent signs in inputs and file names stay part of the message in the log of a workflow. The program shows `##[` in a name as `##?`.
-- A folder called like an option, such as `--help`, can be given as `old` or `new` in the action.
-- On Windows the action builds the program with its runtime inside, and the program loads parts of Windows only from Windows.
-- A file in a folder with more than 2 GB is `NOT CHECKED`, as it was in a zip file already. An archive or program with more than 4 GB, and a text file for an option with more than 64 MB, end the comparison with code 2. They could use up the memory before.
-- `--json` does not write through a link that leads nowhere.
-
-## 3.0.0, 31 December 2026
-
-The number does not stand for a new kind of program. It was chosen so that the 20 projects of this account come together under one version. After 0.4.9 there are only repairs and no new checks. There is no blind number for this version. The last blind trial, before 0.4.9, had 3 false alarms in 10 failing steps (30%, the limit was 10%).
-
-Repaired, each with a test:
+In what is compared:
 
 - A program that needed a part of Windows by a name such as `api-ms-win-core-synch-l1-2-0.dll` before, and uses a function of Windows 8 from there now, such as `WaitOnAddress`, passed. It is a loss, also when only another program of the last release needed that name.
 - When the last release brought its own copy of such a part, needing another one from Windows was not reported.
@@ -32,6 +19,16 @@ Repaired, each with a test:
 - A folder with a link to another folder in it, as in the frameworks of macOS, could not be compared: "cannot get file size: Is a directory". A link that led to a pipe made rsStepBack wait forever. Links in a folder are not opened any more. Archives were not affected.
 - `--json` replaced a file that it may write but not read.
 - The size of a zip file with links counted the names that they lead to, so the note about the size differed a little from the one for a folder.
+
+In the action and the program:
+
+- The action builds rsStepBack and looks for releases in a folder of its own, not in the folder of your project. A file called `cmake` there made the build fail. Paths in `old`, `new`, `accept`, `changes` and `windows-table` still start in your project.
+- Line breaks and percent signs in inputs and file names stay part of the message in the log of a workflow. The program shows `##[` in a name as `##?`.
+- A folder called like an option, such as `--help`, can be given as `old` or `new` in the action.
+- On Windows the action builds the program with its runtime inside, and the program loads parts of Windows only from Windows.
+- A file in a folder with more than 2 GB is `NOT CHECKED`, as it was in a zip file already. An archive or program with more than 4 GB, and a text file for an option with more than 64 MB, end the comparison with code 2. They could use up the memory before.
+- `--json` does not write through a link that leads nowhere.
+- With `old-asset` the action started `gh`, which left a cache and a number for the device in the home folder of the runner, and could report its use to GitHub. Its files go to the temporary folder of the runner now, and the report is off.
 
 README.md said that a library for .NET that is only left for another system fails the run. It is a warning, and the page says so now. It also names one more limit: libraries that a Windows program loads only when it needs them.
 
