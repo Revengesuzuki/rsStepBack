@@ -23,6 +23,8 @@ if [ "$2" = list ]; then  # the newest first, like the filter in compare.sh
 fi
 found=1
 [ "$PWD" = "$RUNNER_TEMP/rsstepback" ] || { echo "gh started in $PWD"; exit 1; }
+# It keeps answers and a number for this device in the home folder otherwise, and reports its use.
+[ "$XDG_CACHE_HOME|$XDG_STATE_HOME|$GH_TELEMETRY" = "$PWD/gh|$PWD/gh|false" ] || { echo "gh may write to the home folder"; exit 1; }
 for file in "$RUNNER_TEMP"/../gh/"$8"/$4; do [ -e "$file" ] && cp "$file" "$6" && found=0; done
 exit $found
 END
