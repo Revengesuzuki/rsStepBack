@@ -43,7 +43,7 @@ static void archives() {
     CHECK(r->entries()[1].path == "app-1.2/lib/a.txt");
     CHECK(r->read(1) == bytes("hello"));
     CHECK(r->read(1, 2) == bytes("he"));
-    CHECK(r->entries()[2].link == "bin/tool");
+    CHECK(r->entries()[2].link == "bin/tool" && r->entries()[2].size == 0);
 
     r = release({{"a", {}, 0100755}, {"b", {}}});
     CHECK(r->entries()[0].executable && !r->entries()[1].executable);

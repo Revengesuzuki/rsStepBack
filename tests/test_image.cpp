@@ -281,6 +281,13 @@ static void on_disk() {
     const auto& f = again->entries();
     CHECK(f.size() == 5 && f[4].executable && !f[0].executable && !f[1].executable);
     CHECK(f.size() == 5 && f[3].path == "b/link" && f[3].link == "c/tool" && f[3].size == 0);
+    // A link to a folder, as in the frameworks of macOS, and one that leads out of the release are not opened.
+    fs::create_symlink("c", root / "b/folder");
+    fs::create_symlink("/dev/zero", root / "b/out");
+    const auto links = open_release(root);
+    CHECK(links->entries().size() == 7 && links->read(3) == bytes("c") && links->read(5) == bytes("/dev/zero"));
+    fs::remove(root / "b/folder");
+    fs::remove(root / "b/out");
 #endif
     // A download is one file without permissions, so it counts as one that can be started.
     write("one", appimage(image_attributes));
