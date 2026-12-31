@@ -119,8 +119,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ inputs.tag }}
+          LAST: ${{ inputs.last }}
         run: |
           gh release download "$TAG" --pattern '*.zip'
           sha256sum ./*.zip | tee -a "$GITHUB_STEP_SUMMARY"
           unzip -q ./*-linux-x86_64.zip
           for file in ./*.zip; do ./*-linux-x86_64/rsstepback "$file" "$file" --main none; done
+          # The whole release against the last one.
+          last=${LAST:-$(gh release list --exclude-drafts --exclude-pre-releases --limit 5 --json tagName --jq '[.[].tagName | select(. != env.TAG)][0]')}
+          mkdir before now && mv ./*.zip now
+          gh release download "$last" --pattern '*.zip' --dir before
+          ./*-linux-x86_64/rsstepback before now --packages | tee -a "$GITHUB_STEP_SUMMARY"
+          test "${PIPESTATUS[0]}" = 0
