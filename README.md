@@ -49,7 +49,7 @@ The program is then `here/bin/rsstepback`, and `--help` lists its options.
 
 Run it after your build and before you publish:
 
-    - uses: Revengesuzuki/rsStepBack@v0.4.9
+    - uses: Revengesuzuki/rsStepBack@v3.0.0
       with:
         old: downloads/tool-1.4.zip
         new: dist/tool-1.5.zip
@@ -64,7 +64,7 @@ processors. A job can use it several times, once for each package, and builds it
 If the last release is on GitHub, the action can fetch it. Give the name of one
 file in it, with `*` for the parts that change:
 
-    - uses: Revengesuzuki/rsStepBack@v0.4.9
+    - uses: Revengesuzuki/rsStepBack@v3.0.0
       with:
         old-asset: tool-*-linux.zip
         new: dist/tool-1.5-linux.zip
@@ -74,7 +74,7 @@ one named in `old-tag`. When there is no earlier release, the step says so and
 passes, and the output `json` is empty.
 Our own packages are compared this way.
 
-A [workflow](.github/workflows/action.yml) here uses the action on a small C++ program, and [another repository](https://github.com/Revengesuzuki/rsStepBack-example) uses it from outside, with every input. That one also runs the commands of this page with the published packages. It passes on Linux and macOS. The same job fails on Windows, and we do not know yet whether the fault is in the job or in the program.
+A [workflow](.github/workflows/action.yml) here uses the action on a small C++ program, and [another repository](https://github.com/Revengesuzuki/rsStepBack-example) uses it from outside, with every input. That one also runs the commands of this page with the published packages, on Linux, Windows and macOS.
 
 <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/art/divider-light.webp"><img width="100%" src="docs/images/art/divider-dark.webp" alt=""></picture>
 
@@ -89,7 +89,7 @@ These end with exit code 1:
 | `arch` | a processor type is no longer included |
 | `signature` | a signed file is unsigned, or lost its certificate |
 | `signer` | a program is signed by someone else |
-| `gone` | the main program, or a library that something in the new release still loads or refers to, is missing. A link that leads nowhere or to a folder counts as missing |
+| `gone` | the main program, or a library that something in the new release still loads or refers to, is missing. So is a link that led to a program or library and now leads nowhere or to a folder |
 | `library` | a program now needs a library that is neither in the release nor part of the system, or a part of Windows that version 7 does not have |
 | `empty` | a file had content and has none now |
 | `permission` | a program for Linux or macOS can no longer be started without `chmod` |
@@ -99,7 +99,7 @@ These end with exit code 1:
 
 Some losses are often none, and the files do not say which. These are listed as `WARNING` and do not fail the run:
 
-- a missing program or library, unless the release is called like the program, `--main` names it, or a file of the new release still loads or refers to the library. Often it only has a new name, or nobody needs it any more,
+- a missing program or library, unless the release is called like the program, `--main` names it, or a file of the new release still loads or refers to the library. Often it only has a new name, or nobody needs it any more. It is a warning too when a file for .NET refers to a library by a name such as `demo`, and the one for another system or processor is still there, and when a library for Windows lay in a folder where Windows does not look for it, as in many packages for Python,
 - no program or library is left for Windows, Linux or macOS,
 - a script that can no longer be started without `chmod`,
 - a version number that did not rise, when the program is another one or when nothing says that this is the number of the release. It can be the one of a script language, or nobody changed it,
@@ -118,7 +118,7 @@ the texts that only the library had before. In an AppImage any other program or 
 Inside an AppImage a missing program or library is only a warning when nothing in the new release loads it at start. It is
 listed as `WARNING` and does not fail the run. Most of these are plugins that came with the libraries of others, and the
 files do not say whether anyone used them. A library that something still loads is a warning too when it is on the list of
-those the AppImage project asks to leave out, because every desktop has them. A program that the menu entry or `AppRun` starts still
+those the AppImage project asks to leave out, because every desktop has them. A program that the menu entry or `AppRun` starts, or that `--main` names, still
 fails the run, and so does everything else in the table. [How often it is wrong](#how-often-it-is-wrong) has the numbers behind this.
 
 An AppImage starts one program, and that one starts the others. When another one needs a newer
@@ -317,7 +317,7 @@ result, and no other file:
 
     {
       "format": 1,
-      "rsstepback": "0.4.9",
+      "rsstepback": "3.0.0",
       "result": "lost",
       "old": "tool-1.4.zip",
       "new": "tool-1.5.zip",
@@ -342,9 +342,9 @@ it. `format` goes up when a field changes its meaning or disappears.
 
 That depends on the kind of release. Twelve times we took steps between releases by lot, and wrote down before that at most 1 in 20 results may be wrong and at most 1 in 10 failing steps a false alarm. The last four times we also wanted at least 19 in 20 of the steps with a real loss to fail.
 
-The limit of 1 in 10 was broken every time. The last set has old and small programs from the archive of Google Code:
+The limit of 1 in 10 was broken every time. The last set has old and small programs from the archive of Google Code. 3 of its 10 failing steps were false alarms:
 
-| | Trial for 3.0.0 | Limit |
+| | Last trial, before 0.4.9 | Limit |
 | --- | ---: | ---: |
 | Steps, projects | 179, 58 | |
 | Steps that failed | 10 | |
@@ -353,7 +353,7 @@ The limit of 1 in 10 was broken every time. The last set has old and small progr
 | Wrong results | 1 of 39 (2.6%) | at most 5% |
 
 After that we wrote no more rules. Every check that had given false alarms became a warning, as we had decided before the trial: missing files and a system without programs, and scripts without the mark for starting, which gave seven false alarms in releases without any program. Two parts of `gone` stay losses, because neither was wrong in
-the last three trials: the main program, and a library that something still loads or refers to. On the same steps 5 fail with this version. All 5 have a real loss, and 5 of the other 6 are warnings. That is no blind number, and we have none for this version.
+the last three trials: the main program, and a library that something still loads or refers to. On the same steps 5 fail with 0.4.9. All 5 have a real loss, and 5 of the other 6 are warnings. That is no blind number, because the change came from these steps. There is no blind number for 0.4.9 or for 3.0.0.
 
 A run that passes says less than before. Read the warnings, or use `--strict`, where each of them fails the run.
 
@@ -570,6 +570,7 @@ not checked in 244, and 220 listed new Windows functions.
   loads or mentions but that nobody needs any more. Accept these in the file for `--accept`.
 - It reads files and never runs them, so it cannot promise that a program starts.
 - Functions looked up while running and files downloaded later are invisible.
+- So is a library that a Windows program loads only when it needs it (delay load). When such a library is missing, that can be a note.
 - It does not notice that a program needs a newer .NET or a newer Java.
 - Static libraries and Java archives are data files. A missing one is only a note.
 - AppImages of the first kind, with an ISO image inside, those with a DwarFS image and those with LZ4, LZO

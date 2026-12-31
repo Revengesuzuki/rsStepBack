@@ -2,6 +2,24 @@
 
 The versions up to 0.4.6 came out before the repository became public on 31 December 2026. Dates are in UTC.
 
+## 3.0.0, 31 December 2026
+
+The number does not stand for a new kind of program. It was chosen so that the 20 projects of this account come together under one version. After 0.4.9 there are only repairs and no new checks. There is no blind number for this version. The last blind trial, before 0.4.9, had 3 false alarms in 10 failing steps (30%, the limit was 10%).
+
+Repaired, each with a test:
+
+- A program that needed a part of Windows by a name such as `api-ms-win-core-synch-l1-2-0.dll` before, and uses a function of Windows 8 from there now, such as `WaitOnAddress`, passed. It is a loss, also when only another program of the last release needed that name.
+- When the last release brought its own copy of such a part, needing another one from Windows was not reported.
+- `--main` was ignored for a missing program in an AppImage that nothing there starts.
+- `tool-1.4.exe` did not count as the main program of `tool-1.5.zip`, so a release without it only got a warning.
+- A missing library for Windows was a note that said "nothing there loads" it, although a file in another folder still does, as in many packages for Python. It is a warning now and names the file.
+- The same note appeared when the program no longer loads a library, but .NET code still refers to it. That is a loss.
+- A folder with a link to another folder in it, as in the frameworks of macOS, could not be compared: "cannot get file size: Is a directory". A link that led to a pipe made rsStepBack wait forever. Links in a folder are not opened any more. Archives were not affected.
+- `--json` replaced a file that it may write but not read.
+- The size of a zip file with links counted the names that they lead to, so the note about the size differed a little from the one for a folder.
+
+README.md said that a library for .NET that is only left for another system fails the run. It is a warning, and the page says so now. It also names one more limit: libraries that a Windows program loads only when it needs them.
+
 ## 0.4.9, 31 December 2026
 
 This version fails the run only for losses that the files prove. A last blind trial on 179 steps between old and small programs broke two of our three limits: 3 of 10 failing steps were false alarms (30%, the limit was 10%), and 7 of 11 steps with a real loss failed (64%, the limit was 95%). 1 of 39 results was wrong. The checks behind the false
