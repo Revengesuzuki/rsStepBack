@@ -539,25 +539,30 @@ Kind kind_of(const std::string& name) {
 std::set<std::string> targets_of(const std::string& name, const std::string& system) {
     std::string n = lower(name);
     for (size_t at = n.find("darwin"); at != std::string::npos; at = n.find("darwin")) n.replace(at, 6, "macos");  // it has "win" inside
+    // "aarch64-linux-android" is no Linux, "demo-android-linux" is.
+    for (const char* triple : {"linux-android", "linux_android", "linux-ohos", "linux_ohos"})
+        for (size_t at = n.find(triple); at != std::string::npos; at = n.find(triple)) n.erase(at, 6);
     std::set<std::string> systems, archs;
     // Whole words only, with neither a letter nor a digit next to them.
     const auto any = [&](std::initializer_list<const char*> words) { return word(n, words, true); };
     if (n.find("windows") != std::string::npos || word(n, {"win", "msvc", "mingw", "cygwin"}) || has(n, {"win32", "win64"}) || any({"winx64", "winx86", "winarm64"}) ||
         ends(n, {".exe", ".msi", ".msix", ".appx", ".msixbundle"}))
         systems.insert("Windows");
-    if (has(n, {"macos", "osx"}) || word(n, {"mac", "apple"}) || any({"macx64", "macarm64"}) || n.ends_with(".dmg")) systems.insert("macOS");
+    const bool ios = word(n, {"ios", "iphoneos", "iphonesimulator"}), tvos = word(n, {"tvos", "watchos", "visionos"});
+    if (has(n, {"macos", "osx"}) || word(n, {"mac"}) || (word(n, {"apple"}) && !ios && !tvos) || any({"macx64", "macarm64"}) || n.ends_with(".dmg")) systems.insert("macOS");
     if (n.find("linux") != std::string::npos || word(n, {"ubuntu", "debian", "fedora", "centos", "alpine", "rhel"}) || ends(n, {".deb", ".rpm", ".appimage", ".snap", ".flatpak", ".pkg.tar.zst", ".pkg.tar.xz"})) systems.insert("Linux");
     for (const char* other : {"FreeBSD", "OpenBSD", "NetBSD", "Android", "Solaris", "DragonFly", "illumos"})
-        if (n.find(lower(other)) != std::string::npos) systems.erase("Linux"), systems.insert(other);
+        if (n.find(lower(other)) != std::string::npos) systems.insert(other);
     if (word(n, {"sunos"})) systems.insert("Solaris");
     if (word(n, {"openindiana", "omnios", "smartos"})) systems.insert("illumos");
     if (word(n, {"haiku"})) systems.insert("Haiku");
     if (word(n, {"aix"})) systems.insert("AIX");
     if (any({"plan9"})) systems.insert("Plan 9");
-    if (word(n, {"ohos", "openharmony"})) systems.erase("Linux"), systems.insert("OpenHarmony");
-    if (word(n, {"wasm", "wasi", "wasm32", "emscripten", "pyodide"})) systems.clear(), systems.insert("WebAssembly");
-    if (word(n, {"ios", "iphoneos", "iphonesimulator"})) systems.clear(), systems.insert("iOS");
-    if (word(n, {"tvos", "watchos", "visionos"})) systems.clear(), systems.insert("tvOS, watchOS or visionOS");
+    if (word(n, {"ohos", "openharmony"})) systems.insert("OpenHarmony");
+    if (ios) systems.insert("iOS");
+    if (tvos) systems.insert("tvOS, watchOS or visionOS");
+    // Tools for it, such as "demo-wasm-linux.zip", have the word in their own name.
+    if (systems.empty() && word(n, {"wasm", "wasi", "wasm32", "emscripten", "pyodide"})) systems.insert("WebAssembly");
 
     if (has(n, {"x86_64", "x86-64", "amd64", "win64"}) || any({"x64", "x8664", "x86.64", "winx64", "macx64", "linuxx64"}) || has(n, {"-64bit", "linux64", "macos64", "mac64", "osx64"})) archs.insert("x86_64");
     if (has(n, {"aarch64", "arm64", "aarch_64"}) || any({"armv8", "armv8l"})) archs.insert("aarch64");
