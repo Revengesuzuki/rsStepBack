@@ -1508,6 +1508,25 @@ On the 247 steps of the eleventh set the repairs change three: the one with the 
 GitHub has not tested 0.4.7 yet, so there are no packages, and the release is a draft without them. On our own Linux all 18 tests pass, also with the checks for memory. Windows and macOS are not tested.
 Before it comes out: run the tests and look at the result, put the date into CHANGELOG.md and `@v0.4.7` into README.md, run the packages for the tag, and publish the draft. Until then README.md names 0.4.6, the last release.
 
+## A twelfth set, for three things that pass, 31 December 2026
+
+This part was written before any file of the set was opened. The eleventh set showed real losses that pass: static libraries that are gone, and Windows programs that need libraries which Windows 7 does not have. It also had programs for a newer Java, which
+rsStepBack does not look at. This set asks whether it can say so without new false alarms.
+
+The set: the projects that Wikidata lists with a name on SourceForge, 1661 of them, in a new lot. The script is the one of the eleventh set with other limits: the newest three versions, files up to 30 MB, and also kits for developers and zip files without a system in
+the name. Some of these projects were in earlier sets. None of the earlier sets was used for a rule about these three things.
+
+A second program reads every file with the archive readers of Python and pefile and lists what the three rules would find. The rules are written after that list is judged, and then have to agree with it.
+
+**Libraries of Windows.** A program that had no such need now loads an `api-ms-win-*.dll` or `ext-ms-*.dll` at start that is neither in the release nor among the 35 that Windows 7 has, and its header still names Windows 7 or older. The C runtime has its own note
+and does not count. It becomes a loss when at least 10 steps have it and at least 9 in 10 of them are real, which means that nothing else in the last release needed a newer Windows. With fewer steps, or less than that, it becomes a note, if every finding agrees with pefile.
+
+**Static libraries.** A `.lib` or `.a` file with the content of one is gone, and no file of the new release has its name without numbers. We judge every step that has one. It becomes a loss when at least 10 steps have it and at most 1 in 10 is a false alarm. It becomes a line
+of its own among the notes when at least half of the steps are real losses. Otherwise it stays with the other files.
+
+**Java.** The highest version of the classes in all `.jar` and `.class` files, without `module-info.class` and the folder `META-INF/versions`, which older versions of Java ignore. It becomes a note when it rises in at least 1 in 20 of the steps with Java classes, and when in at least 9 in 10 of these
+steps the program itself needs the newer Java: its own classes have the higher number, or a library that it cannot start without. It stays out when it costs more than twice the time on the largest release of the set with Java classes.
+
 ## Next
 
 1. Publish 0.4.7, see above.
