@@ -49,7 +49,7 @@ The program is then `here/bin/rsstepback`, and `--help` lists its options.
 
 Run it after your build and before you publish:
 
-    - uses: Revengesuzuki/rsStepBack@v1.0.0
+    - uses: Revengesuzuki/rsStepBack@v1.0.1
       with:
         old: downloads/tool-1.4.zip
         new: dist/tool-1.5.zip
@@ -64,7 +64,7 @@ processors. A job can use it several times, once for each package, and builds it
 If the last release is on GitHub, the action can fetch it. Give the name of one
 file in it, with `*` for the parts that change:
 
-    - uses: Revengesuzuki/rsStepBack@v1.0.0
+    - uses: Revengesuzuki/rsStepBack@v1.0.1
       with:
         old-asset: tool-*-linux.zip
         new: dist/tool-1.5-linux.zip
@@ -80,7 +80,7 @@ connects to nothing and writes only the file of `--json`.
 
 To compare everything you publish, give the folder with all files of the new release:
 
-    - uses: Revengesuzuki/rsStepBack@v1.0.0
+    - uses: Revengesuzuki/rsStepBack@v1.0.1
       with:
         packages: true
         new: dist
@@ -118,9 +118,9 @@ rsStepBack finds the old and the new file of each package by the name without it
 | `name` | note | the only package for a system has a new name, so old links to it no longer work |
 
 System and processor come from the name of the file, and from the programs inside when the name does not say them. Every file is one package, so do not unpack them. Files may also lie in folders right inside, as `actions/download-artifact` makes them. An installer such as `.msi`, `.dmg`, `.deb` or `.rpm` cannot be opened. It is `NOT CHECKED`, but its absence is noticed.
-Only SHA-256 lists are compared. `package Linux aarch64` in the [file for `--accept`](#intended-changes) accepts that there is no package for it any more, and `package tool-linux-arm64.zip` accepts one file.
+Only SHA-256 lists are compared. `package Linux aarch64` in the [file for `--accept`](#intended-changes) accepts that there is no package for it any more, and `package tool-linux-arm64.zip` accepts one file. When more than five packages have new names, that is one note.
 
-We tried this on 48 steps between releases of 24 projects on PyPI that we had not looked at before. In 7 steps 12 systems or processors had lost their packages, counted by another script from the file names. rsStepBack reported these 12 and no other. All of these packages are wheels for Python, whose names follow a rule. Names on other release pages are less regular, so expect more to be missed there.
+We tried this on 48 steps between releases of 24 projects on PyPI that we had not looked at before. In 7 steps 12 systems or processors had lost their packages, counted by another script from the file names. rsStepBack reported these 12 and no other. All of these packages are wheels for Python, whose names follow a rule. Names on other release pages are less regular. We read the names of 205 steps from 70 projects on GitHub and wrote rules for what 1.0.0 got wrong there. Then we took 120 steps from 65 other projects: 4 steps failed, and in each of them the packages named were gone.
 
 ## What counts as lost
 
@@ -361,7 +361,7 @@ result, and no other file with content. It does not write through a link that le
 
     {
       "format": 1,
-      "rsstepback": "1.0.0",
+      "rsstepback": "1.0.1",
       "result": "lost",
       "old": "tool-1.4.zip",
       "new": "tool-1.5.zip",

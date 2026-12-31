@@ -1758,6 +1758,20 @@ Harmless test with the new code: 500 pairs of folders with damaged packages, hos
 
 Not tried: release pages with other names than wheels in numbers, and packages of more than 150 MB together.
 
+## Audit of 1.0.0, 31 December 2026
+
+1.0.0 came out before its new code was read again from start to end. This was done now, and its names were tried on release pages of GitHub, which 1.0.0 had not seen.
+
+The 6 needs for a newer glibc or macOS in the second set of 1.0.0 cannot be judged one by one any more, because that list of projects was not kept. In their place: 45 projects on PyPI, up to three releases each. rsStepBack reported 142 needs for a newer glibc, libstdc++ or macOS. A script with another reader for ELF files and one of its own for macOS looked at both releases for each. 140 agreed. In the other 2 the functions are weak but the version is not marked as weak in the file, and the loader of glibc refuses such a file, so rsStepBack is right there as well.
+
+54 steps between releases of 27 projects on GitHub, with all files downloaded: 8 failed. The needs for glibc and the signature in them were read again with `readelf` and a script. No list of checksums was called wrong.
+
+Names only: 205 steps of 70 projects. A package for a rare processor counted as one for any processor, and that hid a real loss: the packages for Windows on ARM of one project. Seven more faults came from reading the code and these names. CHANGELOG.md lists them.
+
+Then 70 other projects, chosen before the repaired program ran on them. 65 have packages, 120 steps, 4 failed. The packages named were gone in all 4, once for macOS altogether. The rules changed a little afterwards, for names of signatures and for dates with a time, so 1.0.1 has no blind number of its own.
+
+Not tried: pages of other hosts than PyPI and GitHub.
+
 ## What comes after
 
 - 2.0.0, planned: Linux packages, `.deb` and `.rpm`. They are the installers rsStepBack cannot open, and they can lose things of their own: a service file, a declared dependency, a configuration file or the script that runs after installing.

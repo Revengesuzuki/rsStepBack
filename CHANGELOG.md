@@ -2,6 +2,19 @@
 
 The versions up to 0.4.6 came out before the repository became public on 31 December 2026. Dates are in UTC.
 
+## 1.0.1, 31 December 2026
+
+Repairs for `--packages`, each with a test that failed before. If you use it, please update. Without `--packages` nothing changed.
+
+- A package for a processor that rsStepBack did not know, such as `tool-linux-mips.zip`, `ppc64el` or `x32`, counted as one for any processor. Next to it, the missing package for ARM was only a warning. It knows 25 more names of processors now, and AIX, DragonFly BSD, Haiku, illumos, OpenHarmony, Plan 9 and SunOS.
+- `tool-darwin64.zip` counted as a package for Windows too, and an `.apk` for Alpine Linux had no system.
+- Packages with a whole number or a date in place of a version, such as `tool-v131-linux.zip`, were all listed under new names.
+- Lists called `SHASUMS256.txt`, `tool-SHA-256.txt` or `tool.zip.sha256.txt` were not compared.
+- A checksum was looked for under the wrong name when two folders have files with one name, when the file has only the hash, and when GitHub had put dots in the place of spaces.
+- The signature of a package with a new name was called missing.
+- More than five new names are one note.
+- In the action the message of a failed run had the number of packages in place of the number of losses.
+
 ## 1.0.0, 31 December 2026
 
 rsStepBack compares whole releases. Until now it saw one package at a time, so a release that came out without its package for macOS passed.
