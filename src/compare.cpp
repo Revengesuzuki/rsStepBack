@@ -379,6 +379,22 @@ bool never_in_system(Format format, const std::string& path) {
 bool universal_runtime(const std::string& library) { return library.starts_with("api-ms-win-crt-") || library == "ucrtbase.dll"; }
 const char* const c_runtime_of_windows = "C runtime of Windows";
 
+// Names for parts of Windows, such as api-ms-win-core-synch-l1-2-0.dll. They exist since version 7, and that one has only these 35.
+// True for all others. The names of the C runtime are not asked here.
+bool later_than_windows_7(const std::string& library) {
+    const std::string first = "api-ms-win-";
+    if (library.starts_with("ext-ms-")) return true;
+    if (!library.starts_with(first)) return false;
+    for (const char* name : {"service-core-l1-1-0.dll", "service-management-l1-1-0.dll", "service-management-l2-1-0.dll", "service-winsvc-l1-1-0.dll",
+                             "security-base-l1-1-0.dll", "security-lsalookup-l1-1-0.dll", "security-sddl-l1-1-0.dll"})
+        if (library == first + name) return false;
+    for (const char* name : {"console", "datetime", "debug", "delayload", "errorhandling", "fibers", "file", "handle", "heap", "interlocked",
+                             "io", "libraryloader", "localization", "localregistry", "memory", "misc", "namedpipe", "processenvironment",
+                             "processthreads", "profile", "rtlsupport", "string", "synch", "sysinfo", "threadpool", "ums", "util", "xstate"})
+        if (library == first + "core-" + name + "-l1-1-0.dll") return false;
+    return true;
+}
+
 // Libraries that come with a compiler. They are loaded at start or not at all, never
 // by name like a plugin.
 bool compiler_runtime(const std::string& library) {
@@ -1191,7 +1207,10 @@ private:
                 lost("library", name, name, "not needed", now);
         }
         for (const std::string& name : new_libraries)
-            add(Level::note, "library", name, "", name == c_runtime_of_windows ? "newly needed, only Windows 10 and newer always have it" : "newly needed, not in the release");
+            add(Level::note, "library", name, "",
+                name == c_runtime_of_windows ? "newly needed, only Windows 10 and newer always have it"
+                : later_than_windows_7(name) ? "newly needed, Windows 7 does not bring it"
+                                             : "newly needed, not in the release");
         if (!new_functions.empty()) {
             auto it = new_functions.begin();
             Finding f{Level::unknown, "windows", *it, "",
@@ -1265,7 +1284,8 @@ private:
             }
         }
         const auto& oldest = new_.files[now[0]].binary.subsystem;  // reported as "windows"
-        const bool for_windows_10 = oldest && *oldest >= Version{10, 0};
+        const bool for_windows_10 = oldest && *oldest >= Version{10, 0}, for_windows_8 = oldest && *oldest >= Version{6, 2};
+        const auto later = [](const std::string& l) { return !universal_runtime(l) && later_than_windows_7(l); };
         for (const size_t i : now) {
             const Binary& b = new_.files[i].binary;
             for (const Import& f : b.imports)
@@ -1283,6 +1303,10 @@ private:
                 if (b.format == Format::macho && (!l.starts_with("@rpath/") || swift_of_system(l))) continue;
                 if (universal_runtime(name)) {
                     if (!for_windows_10 && !studios.contains(140) && std::none_of(known_libraries.begin(), known_libraries.end(), universal_runtime)) libraries.insert(c_runtime_of_windows);
+                    continue;
+                }
+                if (later(name)) {
+                    if (!for_windows_8 && std::none_of(known_libraries.begin(), known_libraries.end(), later)) libraries.insert(name);
                     continue;
                 }
                 if (name.starts_with("api-ms-win-") || options_.windows.has_library(name)) continue;
