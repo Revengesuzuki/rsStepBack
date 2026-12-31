@@ -1666,6 +1666,31 @@ failing steps is a false alarm. Steps that only warn although they have a real l
 What follows, decided now: when the third limit breaks, no new rule is written for the steps of this set. Every check that gave false alarms, and was wrong in more than 1 in 10 of the steps that it failed, becomes a warning unless `--strict` is given, and README.md says so.
 There is no sixteenth set before 3.0.0.
 
+### Result of the fifteenth set
+
+All 714 files arrived with the right SHA-1, and every step finished. In 321 steps one of the releases has no program or library that the second program can read. 2 more are out because the script took a 32 or 64 in the name for a part of the version and compared the 32-bit with the 64-bit package; both fail.
+That leaves 179 steps of 58 projects.
+
+| | Result | Limit |
+| --- | ---: | ---: |
+| Steps with a real loss that fail | 7 of 11 (64%) | at least 95% |
+| Wrong results | 1 of 39 (2.6%) | at most 5% |
+| False alarms among the failing steps | 3 of 10 (30%) | at most 10% |
+
+Two limits are broken, and 10 failing steps are again fewer than 20.
+
+- False alarms: 2 `gone` in releases that have only libraries, one that nothing used and one with a new number in its name. 1 `system`, four test programs that CMake had left in a source archive.
+- Real losses that passed: 3 missing files that were warnings (a plugin for reading lines, the module for one version of Python, two tools whose settings are still there) and a static library for iOS without one processor, which is a data file for rsStepBack.
+- Undecided: 1 step that passes, where images for a circuit board are gone that a build may have left behind.
+- Wrong: a program packed with LZMA in a zip file cannot be read, and rsStepBack said that it has no version field any more. The test failed before the repair.
+
+10 of the 321 other steps fail as well, and none of them looks like a real loss: 7 `permission` for modules and examples in script languages, 2 `gone` for test programs and for a setup program that is an .msi file now, and 1 `empty` for a placeholder. They do not count above.
+
+What follows, by the rule from above: `gone` (wrong in 2 of 5 steps) and `system` (1 of 2) are warnings now. We depart from its words in two points. Two parts of `gone` stay losses, because neither gave a false alarm in this set or the two before it: the main program, by the name of the release or by `--main`,
+and a library that a file of the new release still loads or refers to. And `permission` for scripts is a warning too, because of the 7 steps that do not count. For programs it stays a loss. `empty` stays as it is, with one case.
+
+On the same steps 5 fail now, all with a real loss, and no step fails that passed before. That is no blind number. The search for the old name in other files is gone from the code, because it no longer decides anything there.
+
 ## The gate for 3.0.0
 
 The dates of 31 December 2026, which replace all earlier ones: open work until the end of 1 January 2027, only audits and repairs from 2 to 4 January, 3.0.0 and its README by 5 January, directly from 0.4.x, and the end of all work at midnight before 7 January. No date
@@ -1682,4 +1707,3 @@ loosens the gate. Before 3.0.0:
 ## Next
 
 1. The gate above, from its first point.
-2. The result of the fifteenth set.

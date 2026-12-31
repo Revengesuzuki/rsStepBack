@@ -2,17 +2,26 @@
 
 The versions up to 0.4.6 came out before the repository became public on 31 December 2026. Dates are in UTC.
 
-## 0.4.9, not published yet
+## 0.4.9, 31 December 2026
+
+This version fails the run only for losses that the files prove. A last blind trial on 179 steps between old and small programs broke two of our three limits: 3 of 10 failing steps were false alarms (30%, the limit was 10%), and 7 of 11 steps with a real loss failed (64%, the limit was 95%). 1 of 39 results was wrong. The checks behind the false
+alarms are warnings now. There is no blind number for this version.
+
+Changed. All of this still fails the run with `--strict`:
+
+- A missing program or library is a warning, unless it is the main program or a file of the new release still loads or refers to it. That another file has its name inside no longer counts.
+- It is a warning when no program or library is left for a system.
+- It is a warning when a script can no longer be started without `chmod`. For programs it stays a loss.
 
 Repaired, each with a test that failed before:
 
-- A missing program or library failed the run when its name was only a part of another word or of another file's name, or when a library had the name of the missing program.
-- Manuals and similar papers, such as `whatsnew.txt`, `COPYING` and `.pdf` files, are no longer searched for the names of missing files.
+- A program that could not be read, for example because its zip file uses LZMA, was said to have no version field any more.
+- `libpart.dll` counted as another build of a missing `part.dll`, and `demo.dll` as one of `demo.exe`.
 - Seven parts of Windows, such as `api-ms-win-core-file-l1-2-0.dll`, come to version 7 with the update that brings the C runtime. Needing one is a note now, unless the program uses a function of Windows 8 from there.
 - Needing a part of Windows that version 7 does not have is a note when another program of the last release needed such a part.
 - 1.4 and 1.4.0 count as one number for macOS and AppImages.
 - `--json` replaces only the result of an earlier run and no other JSON file.
-- A Windows program with tens of thousands of sections is refused. It took 22 seconds before, and an archive can hold many.
+- A Windows program with tens of thousands of sections is refused. One of 6 MB took 22 seconds, and an archive can hold many.
 
 ## 0.4.8, 31 December 2026
 
