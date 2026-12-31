@@ -16,12 +16,16 @@ stop() {
     say error "$1"
     exit 2
 }
+# gh keeps its files in the home folder otherwise, and reports to GitHub how it is used.
+hub() {
+    (cd "$work" && XDG_CACHE_HOME="$work/gh" XDG_STATE_HOME="$work/gh" GH_TELEMETRY=false DO_NOT_TRACK=true GH_NO_UPDATE_NOTIFIER=1 gh "$@")
+}
 
 if [ -z "$OLD" ]; then
     [ -n "$OLD_ASSET" ] || stop "Set old or old-asset."
     if [ -z "$OLD_TAG" ]; then
         # When a release starts this run, the newest one is the new release itself.
-        OLD_TAG=$(cd "$work" && gh release list --exclude-drafts --exclude-pre-releases --limit 50 --json tagName \
+        OLD_TAG=$(hub release list --exclude-drafts --exclude-pre-releases --limit 50 --json tagName \
             --jq '[.[].tagName | select(. != env.GITHUB_REF_NAME)][0] // ""') || stop "The releases could not be listed."
         if [ -z "$OLD_TAG" ]; then
             say notice "There is no earlier release, so nothing was compared."
@@ -31,7 +35,7 @@ if [ -z "$OLD" ]; then
     fi
     rm -rf "$work/last"
     mkdir -p "$work/last"
-    (cd "$work" && gh release download --pattern "$OLD_ASSET" --dir "$work/last" -- "$OLD_TAG") ||
+    hub release download --pattern "$OLD_ASSET" --dir "$work/last" -- "$OLD_TAG" ||
         stop "$OLD_ASSET could not be downloaded from $OLD_TAG."
     files=("$work/last"/*)
     [ "${#files[@]}" = 1 ] || stop "$OLD_ASSET matches ${#files[@]} files in $OLD_TAG, it must match one."
