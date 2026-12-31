@@ -67,6 +67,7 @@ grep -q "Packages compared: 1, missing: 1, new: 0" summary
 cp gh/v1.4.0/tool-1.4.0-linux.zip gh/v1.4.0/tool-1.4.0-windows-x86_64.zip
 rm gh/v1.4.0/tool-1.4.0-linux-debug.zip
 try 1 "LOST  package  tool-1.4.0-windows-x86_64.zip" PACKAGES=true NEW=dist
+try 1 "::error title=rsStepBack::Lost: 1." PACKAGES=true NEW=dist
 try 0 "Last release: v1.4.0, 1 files" PACKAGES=true NEW=dist OLD_ASSET='tool-*-linux.zip'
 try 2 "packages is" OLD=old PACKAGES=yes
 rm gh/v1.4.0/tool-1.4.0-windows-x86_64.zip
