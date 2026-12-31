@@ -1894,6 +1894,15 @@ The script was wrong twice, and we saw that only after the first results. It cut
 
 The projects had 9 broken promises among 142, which is few to judge a rule by. No promise about Enterprise Linux and none about libstdc++ alone was broken in that part. The names with a version between the ones of the table, such as `ubuntu-25.04`, were added after the trial and have tests, but no blind number.
 
+The first audit of all code after the trial found four faults, each shown by a test first:
+
+- After a broken promise that `--accept` allows, the output said that every promise holds. It said "Nothing lost" after any other accepted loss, too.
+- It said the same when no promised system could be checked at all.
+- With an old release and `--packages`, a new package that cannot be opened and had no counterpart in the old release was not mentioned.
+- A link in the folder for `--packages` could be the package for a promised system, and the promise was a loss.
+
+README.md did not name Ubuntu 26.04 for `.deb` packages. The action was tried with `packages` and `promise` together, with and without an earlier release.
+
 ## What comes after
 
 - 3.0.0: a promise instead of an old release, see above.

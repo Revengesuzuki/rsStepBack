@@ -157,10 +157,10 @@ In the action it is the input `promise`, which also works for the first release:
 | `windows` | 7, 8, 8.1, 10, 11 | a higher version in the header of a program, or for Windows 7 a library it does not have. Functions only with [`--windows-table`](#windows-versions) |
 | `macos` | any, such as 12 or 13.5 | a higher version in the Info.plist of the application, or else in the header of the program |
 
-Any other line ends with exit code 2. A promise that holds is not printed.
+Any other line ends with exit code 2. A promise that holds is not printed. Without an old release the last lines say `Every promise holds in what was checked`, or `No promise could be checked` when nothing in the release was for any of the systems. The exit code is 0 in both cases, so read that line.
 
 - A name such as `tool-ubuntu-24.04.zip` or `tool-1.5.el9.rpm` says which system a package is for, and it is only checked for that one. A `.deb` is never checked for Enterprise Linux, nor an `.rpm` for Ubuntu and Debian.
-- When a release has no program for a promised system, that is `NOT CHECKED`. With `--packages` it is a loss, because then all packages are there, unless one that cannot be opened may be for that system.
+- When a release has no program for a promised system, that is `NOT CHECKED`. With `--packages` it is a loss, because then all packages are there, unless one that cannot be opened may be for that system. Links in the folder are not followed and count as such a package.
 - Every package counts. When you offer one for new systems next to one for old systems and the names do not say so, accept it: `promise ubuntu 22.04 tool-linux.zip`. `promise ubuntu 22.04` accepts all of them.
 - Programs built for musl are `NOT CHECKED`. So is a need for glibc 2.35 on Enterprise Linux 9, because its updates have added a part of 2.35 to 2.34.
 - `macos 12` means 12.0. A program with 12.3 in its header breaks it. For Apple's own processors nothing below 11 is asked.
@@ -196,7 +196,7 @@ The files inside are compared like those of an archive, and these come on top. T
 
 These are warnings, because they are often meant: a service that is gone together with its program, a configuration file that is not brought any more, any other package that is not asked for any more, another number of a library, such as `libssl3` for `libssl1.1`, a program for Windows in the package that needs a new library, a glibc up to 2.17, another name of the package, a script that no longer does one of the things above or sets the owner of files, a `.deb` without its signature, and as `system-file` a missing menu entry or a missing file for udev, D-Bus, polkit, cron, tmpfiles or logrotate.
 
-When the versions of both packages name the same system, as `1.5.0-1.el9` and `1.5.0-1~noble` do, needing a glibc or libstdc++ that this system has is a note. rsStepBack knows Ubuntu 18.04 to 24.04, Debian 10 to 13 and Enterprise Linux 7 to 10.
+When the versions of both packages name the same system, as `1.5.0-1.el9` and `1.5.0-1~noble` do, needing a glibc or libstdc++ that this system has is a note. rsStepBack knows Ubuntu 18.04 to 24.04 and 26.04, Debian 10 to 13 and Enterprise Linux 7 to 10.
 
 rsStepBack only reads the scripts, line by line, and looks for commands such as `useradd` or `systemctl enable`. It never runs one and never installs a package. It does not follow variables or functions, so a script that does the same in another way can look like a loss, and one that has the command but never gets there passes. A script that the program itself writes or a service that it installs when it first runs is invisible.
 

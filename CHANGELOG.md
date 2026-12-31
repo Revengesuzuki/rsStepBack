@@ -12,7 +12,7 @@ rsStepBack no longer needs an old release. Write the systems on which your progr
 - `--accept` knows the name `promise`.
 - `.deb` and `.rpm` packages whose version names Ubuntu 26.04 are compared by the glibc and libstdc++ of that system.
 
-Without `--promise` nothing else changed.
+Without `--promise` one more thing changed: when a loss is accepted, the last lines say `Nothing that fails the run` and no longer `Nothing lost in what was checked`. The exit code is the same.
 
 This is not the 3.0.0 that was out for a few hours. That one, 3.0.1 and 3.0.2 held only repairs and are withdrawn, see 0.4.10. If you have one of them, fetch this release.
 
