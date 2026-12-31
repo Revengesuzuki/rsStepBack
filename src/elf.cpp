@@ -79,6 +79,9 @@ void read_elf(Bytes file, Binary& out) {
     out.format = Format::elf;
     out.arch.insert(arch_name(e));
     out.program = type == 2;
+    // NetBSD, Solaris, FreeBSD and OpenBSD. Programs for Linux have 0 or 3 here.
+    const uint8_t system = file.u8(7);
+    out.elsewhere = system == 2 || system == 6 || system == 9 || system == 12;
 
     const uint64_t headers = e.word(e.wide ? 32 : 28);
     const unsigned step = e.u16(e.wide ? 54 : 42), count = e.u16(e.wide ? 56 : 44);

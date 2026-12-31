@@ -2,6 +2,24 @@
 
 The versions up to 0.4.6 came out before the repository became public on 31 December 2026. Dates are in UTC.
 
+## 3.0.0, 31 December 2026
+
+rsStepBack no longer needs an old release. Write the systems on which your programs must start into a file, such as `ubuntu 22.04`, `enterprise linux 9`, `windows 10` or `macos 12`, and `--promise systems.txt` checks a release against it. That works for the first release, and it notices a need that grew slowly over many.
+
+- What breaks a promise is a loss with the name `promise`. README.md lists the rules under "The systems you promise".
+- With an old release the comparison runs as before, and the promise is checked next to it. With `--packages` every package is checked, and a promised system without a package is a loss.
+- The action has the input `promise`. With it, `old` and `old-asset` are not needed, and the first release of a project is checked too.
+- `--accept` knows the name `promise`.
+- `.deb` and `.rpm` packages whose version names Ubuntu 26.04 are compared by the glibc and libstdc++ of that system.
+
+Without `--promise` this changed too:
+
+- When a loss is accepted, the last lines say `Nothing that fails the run` and no longer `Nothing lost in what was checked`. The exit code is the same.
+- With `--packages`, a word such as `ios`, `android` or `wasm` in the name of a project hid the system of its packages. A missing `demo-wasm-x86_64-macos.tar.gz` was only a warning and is a loss now. An application for a phone no longer takes the place of a missing package for macOS or Linux.
+- It reads a `.tar.zst` that begins with a note, as tools that pack with several processors at once write it.
+
+This is not the 3.0.0 that was out for a few hours. That one, 3.0.1 and 3.0.2 held only repairs and are withdrawn, see 0.4.10. If you have one of them, fetch this release.
+
 ## 2.0.0, 31 December 2026
 
 rsStepBack opens packages for Linux. A `.deb` or `.rpm` that comes out without its service, or asks for a library that older systems do not have, breaks the next update for everybody. Until now rsStepBack listed such a file as `NOT CHECKED`.

@@ -27,18 +27,27 @@ case ${PACKAGES:-} in
     *) stop "packages is \"$PACKAGES\", it must be true or false." ;;
 esac
 
-if [ -z "$OLD" ]; then
-    [ -n "$OLD_ASSET" ] || stop "Set old or old-asset."
+alone=  # only the promise is checked
+if [ -z "$OLD" ] && [ -z "$OLD_ASSET" ]; then
+    [ -n "${PROMISE:-}" ] || stop "Set old or old-asset."
+    alone=1
+fi
+if [ -z "$OLD$alone" ]; then
     if [ -z "$OLD_TAG" ]; then
         # When a release starts this run, the newest one is the new release itself.
         OLD_TAG=$(hub release list --exclude-drafts --exclude-pre-releases --limit 50 --json tagName \
             --jq '[.[].tagName | select(. != env.GITHUB_REF_NAME)][0] // ""') || stop "The releases could not be listed."
-        if [ -z "$OLD_TAG" ]; then
+        if [ -z "$OLD_TAG" ] && [ -n "${PROMISE:-}" ]; then
+            say notice "There is no earlier release, so only the promise was checked."
+            alone=1
+        elif [ -z "$OLD_TAG" ]; then
             say notice "There is no earlier release, so nothing was compared."
             echo "There is no earlier release, so nothing was compared." >> "$GITHUB_STEP_SUMMARY"
             exit 0
         fi
     fi
+fi
+if [ -z "$OLD$alone" ]; then
     rm -rf "$work/last"
     mkdir -p "$work/last"
     hub release download --pattern "$OLD_ASSET" --dir "$work/last" -- "$OLD_TAG" ||
@@ -70,6 +79,7 @@ options=()
 [ -z "$NEW_VERSION" ] || options+=(--new-version "$NEW_VERSION")
 [ -z "$MAIN" ] || options+=(--main "$MAIN")
 [ -z "$ACCEPT" ] || options+=(--accept "$ACCEPT")
+[ -z "${PROMISE:-}" ] || options+=(--promise "$PROMISE")
 [ -z "$CHANGES" ] || options+=(--changes "$CHANGES")
 case $STRICT in
     true) options+=(--strict) ;;
@@ -84,7 +94,9 @@ while [ -e "$work/result-$run.txt" ]; do run=$((run + 1)); done
 result="$work/result-$run"
 
 echo "json=$result.json" >> "$GITHUB_OUTPUT"
-"$work/bin/rsstepback" "$OLD" "$NEW" --json "$result.json" ${options[@]+"${options[@]}"} 2>&1 | tee "$result.txt"
+releases=("$OLD" "$NEW")
+[ -z "$alone" ] || releases=("$NEW")
+"$work/bin/rsstepback" "${releases[@]}" --json "$result.json" ${options[@]+"${options[@]}"} 2>&1 | tee "$result.txt"
 code=${PIPESTATUS[0]}
 
 {

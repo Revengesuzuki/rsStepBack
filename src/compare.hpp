@@ -35,6 +35,8 @@ public:
     explicit Accepted(std::istream& in);
     bool version(const std::string& check, const Version& now);
     bool name(const std::string& check, const std::string& value);
+    // "promise ubuntu 22.04" stands for every file, "promise ubuntu 22.04 tool.zip" for one, by its path or its package.
+    bool promise(const std::string& system, const std::string& path, const std::string& package);
     std::vector<std::string> unused() const;
 
 private:
@@ -59,6 +61,24 @@ struct Finding {
     std::string package{};          // the file of the release it is in, only with --packages
 };
 
+struct System;
+
+// The systems on which the programs must start, one per line: "ubuntu 22.04", "windows 10".
+class Promise {
+public:
+    struct Line {
+        std::string text;  // in small letters
+        enum { linux_system, glibc, windows, macos } kind;
+        Version version;                 // of glibc, Windows or macOS
+        const System* system = nullptr;  // of the table in linux_rules.cpp
+        bool checked = false;            // a program for it was found in what was looked at so far
+        std::string reason{};            // why one was not checked
+    };
+    Promise() = default;
+    explicit Promise(std::istream& in);
+    std::vector<Line> lines;
+};
+
 struct Options {
     std::string main;  // program whose version must rise
     std::string name;  // file name of the new release, to guess the main program
@@ -68,11 +88,19 @@ struct Options {
     WindowsTable windows;
     Accepted accepted;
     bool strict = false;  // every warning is a loss
+    Promise promise;
 };
 
 // Looks up every loss in the project's own words: release notes, or the subjects
 // of the commits. The result stays the same, the line only helps to judge it.
 void mention(std::vector<Finding>& findings, std::istream& notes);
+
+// What the programs in one release need beyond the systems in Options::promise. Looks at no other release.
+std::vector<Finding> check_promise(const Release& now, Options& options, const std::string& package = {});
+// The promised systems that check_promise() found nothing for. With `whole` all packages of the release were there.
+std::vector<Finding> not_covered(Options& options, bool whole);
+// For one release without an older one.
+std::vector<Finding> check(const Release& now, Options& options);
 
 std::vector<Finding> compare(const Release& before, const Release& now, Options& options);
 

@@ -300,7 +300,18 @@ static void shared() {
     DAMAGED("16 GB", open(files(17)));
 }
 
+// Tools that pack with several processors at once put a note in front of every zstd frame.
+static void zstd_with_notes() {
+    const Data tar = make_tar({{"a", bytes("hello")}});
+    const size_t block = tar.size() << 3 | 1;  // the last block, not packed
+    Data file{0x50, 0x2a, 0x4d, 0x18, 4, 0, 0, 0, 1, 2, 3, 4, 0x28, 0xb5, 0x2f, 0xfd, 0, 0x58};
+    for (int shift = 0; shift < 24; shift += 8) file.push_back(static_cast<uint8_t>(block >> shift));
+    file.insert(file.end(), tar.begin(), tar.end());
+    CHECK(packed_tar(Bytes(file)) && open_tar(file)->read(0) == bytes("hello"));
+}
+
 int main() {
+    zstd_with_notes();
     shared();
     holes();
     gzip();

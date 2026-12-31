@@ -1845,6 +1845,82 @@ Harmless test with the last code: 2800 runs over 700 pairs of damaged packages w
 
 Not tried: packages for other processors than x86_64, and formats of other distributions.
 
+## 3.0.0: a promise instead of the last release, 31 December 2026
+
+Written before the code.
+
+Until now rsStepBack needs an old release to compare with. The first release of a project has none, and a need that grows a little with each release never looks large. A project often says in its README on which systems its program runs. With `--promise FILE` it writes that down once, and each release is checked against it, with or without an old one:
+
+    # the systems on which the program must start
+    ubuntu 22.04
+    enterprise linux 9
+    windows 10
+    macos 11
+
+    rsstepback --promise systems.txt tool-1.5.0.zip
+
+A line is `ubuntu`, `debian` or `enterprise linux` with a version that rsStepBack knows, `glibc` with a number for any other Linux, `windows` with 7, 8, 8.1, 10 or 11, or `macos` with a number. Anything else ends with exit code 2, because a line that nobody understands would be a promise that nobody checks.
+
+What breaks a promise, because the files prove it, is a loss with the name `promise`:
+
+- Linux: a program, or a library from the release that it loads at start, needs a newer glibc or libstdc++ than the system has. A copy of libstdc++ in the release counts as there. `glibc` lines say nothing about libstdc++.
+- `.deb` and `.rpm`: the package asks for a newer `libc6`, `glibc` or `libstdc++6` than the system has. A .deb is checked for Ubuntu and Debian, an .rpm for Enterprise Linux, and a package whose version names one system only for that one.
+- Windows: the number in the header of a program is higher, or it loads a library at start that this Windows does not have. Functions only with `--windows-table`, and without it the output says so.
+- macOS: the lowest version in the Info.plist or in the program is higher.
+
+A promised system for which the release has no program is `NOT CHECKED` with one package. With `--packages` it is a loss, because then all packages are there. A program for musl on a system with glibc is `NOT CHECKED` too.
+
+`--accept` and the action get `promise`. Without `--promise` nothing changes.
+
+Not promised by this: that the program works. rsStepBack reads the files and starts nothing.
+
+Before the release: real releases of projects that name their oldest systems, chosen before the program runs on them, at least 100 packages. A script with `readelf`, `objdump` and the headers of macOS files decides for each whether the promise holds. At most 1 in 20 broken promises may be wrong. Where that is not reached, the result becomes a warning or the check goes, as in 2.0.0. Two audits of the new code in a row find nothing, and the harmless test runs again.
+
+3.0.0 was the number of a withdrawn release with only repairs. CHANGELOG.md has to say that this is another one.
+
+### What was built and tried
+
+Written after the code, 31 December 2026.
+
+- A release without any program, only libraries, is checked by its libraries. The plan had called that no program.
+- Enterprise Linux 9 has glibc 2.34 with a part of 2.35, added by updates. A need for 2.35 there is `NOT CHECKED`.
+- A function that came with a later Windows 10 is `NOT CHECKED` for `windows 10`, because later versions of it have the function.
+- `ubuntu 16.04`, `ubuntu 26.04` and `debian 9` are in the table as well.
+- A package whose name says another system is not checked.
+
+The trial: 123 packages of 36 projects, chosen with their promises at 18:19 UTC, before the program ran on any of them. 4 are a single program in a .gz file, which rsStepBack does not open. Of the promises of the projects 133 held and 9 were broken. The script agreed on all. Against every system of the table: 229 broken, 226 of them confirmed, none missed. The limit was 1 wrong in 20, so the result stays a loss.
+
+The script was wrong twice, and we saw that only after the first results. It cut the output of objdump at a line that also stands near its start, so it saw no library names of Windows programs, and it took a driver for a program. The first count was 17 not confirmed and 3 missed. After the repair it was 3 and none. The 3 are a program that unpacks or loads Python 3.14 after its own start, and that one needs a library Windows 7 does not have.
+
+The projects had 9 broken promises among 142, which is few to judge a rule by. No promise about Enterprise Linux and none about libstdc++ alone was broken in that part. The names with a version between the ones of the table, such as `ubuntu-25.04`, were added after the trial and have tests, but no blind number.
+
+The first audit of all code after the trial found four faults, each shown by a test first:
+
+- After a broken promise that `--accept` allows, the output said that every promise holds. It said "Nothing lost" after any other accepted loss, too.
+- It said the same when no promised system could be checked at all.
+- With an old release and `--packages`, a new package that cannot be opened and had no counterpart in the old release was not mentioned.
+- A link in the folder for `--packages` could be the package for a promised system, and the promise was a loss.
+
+README.md did not name Ubuntu 26.04 for `.deb` packages. The action was tried with `packages` and `promise` together, with and without an earlier release.
+
+The second audit of all code found one more fault in three places, again shown by tests first. Programs for other systems in the same formats kept a promise that nobody had checked: an application for iOS the one for macOS, and an application for Android whose name does not say so, or a static program for FreeBSD, the one for Linux. With `--packages` a release without any package for the promised system passed that way. Such programs are left out now. A program for a command line on Android has no mark that we look for. It links its own C library and counts as built for musl, which is `NOT CHECKED`.
+
+The third audit began with real packages for iOS, Android, FreeBSD, NetBSD, OpenBSD and Solaris, which were only read. It found three faults, each shown by a test first:
+
+- A word in the name of a project hid the system. `demo-ios-linux.zip` counted as a package for iOS and `demo-wasm-x86_64-linux.tar.gz` as one for WebAssembly, so with `--packages` a promise for Linux was a loss although it held. Without a promise, a missing package for macOS was only a warning, because the ones for Linux seemed to be for the same system. 2.0.0 has this fault too.
+- An application for iOS or Android whose name says no system took the place of a missing package for macOS or Linux.
+- A .deb counted as checked when all programs in it were for iOS or for musl.
+
+The fourth reading covered the code for archives, compression, signatures and packages. The rest was not read again. It found four faults, each shown by a test first:
+
+- A program for Linux that brings its own `liblog.so` was taken for one for Android, and its needs were not looked at.
+- A program for Solaris without a mark kept a promise for Linux when it loads `libc.so.1`.
+- With `libc.so` the reason was musl, also for Solaris and Android. All three have a library with that name, and the output says so now.
+- A `.tar.zst` that begins with a note, as tools that pack with several processors at once write it, was refused.
+
+Main versions no longer wait for two clean audits in a row, by a decision of 1 January 2027. What can stop one is harm to somebody's files or computer, a security hole, or a wrong result of its main feature.
+
 ## What comes after
 
-- 3.0.0, planned: a promise instead of an old release. The project writes down on which systems its program must start, such as Ubuntu 22.04 or Windows 10, and each release is checked against that. It also helps with the first release, and with slow losses over several releases.
+- 3.0.0: a promise instead of an old release, see above.
+- 3.1: a second reading of the comparison and of the rules for Linux packages. A missing package for Solaris is called one for BSD when only the program inside says it. Programs in a zip file or an ordinary folder that run with the rights of their owner are not compared for that. A promise about Android or a BSD cannot be written.

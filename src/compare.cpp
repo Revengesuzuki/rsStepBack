@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "compare.hpp"
 #include "linux_rules.hpp"
+#include "packages.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cctype>
 #include <cstdio>
 #include <deque>
+#include <regex>
 #include <sstream>
 #include <string_view>
 #include <unordered_map>
@@ -2370,7 +2372,7 @@ std::optional<Version> WindowsTable::find(const Import& f) const {
 
 Accepted::Accepted(std::istream& in) {
     static const std::set<std::string> versions{"windows", "glibc", "glibcxx", "cxxabi", "macos"};
-    static const std::set<std::string> names{"arch", "signature", "signer", "system", "permission", "empty", "gone", "library", "version", "damaged", "package", "checksum", "service", "config", "script", "depends", "name", "system-file"};
+    static const std::set<std::string> names{"arch", "signature", "signer", "system", "permission", "empty", "gone", "library", "version", "damaged", "package", "checksum", "service", "config", "script", "depends", "name", "system-file", "promise"};
     int number = 0;
     for (std::string text; std::getline(in, text);) {
         ++number;
@@ -2399,6 +2401,17 @@ bool Accepted::name(const std::string& check, const std::string& value) {
         if (l.check == check && (without_versions(l.value) == without_versions(value) ||
                                  (l.value.ends_with('/') && without_versions(value).starts_with(without_versions(l.value)))))
             l.used = found = true;
+    return found;
+}
+
+bool Accepted::promise(const std::string& system, const std::string& path, const std::string& package) {
+    bool found = false;
+    for (Line& l : lines_) {
+        const std::string value = lower(l.value);
+        if (l.check != "promise" || !value.starts_with(system)) continue;
+        const std::string file = value.size() > system.size() + 1 && value[system.size()] == ' ' ? without_versions(value.substr(system.size() + 1)) : "";
+        if (value == system || (!file.empty() && (file == without_versions(lower(path)) || file == without_versions(lower(package))))) l.used = found = true;
+    }
     return found;
 }
 
@@ -2508,13 +2521,291 @@ std::array<std::set<size_t>, 2> to_close(const Release& before, const Release& n
     return out;
 }
 
+// Checks one release against the systems its project names.
+class Promised {
+public:
+    Promised(const Release& now, Options& options, const std::string& package) : now_(now, false), options_(options), package_(package), name_(lower(options.name)) {
+        now_.find_places();
+        for (const std::string& target : targets_of(options.name)) systems_.insert(target.substr(0, target.find(' ')));
+        // "app-release.apk" does not say that its libraries are for Android.
+        if (for_android(now)) systems_ = {"Android"};
+        // Nor does "demo-wasm-x86_64.zip" say for which system the tools are.
+        systems_.erase("WebAssembly");
+    }
+
+    std::vector<Finding> run() {
+        for (Promise::Line& line : options_.promise.lines) {
+            if (!meant_for(line)) continue;
+            if (line.kind == Promise::Line::windows)
+                windows(line);
+            else if (line.kind == Promise::Line::macos)
+                macos(line);
+            else
+                linux_line(line);
+        }
+        // Otherwise the promise would seem to hold for them.
+        for (const File& f : now_.files)
+            if (!f.error.empty()) add(Level::unknown, f.path, "", "could not be read: " + f.error);
+        if (!functions_.empty())
+            add(Level::unknown, functions_, "Windows",
+                options_.windows.empty() ? "the functions it uses were not looked up without --windows-table" : "uses functions that are not in the Windows table");
+        return std::move(out_);
+    }
+
+private:
+    using Line = Promise::Line;
+
+    void add(Level level, const std::string& path, const std::string& promised, const std::string& now) {
+        const auto same = std::find_if(out_.begin(), out_.end(), [&](const Finding& f) { return f.level == level && f.before == promised && f.now == now; });
+        if (same == out_.end())
+            out_.push_back({level, "promise", path, promised, now, {}, promised + '\n' + now, {}, package_});
+        else if (same->path != path && std::find(same->also.begin(), same->also.end(), path) == same->also.end())
+            same->also.push_back(path);
+    }
+    void broken(const Line& line, const std::string& path, const std::string& has, const std::string& needs) {
+        const bool accepted = options_.accepted.promise(line.text, path, package_.empty() ? options_.name : package_);
+        add(accepted ? Level::accepted : Level::lost, path, line.text + has, needs);
+    }
+
+    // A name such as tool-ubuntu-24.04.zip or tool-1.5.fc40.rpm says which system the package is for. The others get another one.
+    bool meant_for(const Line& line) const {
+        const char* const family = line.kind == Line::windows ? "Windows" : line.kind == Line::macos ? "macOS" : "Linux";
+        if (!systems_.empty() && !systems_.contains(family)) return false;
+        const PackageInfo* const info = now_.source.package();
+        if (line.kind == Line::windows || line.kind == Line::macos) return !info;
+        const std::string text = name_ + ' ' + (info ? lower(info->version) : "");
+        if (const System* const own = named_in(text)) return line.system == own;
+        // Versions that are not in the table, and other ways to write the ones that are.
+        static const std::regex numbered("(^|[^a-z])(?:(ubuntu)[-_.]?([0-9]{2}[.](?:04|10))|(debian|deb)[-_.]?([0-9]{1,2})(?![0-9]|[.][0-9])|(?:rhel|centos|rocky|rockylinux|almalinux|alma|el)[-_.]?([0-9]{1,2})(?![0-9]))");
+        if (std::smatch found; std::regex_search(text, found, numbered))
+            return line.text == (found[2].matched ? "ubuntu " + found[3].str() : found[4].matched ? "debian " + found[5].str() : "enterprise linux " + found[6].str());
+        for (const char* later : {"mantic", "oracular", "plucky", "questing", "stonking", "forky"})
+            if (text.find(later) != std::string::npos) return false;
+        for (const char* other : {"fedora", ".fc3", ".fc4", ".fc5", "suse", ".amzn", "amazonlinux", "alpine", "archlinux", ".mga", "openwrt"})
+            if (text.find(other) != std::string::npos) return false;
+        if (!line.system) return true;
+        const bool enterprise = line.text.starts_with("enterprise");
+        if (info) return info->rpm == enterprise;
+        const bool ubuntu = text.find("ubuntu") != std::string::npos, debian = text.find("debian") != std::string::npos;
+        const bool red = text.find("rhel") != std::string::npos || text.find("centos") != std::string::npos;
+        return (!ubuntu && !debian && !red) || (line.text.starts_with("ubuntu") ? ubuntu : enterprise ? red : debian);
+    }
+
+    // What has to start. A release without a program is one of libraries.
+    std::vector<size_t> files(Format format) const {
+        std::vector<size_t> programs, libraries;
+        for (size_t i = 0; i < now_.files.size(); ++i) {
+            const File& f = now_.files[i];
+            if (f.binary.format != format || f.binary.elsewhere || !f.entry->link.empty()) continue;
+            if (!f.binary.program)
+                libraries.push_back(i);
+            else if (!for_tests(f.path))
+                programs.push_back(i);
+        }
+        return programs.empty() ? libraries : programs;
+    }
+
+    // Files in it that nobody looked at.
+    void unread(Line& line, const File& f) {
+        const Binary& b = f.binary;
+        if (!b.packed.empty() && !b.packed_read) add(Level::unknown, f.path, line.text, b.packed + " put other files inside, which could not be read");
+    }
+    // The first file that could not be read is the reason when nothing else is there.
+    void nothing(Line& line) const {
+        for (const File& f : now_.files)
+            if (!f.error.empty() && line.reason.empty()) line.reason = f.path + " could not be read: " + f.error;
+    }
+
+    void linux_line(Line& line) {
+        const std::vector<size_t> all = files(Format::elf);
+        if (all.empty()) nothing(line);
+        const uint64_t cpp = line.system ? line.system->cpp : UINT64_MAX;
+        const Version glibc = line.system ? Version{2, line.system->glibc} : line.version;
+        const std::string has = line.system ? ", which has glibc " + to_string(glibc) : "";
+        // A package may have no program at all, but not only ones for another system. iPhones have .deb packages too.
+        bool meant = all.empty() && std::none_of(now_.files.begin(), now_.files.end(), [](const File& f) { return f.binary.elsewhere || lower(f.path).ends_with(".ipa"); });
+        for (const size_t i : all) {
+            const File& f = now_.files[i];
+            // The C library tells the systems apart that have programs in the same format. It is libc.so.7 for FreeBSD and libc.so.1 for Solaris.
+            const std::set<std::string>& loads = f.binary.libraries;
+            const bool shared = loads.contains("libc.so");
+            if (loads.contains("libc.so.7") || loads.contains("libc.so.1") || (shared && loads.contains("liblog.so"))) continue;
+            if (shared || std::any_of(loads.begin(), loads.end(), [](const std::string& l) { return l.starts_with("libc.musl-"); })) {
+                if (line.reason.empty()) line.reason = f.path + (shared ? " needs libc.so, the C library of musl, Android or Solaris" : " is built for musl") + ", and this system has glibc";
+                continue;
+            }
+            line.checked = meant = true;
+            unread(line, f);
+            std::pair<Version, std::string> c;
+            std::pair<uint64_t, std::string> plus;
+            for (const size_t k : now_.loaded_with(i))
+                for (const auto& [group, need] : now_.files[k].binary.needs) {
+                    if (!need.library.empty() && now_.ships(need.library, now_.files[k])) continue;  // brings its own
+                    const std::string why = need.why + (k == i ? "" : " in " + now_.files[k].path);
+                    if (group == "GLIBC" && newer(need.version, c.first)) c = {need.version, why};
+                    if (const auto number = cpp_library(group, need.version); number && *number > plus.first) plus = {*number, why};
+                }
+            if (newer(c.first, glibc)) {
+                // Red Hat has added these to 2.34 after the first release, some only in later ones.
+                if (line.text == "enterprise linux 9" && c.first == Version{2, 35})
+                    add(Level::unknown, f.path, line.text + has, "needs " + c.second + ". Updates of this system have a part of 2.35");
+                else
+                    broken(line, f.path, has, "needs " + c.second);
+            }
+            if (plus.first > cpp) broken(line, f.path, ", which has libstdc++.so.6.0." + std::to_string(cpp), "needs " + plus.second);
+        }
+        if (const PackageInfo* const info = now_.source.package(); info && line.system) {
+            const std::string need = too_new_for(*info, *line.system);
+            line.checked |= meant || !need.empty();
+            if (!need.empty())
+                broken(line, options_.name, ", which has glibc " + to_string(glibc) + " and libstdc++ of GCC " + line.system->gcc, "asks for " + need);
+        }
+    }
+
+    void windows(Line& line) {
+        const std::vector<size_t> all = files(Format::pe);
+        if (all.empty()) nothing(line);
+        const bool seven = line.version == Version{6, 1}, before_10 = line.version < Version{10, 0};
+        // The number in a header has no build. Functions do, and the first Windows 10 was build 10240.
+        const Version header{line.version[0], line.version[1]}, functions = line.version == Version{10, 0} ? Version{10, 0, 10240} : line.version;
+        for (const size_t i : all) {
+            const File& f = now_.files[i];
+            // Windows for this processor begins with version 10.
+            if (before_10 && std::none_of(f.binary.arch.begin(), f.binary.arch.end(), [](const std::string& a) { return a == "x86" || a == "x64" || a == "x86_64" || a == "any"; })) continue;
+            line.checked = true;
+            unread(line, f);
+            if (f.binary.program && f.binary.subsystem && newer(*f.binary.subsystem, header))
+                broken(line, f.path, "", "is for Windows " + to_string(*f.binary.subsystem) + " and newer, by the subsystem version in its header");
+            for (const size_t k : now_.loaded_with(i)) {
+                const Binary& b = now_.files[k].binary;
+                const std::string in = k == i ? "" : " in " + now_.files[k].path;
+                for (const std::string& l : b.libraries) {
+                    const std::string name = lower(base_name(l));
+                    if (now_.ships(l, now_.files[k])) continue;
+                    if (seven && later_part(name) && !in_runtime_update(name, b)) broken(line, f.path, "", "loads " + name + in + " at start, which this one does not have");
+                    if (before_10 && universal_runtime(name)) add(Level::note, f.path, line.text, "needs the C runtime of Windows 10, which this one has after an update");
+                }
+                for (const Import& used : b.imports) {
+                    if (now_.ships(used.library, now_.files[k]) || c_runtime(used.library)) continue;
+                    const auto first = options_.windows.find(used);
+                    if (!first) {
+                        if (functions_.empty()) functions_ = f.path;
+                    } else if (newer(*first, functions)) {
+                        const std::string needs = "uses " + used.name + " from " + used.library + in + ", which is there since " + to_string(*first);
+                        // Later versions of Windows 10 can have it.
+                        if (line.version == Version{10, 0} && newer(Version{10, 0, 22000}, *first))
+                            add(Level::unknown, f.path, line.text, needs);
+                        else
+                            broken(line, f.path, "", needs);
+                    }
+                }
+            }
+        }
+    }
+
+    void macos(Line& line) {
+        const std::vector<size_t> all = files(Format::macho);
+        if (all.empty()) nothing(line);
+        for (const size_t i : all) {
+            const File& f = now_.files[i];
+            line.checked = true;
+            unread(line, f);
+            // The Finder goes by the Info.plist of the application, for everything in it.
+            if (const size_t app = f.path.find(".app/Contents/"); app != std::string::npos) {
+                const std::string plist = f.path.substr(0, app + 14) + "Info.plist";
+                if (const auto named = plist_number(now_.text_of(plist), "LSMinimumSystemVersion")) {
+                    if (newer(*named, line.version)) broken(line, plist, "", "is for macOS " + to_string(*named) + " and newer");
+                    continue;
+                }
+            }
+            for (const auto& [group, need] : f.binary.needs) {
+                if (!group.starts_with("macOS") || group.ends_with(packed_later)) continue;
+                // The first one for these processors is 11.
+                const Version oldest = group.find("arm64") != std::string::npos && newer(Version{11}, line.version) ? Version{11} : line.version;
+                if (newer(need.version, oldest)) broken(line, f.path, "", "is for macOS " + to_string(need.version) + " and newer, by the header for " + group.substr(6));
+            }
+        }
+    }
+
+    Side now_;
+    Options& options_;
+    const std::string package_, name_;
+    std::set<std::string> systems_;  // that the name of the release names
+    std::string functions_;          // a program for Windows with functions that were not looked up
+    std::vector<Finding> out_;
+};
+
 }  // namespace
 
-std::vector<Finding> compare(const Release& before, const Release& now, Options& options) {
+Promise::Promise(std::istream& in) {
+    static const std::map<std::string, Version> windows{{"7", {6, 1}}, {"8", {6, 2}}, {"8.1", {6, 3}}, {"10", {10, 0}}, {"11", {10, 0, 22000}}};
+    int number = 0;
+    for (std::string text; std::getline(in, text);) {
+        ++number;
+        // Any number of spaces, and small or large letters.
+        std::istringstream words(lower(text));
+        std::string name, last;
+        for (std::string word; words >> word;) {
+            if (!last.empty()) name += (name.empty() ? "" : " ") + last;
+            last = word;
+        }
+        if (last.empty() || (name.empty() ? last : name)[0] == '#') continue;
+        const auto version = parse_version(last);
+        Line line{name + ' ' + last, Line::linux_system, version.value_or(Version{}), system_called(name + ' ' + last)};
+        bool good = line.system != nullptr;
+        if (name == "glibc") {
+            line.kind = Line::glibc, good = version && version->size() > 1;
+        } else if (name == "macos") {
+            line.kind = Line::macos, good = version.has_value();
+        } else if (const auto it = windows.find(last); name == "windows" && it != windows.end()) {
+            line.kind = Line::windows, line.version = it->second, good = true;
+        }
+        if (!good) throw Damaged("line " + std::to_string(number) + ": \"" + text + "\" is no system that rsStepBack knows");
+        if (std::any_of(lines.begin(), lines.end(), [&](const Line& l) { return l.text == line.text; })) throw Damaged("line " + std::to_string(number) + ": \"" + line.text + "\" is there twice");
+        lines.push_back(std::move(line));
+    }
+    // Such a file would promise nothing and look as if everything held.
+    if (lines.empty()) throw Damaged("names no system");
+}
+
+std::vector<Finding> check_promise(const Release& now, Options& options, const std::string& package) {
+    return options.promise.lines.empty() ? std::vector<Finding>{} : Promised(now, options, package).run();
+}
+
+std::vector<Finding> not_covered(Options& options, bool whole) {
+    std::vector<Finding> out;
+    for (const Promise::Line& line : options.promise.lines) {
+        if (line.checked) continue;
+        const bool gone = whole && line.reason.empty();
+        const Level level = !gone ? Level::unknown : options.accepted.promise(line.text, "(release)", "") ? Level::accepted : Level::lost;
+        out.push_back({level, "promise", "(release)", line.text, line.reason.empty() ? "has no program for it" : line.reason, {}, {}, {}});
+    }
+    return out;
+}
+
+std::vector<Finding> check(const Release& now, Options& options) {
+    std::vector<Finding> out = check_promise(now, options);
+    for (Finding& f : not_covered(options, false)) out.push_back(std::move(f));
+    for (const std::string& line : options.accepted.unused()) out.push_back({Level::note, "accept", line, "", "this line matched nothing and can go", {}, {}, {}});
+    std::stable_sort(out.begin(), out.end(), [](const Finding& a, const Finding& b) { return a.level < b.level; });
+    return out;
+}
+
+static std::vector<Finding> compare_files(const Release& before, const Release& now, Options& options) {
     // When only one of two AppImages can be read, the programs in front are all there is to compare.
     if (const auto [a, b] = to_close(before, now); !a.empty() || !b.empty())
         return Comparison(Closed(before, a), Closed(now, b), options).run();
     return Comparison(before, now, options).run();
+}
+
+std::vector<Finding> compare(const Release& before, const Release& now, Options& options) {
+    if (options.promise.lines.empty()) return compare_files(before, now, options);
+    // First, so that the lines for it in --accept count as used.
+    std::vector<Finding> out = check_promise(now, options);
+    for (Finding& f : not_covered(options, false)) out.push_back(std::move(f));
+    for (Finding& f : compare_files(before, now, options)) out.push_back(std::move(f));
+    std::stable_sort(out.begin(), out.end(), [](const Finding& a, const Finding& b) { return a.level < b.level; });
+    return out;
 }
 
 }  // namespace rsb

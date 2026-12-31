@@ -7,6 +7,7 @@
 #include <map>
 #include <optional>
 #include <regex>
+#include <utility>
 
 namespace fs = std::filesystem;
 
@@ -97,6 +98,7 @@ bool covers(const std::string& a, const std::string& b) {
 std::set<std::string> look_inside(const Release& release, const std::set<std::string>& named) {
     if (!named.empty() && std::all_of(named.begin(), named.end(), [](const std::string& t) { return t.find(' ') != std::string::npos; })) return named;
     std::set<std::string> out;
+    const bool android = for_android(release);
     for (size_t i = 0; i < release.entries().size(); ++i) {
         const Entry& e = release.entries()[i];
         if (!e.link.empty() || e.same != no_entry) continue;
@@ -105,7 +107,7 @@ std::set<std::string> look_inside(const Release& release, const std::set<std::st
             const auto data = release.read(i);
             const Binary b = read_binary(Bytes(data), false);
             if (b.format == Format::none) continue;
-            const std::string system = b.format == Format::pe ? "Windows" : b.format == Format::macho ? "macOS" : "Linux";
+            const std::string system = b.format == Format::pe ? "Windows" : b.format == Format::macho ? (b.elsewhere ? "iOS" : "macOS") : android ? "Android" : b.elsewhere ? "BSD" : "Linux";
             for (std::string arch : b.arch) {
                 if (arch == "any") continue;
                 if (arch == "x64") arch = "x86_64";
@@ -159,7 +161,7 @@ public:
     Packages(const fs::path& before, const fs::path& now, Options& options, PackageCount& count) : options_(options), count_(count) {
         roots_[0] = before, roots_[1] = now;
         const bool given = !options_.old_version.empty() || !options_.new_version.empty();
-        for (size_t side = 0; side < 2; ++side) {
+        for (size_t side = before.empty() ? 1 : 0; side < 2; ++side) {
             try {
                 files_[side] = list(roots_[side], links_[side]);
             } catch (const Damaged& e) {
@@ -186,9 +188,17 @@ public:
         }
     }
 
+    // Without an older release.
+    std::vector<Finding> run_alone() {
+        for (const std::string& name : links_[1]) add(Level::unknown, "package", name, "", "a link, which is not followed");
+        promises(true);
+        return finish(options_.strict);
+    }
+
     std::vector<Finding> run() {
         for (const std::string& name : links_[1]) add(Level::unknown, "package", name, "", "a link, which is not followed");
         match();
+        promises(false);
         const bool strict = options_.strict;
         const std::string old_version = options_.old_version, new_version = options_.new_version;
         for (const auto& [a, b] : pairs_) {
@@ -199,6 +209,11 @@ public:
         }
         missing();
         checksums();
+        return finish(strict);
+    }
+
+private:
+    std::vector<Finding> finish(bool strict) {
         for (const std::string& line : options_.accepted.unused()) add(Level::note, "accept", line, "", "this line matched nothing and can go");
         if (strict)
             for (Finding& f : out_)
@@ -207,7 +222,41 @@ public:
         return std::move(out_);
     }
 
-private:
+    // The reason for every system that a package nobody could look into may be for.
+    void unseen(const std::set<std::string>& targets, const std::string& why) {
+        for (Promise::Line& line : options_.promise.lines) {
+            const std::string system = line.kind == Promise::Line::windows ? "Windows" : line.kind == Promise::Line::macos ? "macOS" : "Linux";
+            if (line.reason.empty() && (targets.empty() || std::any_of(targets.begin(), targets.end(), [&](const std::string& t) { return system_of(t) == system; })))
+                line.reason = why;
+        }
+    }
+
+    // Every package of the new release, also one that the old release did not have.
+    void promises(bool alone) {
+        if (options_.promise.lines.empty()) return;
+        const std::string given = options_.name;
+        for (size_t i = 0; i < files_[1].size(); ++i) {
+            const File& f = files_[1][i];
+            if (f.kind != Kind::package) continue;
+            if (alone) ++count_.compared;
+            std::string problem;
+            bool broken = false;
+            const auto release = open(f, problem, broken);
+            options_.name = f.name;
+            if (release) {
+                for (Finding& found : check_promise(*release, options_, f.name)) out_.push_back(std::move(found));
+                continue;
+            }
+            // pair() says it for the others.
+            if (alone || !taken_new_.contains(i)) add(Level::unknown, "package", f.name, "", "could not be opened: " + problem);
+            unseen(f.targets, f.name + " could not be opened: " + problem);
+        }
+        for (const std::string& name : links_[1])
+            if (kind_of(name) == Kind::package) unseen(targets_of(name), name + " is a link, which is not followed");
+        options_.name = given;
+        for (Finding& found : not_covered(options_, true)) out_.push_back(std::move(found));
+    }
+
     void add(Level level, std::string check, std::string path, std::string before, std::string now) {
         out_.push_back({level, std::move(check), std::move(path), std::move(before), std::move(now), {}, {}, {}, {}});
     }
@@ -372,7 +421,11 @@ private:
         const std::string own[2] = {version_in(x.name), version_in(y.name)};
         if (!own[0].empty() && !own[1].empty() && own[0] != own[1]) options_.old_version = own[0], options_.new_version = own[1];
         options_.name = y.name;
-        for (Finding& f : compare(*a, *b, options_)) {
+        // promises() has looked at the whole release already.
+        const Promise promise = std::exchange(options_.promise, {});
+        std::vector<Finding> found = compare(*a, *b, options_);
+        options_.promise = promise;
+        for (Finding& f : found) {
             if (f.check == "accept") continue;  // another package can need the line
             f.package = y.name;
             out_.push_back(std::move(f));
@@ -539,25 +592,30 @@ Kind kind_of(const std::string& name) {
 std::set<std::string> targets_of(const std::string& name, const std::string& system) {
     std::string n = lower(name);
     for (size_t at = n.find("darwin"); at != std::string::npos; at = n.find("darwin")) n.replace(at, 6, "macos");  // it has "win" inside
+    // "aarch64-linux-android" is no Linux, "demo-android-linux" is.
+    for (const char* triple : {"linux-android", "linux_android", "linux-ohos", "linux_ohos"})
+        for (size_t at = n.find(triple); at != std::string::npos; at = n.find(triple)) n.erase(at, 6);
     std::set<std::string> systems, archs;
     // Whole words only, with neither a letter nor a digit next to them.
     const auto any = [&](std::initializer_list<const char*> words) { return word(n, words, true); };
     if (n.find("windows") != std::string::npos || word(n, {"win", "msvc", "mingw", "cygwin"}) || has(n, {"win32", "win64"}) || any({"winx64", "winx86", "winarm64"}) ||
         ends(n, {".exe", ".msi", ".msix", ".appx", ".msixbundle"}))
         systems.insert("Windows");
-    if (has(n, {"macos", "osx"}) || word(n, {"mac", "apple"}) || any({"macx64", "macarm64"}) || n.ends_with(".dmg")) systems.insert("macOS");
+    const bool ios = word(n, {"ios", "iphoneos", "iphonesimulator"}), tvos = word(n, {"tvos", "watchos", "visionos"});
+    if (has(n, {"macos", "osx"}) || word(n, {"mac"}) || (word(n, {"apple"}) && !ios && !tvos) || any({"macx64", "macarm64"}) || n.ends_with(".dmg")) systems.insert("macOS");
     if (n.find("linux") != std::string::npos || word(n, {"ubuntu", "debian", "fedora", "centos", "alpine", "rhel"}) || ends(n, {".deb", ".rpm", ".appimage", ".snap", ".flatpak", ".pkg.tar.zst", ".pkg.tar.xz"})) systems.insert("Linux");
     for (const char* other : {"FreeBSD", "OpenBSD", "NetBSD", "Android", "Solaris", "DragonFly", "illumos"})
-        if (n.find(lower(other)) != std::string::npos) systems.erase("Linux"), systems.insert(other);
+        if (n.find(lower(other)) != std::string::npos) systems.insert(other);
     if (word(n, {"sunos"})) systems.insert("Solaris");
     if (word(n, {"openindiana", "omnios", "smartos"})) systems.insert("illumos");
     if (word(n, {"haiku"})) systems.insert("Haiku");
     if (word(n, {"aix"})) systems.insert("AIX");
     if (any({"plan9"})) systems.insert("Plan 9");
-    if (word(n, {"ohos", "openharmony"})) systems.erase("Linux"), systems.insert("OpenHarmony");
-    if (word(n, {"wasm", "wasi", "wasm32", "emscripten", "pyodide"})) systems.clear(), systems.insert("WebAssembly");
-    if (word(n, {"ios", "iphoneos", "iphonesimulator"})) systems.clear(), systems.insert("iOS");
-    if (word(n, {"tvos", "watchos", "visionos"})) systems.clear(), systems.insert("tvOS, watchOS or visionOS");
+    if (word(n, {"ohos", "openharmony"})) systems.insert("OpenHarmony");
+    if (ios) systems.insert("iOS");
+    if (tvos) systems.insert("tvOS, watchOS or visionOS");
+    // Tools for it, such as "demo-wasm-linux.zip", have the word in their own name.
+    if (systems.empty() && word(n, {"wasm", "wasi", "wasm32", "emscripten", "pyodide"})) systems.insert("WebAssembly");
 
     if (has(n, {"x86_64", "x86-64", "amd64", "win64"}) || any({"x64", "x8664", "x86.64", "winx64", "macx64", "linuxx64"}) || has(n, {"-64bit", "linux64", "macos64", "mac64", "osx64"})) archs.insert("x86_64");
     if (has(n, {"aarch64", "arm64", "aarch_64"}) || any({"armv8", "armv8l"})) archs.insert("aarch64");
@@ -601,6 +659,10 @@ std::set<std::string> targets_of(const std::string& name, const std::string& sys
         for (const std::string& arch : archs) out.insert(of + ' ' + arch);
     }
     return out;
+}
+
+bool for_android(const Release& release) {
+    return std::any_of(release.entries().begin(), release.entries().end(), [](const Entry& e) { return e.path == "AndroidManifest.xml" || e.path == "base/manifest/AndroidManifest.xml"; });
 }
 
 std::string common_version(const std::vector<std::string>& names) {
@@ -663,6 +725,8 @@ std::string package_key(const std::string& name, const std::string& version) {
     static const std::regex stage("#[-._+~]?(alpha|beta|preview|pre|post|rc|dev|nightly|a|b)[-._]?[0-9]*(?![a-z0-9])");
     return std::regex_replace(out, stage, "#");
 }
+
+std::vector<Finding> check_packages(const fs::path& now, Options& options, PackageCount& count) { return Packages({}, now, options, count).run_alone(); }
 
 std::vector<Finding> compare_packages(const fs::path& before, const fs::path& now, Options& options, PackageCount& count) {
     return Packages(before, now, options, count).run();
