@@ -17,10 +17,12 @@ std::string utf8(const fs::path& p) {
     return {s.begin(), s.end()};
 }
 
-std::vector<uint8_t> read_file(const fs::path& path, uint64_t limit) {
+// A file without content can claim any size, and all of `most` would go into memory.
+std::vector<uint8_t> read_file(const fs::path& path, uint64_t limit, uint64_t most) {
     std::ifstream in(path, std::ios::binary);
     if (!in) throw Damaged("cannot be opened");
     const uint64_t size = std::min<uint64_t>(fs::file_size(path), limit);
+    if (size > most) throw Unsupported("larger than " + std::to_string(most >> 20) + " MB");
     std::vector<uint8_t> out(static_cast<size_t>(size));
     in.read(reinterpret_cast<char*>(out.data()), static_cast<std::streamsize>(size));
     if (static_cast<uint64_t>(in.gcount()) != size) throw Damaged("cannot be read to the end");
@@ -51,7 +53,7 @@ public:
         // A link holds its target, as in an archive. It can lead to a folder, out of the release or to a pipe.
         if (const std::string& link = entries_.at(index).link; !link.empty())
             return {link.begin(), link.begin() + static_cast<std::ptrdiff_t>(std::min<uint64_t>(limit, link.size()))};
-        return read_file(files_.at(index), limit);
+        return read_file(files_.at(index), limit, uint64_t{2} << 30);  // as in a zip file
     }
 
 #ifdef _WIN32
@@ -173,7 +175,8 @@ std::unique_ptr<Release> open_release(const fs::path& path) {
     if (fs::is_directory(path)) return open_images(std::make_unique<Folder>(path));
     if (!fs::exists(path)) throw Damaged("does not exist");
     if (!fs::is_regular_file(path)) throw Damaged("neither a folder nor a regular file");
-    auto data = read_file(path, UINT64_MAX);
+    constexpr uint64_t most = uint64_t{4} << 30;
+    auto data = read_file(path, UINT64_MAX, most);
     std::string problem = is_appimage(Bytes(data)) ? "not a squashfs image" : "";
     if (const auto at = find_image(Bytes(data))) {
         std::vector<uint8_t> start(data.begin(), data.begin() + static_cast<std::ptrdiff_t>(*at));
@@ -181,7 +184,7 @@ std::unique_ptr<Release> open_release(const fs::path& path) {
             return std::make_unique<Images>(std::make_unique<Single>("AppImage runtime", std::move(start)),
                                             open_squashfs(std::move(data), *at));
         } catch (const Unsupported& unsupported) {
-            data = read_file(path, UINT64_MAX), problem = unsupported.what();  // only the program in front can be compared
+            data = read_file(path, UINT64_MAX, most), problem = unsupported.what();  // only the program in front can be compared
         }
     }
     if (looks_like_binary(Bytes(data))) {

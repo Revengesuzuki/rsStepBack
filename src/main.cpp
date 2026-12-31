@@ -70,7 +70,9 @@ std::string clean(const std::string& text) {
         // U+0080 to U+009F are control characters too, and have two bytes in UTF-8.
         const bool second = byte >= 0x80 && byte < 0xa0 && out.ends_with('\xc2');
         if (second) out.pop_back();
-        out += second || byte < 32 || byte == 127 ? '?' : c;
+        // GitHub and Azure run "##[" and "##vso[" as a command, wherever they are in a line of the log.
+        const bool command = c == '[' && (out.ends_with("##") || out.ends_with("##vso"));
+        out += second || command || byte < 32 || byte == 127 ? '?' : c;
     }
     return out;
 }
@@ -91,7 +93,12 @@ void print(const rsb::Finding& f) {
 std::istringstream open_text(const std::string& path) {
     std::ifstream in(as_path(path), std::ios::binary);
     if (!in || std::filesystem::is_directory(as_path(path))) throw rsb::Damaged(path + ": cannot be opened");
-    std::string text{std::istreambuf_iterator<char>(in), {}};
+    // It may be a pipe, so its size is not known. A link can also lead to one without an end.
+    std::string text;
+    for (char part[65536]; in.read(part, sizeof part), in.gcount() > 0;) {
+        text.append(part, static_cast<size_t>(in.gcount()));
+        if (text.size() > size_t{64} << 20) throw rsb::Damaged(path + ": has more than 64 MB");
+    }
     if (text.starts_with("\xff\xfe") || text.starts_with("\xfe\xff")) throw rsb::Damaged(path + ": is UTF-16, save it as UTF-8");
     if (text.starts_with("\xef\xbb\xbf")) text.erase(0, 3);
     return std::istringstream(std::move(text));
@@ -117,7 +124,11 @@ std::string version_of(const std::string& path, const rsb::Release& release) {
 
 // A file with content that is not the result of an earlier run, by its first lines in to_json().
 bool other_file(const std::string& path) {
-    if (path.empty() || !std::filesystem::is_regular_file(as_path(path))) return false;
+    if (path.empty()) return false;
+    const auto type = std::filesystem::status(as_path(path)).type();
+    // Writing to a link that leads nowhere would make a file in a place nobody named.
+    if (type == std::filesystem::file_type::not_found) return std::filesystem::is_symlink(as_path(path));
+    if (type != std::filesystem::file_type::regular) return false;
     std::ifstream in(as_path(path), std::ios::binary);
     if (!in) return true;  // nobody can tell what it is
     std::string start(64, '\0');
