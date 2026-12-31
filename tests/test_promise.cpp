@@ -2,6 +2,7 @@
 // One release against the systems its project names. Each rule with a release that breaks it and one that does not.
 #include <filesystem>
 #include <fstream>
+#include <tuple>
 
 #include "compare_run.hpp"
 #include "linux_samples.hpp"
@@ -143,7 +144,24 @@ static void packages_for_linux() {
     CHECK(is(held(make_deb(o), "ubuntu 22.04", "tool.deb"), ""));
     o.needs = {"libc6 (>= 2.36)"}, o.version = "1.4.0-1~noble";
     CHECK(is(held(make_deb(o), "ubuntu 22.04\nubuntu 24.04", "tool.deb"), "?", "| ubuntu 22.04 |"));
-    o.needs = {"glibc >= 2.38"}, o.version = "1.4.0-1";
+    // The package itself counts for a promise only when a program in it does, or when it has none. iPhones have .deb packages too.
+    o.needs = {"libc6 (>= 2.17)"}, o.version = "1.4.0-1";
+    o.files = {{"Applications/Tool.app/Tool", built_for(2), 0755}};
+    CHECK(is(held(make_deb(o), "ubuntu 22.04", "tool.deb"), "?", "has no program for it"));
+    o.files = {{"var/tmp/Tool.ipa", bytes_of("x"), 0644}};
+    CHECK(is(held(make_deb(o), "ubuntu 22.04", "tool.deb"), "?", "has no program for it"));
+    ElfOptions musl;
+    musl.library = "libc.musl-x86_64.so.1", musl.versions = {};
+    o.files = {{"usr/bin/tool", make_elf(musl), 0755}};
+    CHECK(is(held(make_deb(o), "ubuntu 22.04", "tool.deb"), "?", "is built for musl"));
+    o.files.push_back({"usr/bin/other", elf("GLIBC_2.17"), 0755});
+    CHECK(is(held(make_deb(o), "ubuntu 22.04", "tool.deb"), ""));
+    o.files = {{"usr/bin/tool", bytes_of("#!/bin/sh\n"), 0755}};
+    CHECK(is(held(make_deb(o), "ubuntu 22.04", "tool.deb"), ""));
+    o.needs = {"libc6 (>= 2.36)"}, o.files = {{"usr/bin/tool", make_elf(musl), 0755}};
+    CHECK(is(held(make_deb(o), "ubuntu 22.04", "tool.deb"), "L", "asks for libc6 (>= 2.36)"));
+    o.files = {{"usr/bin/tool", elf("GLIBC_2.17"), 0755}};
+    o.needs = {"glibc >= 2.38"};
     CHECK(is(held(make_rpm(o), "enterprise linux 9", "tool.rpm"), "L", "asks for glibc >= 2.38"));
     CHECK(is(held(make_rpm(o), "enterprise linux 10\n", "tool.rpm"), ""));
     CHECK(is(held(make_rpm(o), "ubuntu 24.04", "tool.rpm"), "?"));
@@ -256,6 +274,20 @@ static void whole() {
     CHECK(is(run_on(one, "macos 11", "promise macos 11"), "A"));
     const fs::path phones = folder("phones", {{"app-1.4.apk", make_zip({{"AndroidManifest.xml", bytes_of("x")}, {"lib/arm64-v8a/libtool.so", elf("GLIBC_2.17", false)}})}, {"app-1.4.ipa", make_zip({{"Payload/Tool.app/Tool", built_for(2)}})}});
     CHECK(is(run_on(phones, "ubuntu 22.04\nmacos 12"), "LL", "has no program for it"));
+    // Words such as "ios" or "wasm" in the name of the project say nothing about the system.
+    const fs::path tools = folder("tools", {{"demo-ios-linux.zip", old_enough}, {"demo-ios-mac.zip", make_zip({{"tool", mac(11)}})}});
+    CHECK(is(run_on(tools, "ubuntu 22.04\nmacos 11"), ""));
+    CHECK(is(run_on(folder("wasm", {{"demo-wasm-1.4.0-x86_64-linux.zip", too_new}}), "ubuntu 22.04"), "L", "needs GLIBC_2.38"));
+    CHECK(is(run_on(folder("plain", {{"demo-wasm-1.4.0-x86_64.zip", too_new}}), "ubuntu 22.04"), "L", "needs GLIBC_2.38"));
+    // An application for a phone does not take the place of the package for macOS or Linux.
+    for (const auto& [desktop, content, phone, inside] : std::vector<std::tuple<std::string, Data, std::string, Data>>{
+             {"macos", make_zip({{"tool", mac(11)}}), ".ipa", make_zip({{"Payload/Tool.app/Tool", built_for(2)}})},
+             {"linux", old_enough, ".aab", make_zip({{"base/manifest/AndroidManifest.xml", bytes_of("x")}, {"base/lib/x86_64/libtool.so", elf("GLIBC_2.17", false)}})}}) {
+        Options plain;
+        PackageCount missing;
+        const auto left = compare_packages(folder("old-" + desktop, {{"tool-1.3-" + desktop + ".zip", content}, {"app-1.3" + phone, inside}}), folder("new-" + desktop, {{"app-1.4" + phone, inside}}), plain, missing);
+        CHECK(std::count_if(left.begin(), left.end(), [](const Finding& f) { return f.check == "package" && f.level == Level::lost; }) == 1);
+    }
     // Unless it is in a file that cannot be opened.
     const fs::path two = folder("two", {{"tool-1.4-linux.zip", too_new}, {"tool-1.4.dmg", bytes_of("something else")}});
     CHECK(is(run_on(two, "macos 11"), "??", "tool-1.4.dmg could not be opened"));

@@ -56,6 +56,13 @@ int main() {
              {"tool-haiku-amd64.zip", "Haiku x86_64"}, {"tool-plan9-386.zip", "Plan 9 x86"}, {"tool-illumos-amd64.zip", "illumos x86_64"},
              {"twin_tool-linux-x64.zip", "Linux x86_64"}, {"tool-v1.4-x86.64.AppImage", "Linux x86_64"}})
         if (targets_of(name) != Set{target}) ++failures, std::cerr << name << ": " << (targets_of(name).empty() ? "nothing" : *targets_of(name).begin()) << '\n';
+    // Tools that work with phones or WebAssembly have those words in their own names.
+    CHECK(targets_of("demo-ios-linux.zip").contains("Linux") && targets_of("demo-ios-win.zip").contains("Windows") && targets_of("demo-ios-mac.zip").contains("macOS"));
+    CHECK(targets_of("demo-wasm-1.4.0-x86_64-linux.tar.gz") == Set{"Linux x86_64"} && targets_of("demo-wasi-24.0-arm64-macos.tar.gz") == Set{"macOS aarch64"});
+    CHECK(targets_of("demo-android-1.4-linux-x86_64.zip").contains("Linux x86_64") && targets_of("demo-android_1.4_amd64.deb").contains("Linux x86_64"));
+    CHECK(targets_of("tool-aarch64-linux-android.zip") == Set{"Android aarch64"} && targets_of("tool-aarch64-apple-ios.zip") == Set{"iOS aarch64"});
+    CHECK(targets_of("tool-armv7-linux-androideabi.zip") == Set{"Android arm"} && targets_of("tool-aarch64-unknown-linux-ohos.zip") == Set{"OpenHarmony aarch64"});
+    CHECK(targets_of("tool-wasm32-wasi.zip") == Set{"WebAssembly"} && targets_of("tool-ios.zip") == Set{"iOS"} && targets_of("tool-tvos.zip") == Set{"tvOS, watchOS or visionOS"});
     CHECK(targets_of("charm-1.4.zip").empty() && targets_of("winner.zip").empty() && targets_of("tool.jar").empty());
     CHECK(kind_of("SHA256SUMS") == Kind::checksum && kind_of("tool.zip.sig") == Kind::checksum && kind_of("latest-mac.yml") == Kind::update);
     for (const char* name : {"SHASUMS256.txt", "tool-1.4-SHA-256.txt", "tool.zip.sha256.txt", "tool_1.4_checksums.txt", "SHA1SUMS", "tool.zip.sha384", "SHA2-256SUMS", "tool.deb.gpgsig", "tool.zip.minisig2", "release.pub"}) CHECK(kind_of(name) == Kind::checksum);
