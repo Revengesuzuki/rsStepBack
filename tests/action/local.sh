@@ -33,7 +33,7 @@ try() {  # exit code, text in the output, variables...
     : > summary
     env PATH="$PWD/bin:$PATH" RUNNER_TEMP="$PWD/temp" GITHUB_OUTPUT=output GITHUB_STEP_SUMMARY=summary \
         GITHUB_REF_NAME=v1.5.0 GITHUB_REF_TYPE=tag RELEASES="v1.5.0 v1.4.0" OLD= NEW=new OLD_ASSET= OLD_TAG= MAIN=none \
-        OLD_VERSION= NEW_VERSION= ACCEPT= CHANGES= WINDOWS_TABLE= "$@" bash "$script" > log 2>&1 || code=$?
+        OLD_VERSION= NEW_VERSION= ACCEPT= CHANGES= STRICT= WINDOWS_TABLE= "$@" bash "$script" > log 2>&1 || code=$?
     if [ "$code" != "$want" ] || ! grep -qF -- "$text" log; then
         echo "$*: exit code $code, expected $want and \"$text\""
         head -n 20 log
@@ -63,6 +63,11 @@ try 0 "ACCEPTED  gone  tool" OLD=old NEW=bad ACCEPT=accept.txt WINDOWS_TABLE=tab
 try 1 "said Remove tool" OLD=old NEW=bad CHANGES=changes.txt
 try 1 "still contains $version, not 9.9.9" OLD=old MAIN=tool OLD_VERSION="v$version" NEW_VERSION=9.9.9
 try 2 "is not function, library, version" OLD=old WINDOWS_TABLE=accept.txt
+
+# strict reaches the program too. What it does is tested in cli.cmake.
+try 2 "it must be true or false" OLD=old STRICT=yes
+try 0 "Nothing lost" OLD=old STRICT=false
+try 0 "Nothing lost" OLD=old STRICT=true
 
 # GitHub drops a summary of more than 1 MiB. Many short lines are the worst case.
 cat > temp/rsstepback/bin/rsstepback <<'END'
