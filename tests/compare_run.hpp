@@ -10,7 +10,9 @@
 
 using namespace rsb;
 
+// With --strict, so that every rule shows. See test_doubt.cpp for the runs without it.
 inline std::vector<Finding> run(const std::vector<ZipItem>& a, const std::vector<ZipItem>& b, Options o = {}) {
+    o.strict = true;
     return compare(*release(a), *release(b), o);
 }
 inline const Finding* find(const std::vector<Finding>& all, Level level, const std::string& check) {

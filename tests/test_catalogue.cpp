@@ -640,6 +640,7 @@ static void nobody_names_it() {
     const std::string stored = "step back";
     *std::find_end(zip.begin(), zip.end(), stored.begin(), stored.end()) ^= 1;
     Options copy = o;
+    copy.strict = true;
     const auto before = release({tool, stray});
     CHECK(lost(compare(*before, *release(without), copy)) == 0);
     CHECK(lost(compare(*before, *open_zip(zip), copy)) == 1);
@@ -722,6 +723,7 @@ static void whole_folder() {
     const std::string stored = "step back";
     *std::find_end(zip.begin(), zip.end(), stored.begin(), stored.end()) ^= 1;
     Options copy = o;
+    copy.strict = true;
     const auto r3 = compare(*release(folder({"red.dll", "green.dll", "blue.dll"})), *open_zip(zip), copy);
     CHECK(std::count_if(r3.begin(), r3.end(), [](const Finding& f) { return f.level == Level::lost && f.check == "gone"; }) == 3);
     // Programs are compared under their new names.
@@ -861,7 +863,9 @@ static void numbers_that_say_nothing() {
     // The field is gone. Nobody can say that the number did not rise.
     PeOptions with, without;
     with.version = {1, 1, 0, 0}, without.version = {};
-    const auto r = run({{"T.exe", make_pe(with)}}, {{"T.exe", make_pe(without)}}, o);
+    Options plain = o;
+    const auto r = compare(*release({{"T.exe", make_pe(with)}}), *release({{"T.exe", make_pe(without)}}), plain);
+    CHECK(lost(run({{"T.exe", make_pe(with)}}, {{"T.exe", make_pe(without)}}, o)) == 1);
     CHECK(lost(r) == 0 && find(r, Level::warning, "version") && find(r, Level::warning, "version")->before == "1.1.0.0");
 
     CHECK(version_in("tool-win-1_3_1.zip") == "1.3.1");

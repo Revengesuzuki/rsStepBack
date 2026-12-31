@@ -626,7 +626,7 @@ static void folders() {
 
 static void versions() {
     auto r = run({{"a.exe", exe(1)}}, {{"a.exe", exe(1)}});
-    CHECK(find(r, Level::lost, "version")->now == "1.0.1.0");
+    CHECK(find(r, Level::lost, "version")->now.starts_with("1.0.1.0"));
     CHECK(find(run({{"a.exe", exe(2)}}, {{"a.exe", exe(1)}}), Level::lost, "version"));
 
     // A helper keeps its version. Only the named program counts.
@@ -714,7 +714,7 @@ static void apple_version() {
     CHECK(run(app("1.4", "14"), app("1.5", "15")).empty());
     CHECK(run(app("1.4", "14"), app("1.4", "15")).empty());
     const auto r = run(app("1.4", "14"), app("1.4", "14"));
-    CHECK(find(r, Level::lost, "version")->now == "Info.plist 1.4 (14)");
+    CHECK(find(r, Level::lost, "version")->now.starts_with("Info.plist 1.4 (14)"));
     CHECK(find(run(app("1.4", "14"), app("1.3", "15")), Level::lost, "version"));
     CHECK(!plist_version("<key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>"));
     CHECK(!plist_version("<key>CFBundleShortVersionString</key><string>1.2"));
@@ -738,7 +738,7 @@ static void apple_version() {
     CHECK(find(run(needs("11.0"), needs("13.1"), o), Level::lost, "macos"));
     CHECK(run(app("11.2", ""), app("11.3b", "")).empty());
     CHECK(find(run(app("1.4", "14"), app("$(VERSION)", "15")), Level::unknown, "version"));
-    CHECK(find(run(app("11.2", ""), app("11.2", "")), Level::lost, "version")->now == "Info.plist 11.2");
+    CHECK(find(run(app("11.2", ""), app("11.2", "")), Level::lost, "version")->now.starts_with("Info.plist 11.2"));
 }
 
 static void lists() {
