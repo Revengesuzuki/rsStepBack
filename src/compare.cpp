@@ -974,7 +974,7 @@ private:
             const char* const was = "can be started", *const now = "not marked as executable";
             if (b.image && !a.is_binary() && never_started(old_index, b))
                 add(Level::note, "permission", path, was, now);
-            else if (a.is_binary() || (b.image && this->started(old_index)))
+            else if (a.is_binary() || (b.image && a.image && this->started(old_index)))
                 lost("permission", path, path, was, now);
             else
                 doubt("permission", path, path, was, now);
@@ -1318,11 +1318,15 @@ private:
                    std::set<std::string>& libraries, std::map<std::string, std::string>& absent) const {
         std::set<std::string> known_functions, known_libraries;
         std::set<int> studios;  // Visual Studio runtimes the user had to have already
+        bool runtime_before = false, late_before = false;  // the C runtime of Windows, and parts that version 7 never has
         for (const size_t i : before) {
             const Binary& b = old_.files[i].binary;
             for (const Import& f : b.imports) known_functions.insert(f.name);
             for (const std::string& l : b.libraries) {
-                known_libraries.insert(lower(base_name(l)));
+                const std::string name = lower(base_name(l));
+                known_libraries.insert(name);
+                const bool updated = universal_runtime(name) || in_runtime_update(name, b);
+                runtime_before |= updated, late_before |= !updated && later_part(name);
                 if (!old_.ships(l, old_.files[i])) studios.insert(visual_studio(lower(base_name(l))));
             }
         }
@@ -1344,11 +1348,11 @@ private:
                 // Any other path of macOS is part of the system.
                 if (b.format == Format::macho && (!l.starts_with("@rpath/") || swift_of_system(l))) continue;
                 if (universal_runtime(name) || in_runtime_update(name, b)) {
-                    if (!for_windows_10 && !studios.contains(140) && std::none_of(known_libraries.begin(), known_libraries.end(), universal_runtime)) libraries.insert(c_runtime_of_windows);
+                    if (!for_windows_10 && !studios.contains(140) && !runtime_before) libraries.insert(c_runtime_of_windows);
                     continue;
                 }
                 if (later_part(name)) {
-                    if (!for_windows_8 && std::none_of(known_libraries.begin(), known_libraries.end(), later_part)) absent.emplace(name, new_.files[i].path);
+                    if (!for_windows_8 && !late_before) absent.emplace(name, new_.files[i].path);
                     continue;
                 }
                 if (name.starts_with("api-ms-win-") || options_.windows.has_library(name)) continue;
