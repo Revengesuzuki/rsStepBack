@@ -95,7 +95,7 @@ code=${PIPESTATUS[0]}
 
 case $code in
     0) ;;
-    1) say error "$(tail -n 1 "$result.txt")" ;;
+    1) say error "$(sed -n '/^Lost: [0-9]/p' "$result.txt" | tail -n 1)" ;;
     *) stop "The comparison did not finish. $(tail -n 1 "$result.txt")" ;;
 esac
 exit "$code"
