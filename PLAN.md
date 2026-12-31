@@ -1796,14 +1796,35 @@ Scripts are only read. rsStepBack never runs one, and never installs a package.
 
 Before the release: real packages from repositories of vendors, one group for writing the rules and another one, chosen now, that is not looked at before the code is finished. In the second group at most 1 in 10 failing steps may be a false alarm, and at most 1 in 20 results may be wrong. A result that breaks this becomes a warning, or the check goes. Names, versions, needed packages and scripts are compared with what `dpkg-deb` and `rpm` print.
 
-State on 31 December 2026, in the branch `linux-packages`. The readers and the rules are written, and nothing of this is in a release.
+State on 31 December 2026, in the branch `linux-packages`. The code, the tests for each rule, README.md and CHANGELOG.md are written. Nothing of this is in a release.
 
-- Read: .deb and .rpm with gzip, xz, zstd and bzip2. `.tar`, `.tar.zst` and `.tar.bz2` files came with them. The checksums of zstd and bzip2 are checked.
-- On 135 .deb and 34 .rpm files of vendors the name, version, needed packages, configuration files and the number of files, links, programs and special rights were the same as with `dpkg-deb` and another reader for .rpm. 1500 pairs of made-up versions had the same order as in dpkg. The order for rpm was not compared with rpm.
-- First group, 182 steps from nine repositories: 3 failed, one lost its only program, one needs a newer glibc, one has a program without the mark for starting. 2 more had warnings. These were not checked with other tools yet. No rule for services, scripts or needed packages failed a step, so this group says little about them.
-- One of the two reported losses can be downloaded. The package has the same files and scripts in both versions. The program inside no longer made the service when a script started it, and rsStepBack does not see that.
+- Read: .deb and .rpm with gzip, xz, zstd and bzip2, also the short form of rpm 6. On 101 .rpm files the name, version, needed packages, scripts, configuration files, rights and the count and size of files were the same as with `rpm`. The files of one package in the short form had the checksums of its header.
+- 20,000 pairs of made-up versions had the same order as in rpm, and 887 the same as in dpkg.
+- First group, 182 steps: 3 failed. `dpkg-deb`, `rpm` and `readelf` confirm all three and the two with warnings: a package with a zip file in place of its program, a program that is not marked for starting, a program that needs glibc now.
+- One thing was taken out of 60 real .deb files, such as the service, a script or the mark of the configuration files. The findings led to better rules for scripts that call others or keep the service elsewhere.
 
-Still to do: tests for the readers and each rule, damaged files with the sanitizers, a set of packages with known losses for each rule, the second group, `--packages` with .deb and .rpm, README.md, and the harmless test.
+Four groups that were not looked at before the program ran on them. After each one the rules changed, so each is a trial of other rules:
+
+| | A | B | C | D |
+| --- | ---: | ---: | ---: | ---: |
+| From | 17 repositories | 29 repositories | 41 repositories | 68 projects on GitHub |
+| Steps | 452 | 255 | 346 | 309 |
+| Could not be read | 7 | 0 | 0 | 1 |
+| Failed | 4 | 5 | 6 | 17 |
+| False alarms among them | 1 | 4 | 2 | 8 |
+
+In B 26 steps are left out: 6 downloads failed, and 20 were pairs of packages for two processors, which was a fault of our script.
+
+- A: a module for Node.js needs glibc 2.17, which Node.js needs itself. Unreadable were packages without files. The three others are real: a package for x86_64 with a library for ARM in it.
+- B: three times a library whose number is the one of the package, once a package for Ubuntu 24.04 that needs the libstdc++ of Ubuntu 24.04.
+- C: needs for glibc 2.1 and 2.3.
+- D: four times a repair for an older line after a newer release, twice a libstdc++ that comes with the glibc needed before, twice glibc 2.17 in place of 2.16. The unreadable one is from rpm 6.
+
+A script with only `dpkg-deb` and `rpm` listed what is missing in the steps of A, B and C. rsStepBack had said all of it. The limit of 1 in 10 was broken in every group, so all these causes got other rules, and the rules as they are now need another group. On the steps of D 9 fail with them, all with a real loss.
+
+Harmless test with the new code: 500 pairs of folders with damaged packages, hostile names and scripts, with the sanitizers. No crash, no command in the output, no file changed, at most 34 MB. The program starts nothing and opens no connection. This was before the short form of rpm 6 and has to be repeated.
+
+Still to do: a fifth group from other repositories and projects, the harmless test again, one audit of the new code that finds nothing, the tests on three systems, the packages in a clean place, the example repository, and the release.
 
 ## What comes after
 

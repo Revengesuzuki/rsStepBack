@@ -2,6 +2,21 @@
 
 The versions up to 0.4.6 came out before the repository became public on 31 December 2026. Dates are in UTC.
 
+## 2.0.0, not released yet
+
+rsStepBack opens packages for Linux. A `.deb` or `.rpm` that comes out without its service, or asks for a library that older systems do not have, breaks the next update for everybody. Until now rsStepBack listed such a file as `NOT CHECKED`.
+
+- It reads `.deb` and `.rpm` files packed with gzip, xz, zstd or bzip2, alone, in a folder for `--packages` and in the action. The files inside are compared like those of an archive.
+- On top of that it compares services, configuration files, the scripts that run while installing, needed packages, the version by the rules of dpkg or rpm, special rights and the signature. README.md lists what is a loss under "Packages for Linux". The scripts are only read. Nothing is installed or started.
+- `--accept` knows the names `service`, `config`, `script`, `depends`, `name` and `system-file`.
+- It reads `.tar`, `.tar.zst` and `.tar.bz2` files, and checks the checksums inside zstd and bzip2.
+
+Changed for other releases:
+
+- A new need for glibc up to 2.17 is a warning. CentOS 7 has that one, and was the oldest system in wide use when its updates ended in 2024. Up to 2.5 it is a note, and so it is up to 2.17 in a `.node` file, because Node.js needs that itself since version 12.
+- A new need for libstdc++ is a note when systems with the glibc that the last release needed have it.
+- With `--packages`, a `.deb` or `.rpm` that is damaged now fails the run when the last one could be read.
+
 ## 1.0.1, 31 December 2026
 
 Repairs for `--packages`, each with a test that failed before. If you use it, please update. Without `--packages` nothing changed.

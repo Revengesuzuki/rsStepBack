@@ -49,7 +49,7 @@ The program is then `here/bin/rsstepback`, and `--help` lists its options.
 
 Run it after your build and before you publish:
 
-    - uses: Revengesuzuki/rsStepBack@v1.0.1
+    - uses: Revengesuzuki/rsStepBack@v2.0.0
       with:
         old: downloads/tool-1.4.zip
         new: dist/tool-1.5.zip
@@ -64,7 +64,7 @@ processors. A job can use it several times, once for each package, and builds it
 If the last release is on GitHub, the action can fetch it. Give the name of one
 file in it, with `*` for the parts that change:
 
-    - uses: Revengesuzuki/rsStepBack@v1.0.1
+    - uses: Revengesuzuki/rsStepBack@v2.0.0
       with:
         old-asset: tool-*-linux.zip
         new: dist/tool-1.5-linux.zip
@@ -80,7 +80,7 @@ connects to nothing and writes only the file of `--json`.
 
 To compare everything you publish, give the folder with all files of the new release:
 
-    - uses: Revengesuzuki/rsStepBack@v1.0.1
+    - uses: Revengesuzuki/rsStepBack@v2.0.0
       with:
         packages: true
         new: dist
@@ -117,10 +117,45 @@ rsStepBack finds the old and the new file of each package by the name without it
 | `empty`, `damaged` | lost | a package has no content, or can no longer be read |
 | `name` | note | the only package for a system has a new name, so old links to it no longer work |
 
-System and processor come from the name of the file, and from the programs inside when the name does not say them. Every file is one package, so do not unpack them. Files may also lie in folders right inside, as `actions/download-artifact` makes them. An installer such as `.msi`, `.dmg`, `.deb` or `.rpm` cannot be opened. It is `NOT CHECKED`, but its absence is noticed.
+System and processor come from the name of the file, and from the programs inside when the name does not say them. Every file is one package, so do not unpack them. Files may also lie in folders right inside, as `actions/download-artifact` makes them. An installer such as `.msi` or `.dmg` cannot be opened. It is `NOT CHECKED`, but its absence is noticed.
 Only SHA-256 lists are compared. `package Linux aarch64` in the [file for `--accept`](#intended-changes) accepts that there is no package for it any more, and `package tool-linux-arm64.zip` accepts one file. When more than five packages have new names, that is one note.
 
 We tried this on 48 steps between releases of 24 projects on PyPI that we had not looked at before. In 7 steps 12 systems or processors had lost their packages, counted by another script from the file names. rsStepBack reported these 12 and no other. All of these packages are wheels for Python, whose names follow a rule. Names on other release pages are less regular. We read the names of 205 steps from 70 projects on GitHub and wrote rules for what 1.0.0 got wrong there. Then we took 120 steps from 65 other projects: 4 steps failed, and in each of them the packages named were gone.
+
+## Packages for Linux
+
+A `.deb` or `.rpm` file has more to lose than files. If it comes out without its service, the next update removes the service and nothing starts any more:
+
+    $ rsstepback tool_1.4.0-1_amd64.deb tool_1.5.0-1_amd64.deb
+    LOST  service  usr/lib/systemd/system/tool.service
+        old  starts tool
+        new  not in the new release, which still has tool
+    NOT CHECKED  version  usr/bin/tool
+        new  no version field inside, and the old program does not contain 1.4.0
+
+    Lost: 1. Warnings: 0, accepted: 0, notes: 0, not checked: 1.
+
+The files inside are compared like those of an archive, and these come on top. They end with exit code 1:
+
+| Name | Meaning |
+| --- | --- |
+| `service` | a unit of systemd or a script in `/etc/init.d` is gone and its program is still there, or a timer is gone and nothing else starts its service |
+| `config` | a configuration file in a `.deb` is no longer marked as one, so an update replaces what the user wrote |
+| `script` | the scripts no longer make the user that a service runs as, or no longer give special rights to a program that is still there. The same goes for starting a service or making a link, when the new package has no script at all |
+| `depends` | the package asks for a newer `libc6`, `glibc` or `libstdc++6`, or for another number of a library, such as `libssl3` for `libssl1.1`. Older systems refuse it then. Or it asks for no library any more, although its programs still load some |
+| `version` | the version is lower for dpkg or rpm than the one before, or still the same, so systems do not update. When the number of the release is lower too, as for a repair of an older version, this is a note |
+| `permission` | a program no longer runs with the rights of its owner or has lost its capabilities, and no script gives them back |
+| `signature` | an `.rpm` was signed and is not |
+
+These are warnings, because they are often meant: a service that is gone together with its program, a configuration file that is not brought any more, any other package that is not asked for any more, another name of the package, a script that no longer does one of the things above or sets the owner of files, a `.deb` without its signature, and as `system-file` a missing menu entry or a missing file for udev, D-Bus, polkit, cron, tmpfiles or logrotate.
+
+When the versions of both packages name the same system, as `1.5.0-1.el9` and `1.5.0-1~noble` do, needing a glibc or libstdc++ that this system has is a note. rsStepBack knows Ubuntu 18.04 to 24.04, Debian 10 to 13 and Enterprise Linux 7 to 10.
+
+rsStepBack only reads the scripts, line by line, and looks for commands such as `useradd` or `systemctl enable`. It never runs one and never installs a package. It does not follow variables or functions, so a script that does the same in another way can look like a loss, and one that has the command but never gets there passes. A script that the program itself writes or a service that it installs when it first runs is invisible.
+
+A `.deb` is only compared with a `.deb` in this way, and an `.rpm` with an `.rpm`.
+
+We tried this on 1362 steps between releases of packages from 87 repositories of vendors and 68 projects on GitHub, in four groups, and changed the rules after each. No loss that `dpkg-deb` and `rpm` show was missing from the results of the first three groups. In the last group 17 steps failed, and 8 of them were false alarms: four times a repair of an older version was compared with a newer release, and four times the program needed a glibc or libstdc++ that every system in use has. Both are no losses any more, but there is no number yet for the rules as they are now. Few real packages lost a service or a script, so we also took one thing out of real packages, such as the service, and looked at what rsStepBack says.
 
 ## What counts as lost
 
@@ -129,7 +164,7 @@ These end with exit code 1:
 | Name | Meaning |
 | --- | --- |
 | `windows` | a program needs a newer Windows |
-| `glibc`, `glibcxx`, `cxxabi` | a Linux program needs a newer system library |
+| `glibc`, `glibcxx`, `cxxabi` | a Linux program needs a newer system library. Up to glibc 2.17 from 2012 this is a warning, up to 2.5 a note. It is a note too when systems with the glibc that the last release needed have the newer libstdc++ as well |
 | `arch` | a processor type is no longer included |
 | `signature` | a signed file is unsigned, or lost its certificate |
 | `signer` | a program is signed by someone else |
@@ -316,10 +351,11 @@ nothing is reported, so the file does not fill up with old entries. `gone tools/
 stands for everything in that folder and `gone ucrt` for all files of the Windows
 C runtime.
 
-Every name in the table above can start a line. After `windows`, `glibc`, `glibcxx`,
+Every name in the tables above can start a line. After `windows`, `glibc`, `glibcxx`,
 `cxxabi` and `macos` comes the highest version you accept, after `arch` the lost
 processor type, after `system` the lost system, after `signer` the new name, and after the
-others the file or library. `version AppImage` stands for the number in the menu entry.
+others the file or library. For a `.deb` or `.rpm` write `service tool.service`, `config etc/tool.conf`, `depends libc6` with the name of the old package or library,
+`script makes a link` with the words in brackets, `system-file` with the path, `name` with the new name, and `version (package)` or `signature (package)`. `version AppImage` stands for the number in the menu entry.
 
 ## Was it on purpose?
 
@@ -361,7 +397,7 @@ result, and no other file with content. It does not write through a link that le
 
     {
       "format": 1,
-      "rsstepback": "1.0.1",
+      "rsstepback": "2.0.0",
       "result": "lost",
       "old": "tool-1.4.zip",
       "new": "tool-1.5.zip",
@@ -621,12 +657,13 @@ not checked in 244, and 220 listed new Windows functions.
   or LZMA1 compression are listed as `NOT CHECKED`.
 - A forgotten plugin does not fail the run, only `--strict` does that. In an AppImage neither does a library that a program opens later, such as OpenSSL. Read the warnings before you publish.
 - A signature is reported as present or absent. It is not verified.
-- Input is a folder, a zip, tar.gz or tar.xz file, an AppImage or a single
-  program. Unpack `.7z`, `.tar.bz2`, `.tar.zst` and installers first.
+- Input is a folder, a zip file, a tar file, plain or packed with gzip, xz, zstd or bzip2, a `.deb` or `.rpm` package, an AppImage or a single
+  program. Unpack `.7z` and other installers first.
+- A `.deb` or `.rpm` packed with lzma, as some before 2012, cannot be read, and the comparison stops with code 2.
 - When a tar archive ends between two files because writing it was stopped, it looks complete. The files that never came are missing then,
   and missing data files are only notes.
 - A tar.xz file that was packed with a filter such as `xz --x86` cannot be read, and the comparison stops with code 2.
-- A tar.gz or tar.xz file is unpacked in memory and may hold up to 2 GB. In a zip file each
+- A packed tar file, `.deb` or `.rpm` is unpacked in memory and may hold up to 2 GB. In a zip file each
   file may have up to 2 GB, and so may each file in a folder. A larger one is `NOT CHECKED`. An archive or
   program itself may have 4 GB.
 - The files for `--accept`, `--changes` and `--windows-table` may have 64 MB each.
