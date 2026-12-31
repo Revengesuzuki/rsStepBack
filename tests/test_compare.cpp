@@ -199,7 +199,11 @@ static void signers() {
     const auto apple = [](const SignerOptions& s) { return read_signer(Bytes(make_cms(s)), true); };
     CHECK((windows({"Demo Inc.", "Demo, Inc", ""}) == Pair{"demoinc", "Demo Inc."}));
     CHECK((windows({"Key 2", "Demo Inc.", "Unit"}) == Pair{"demoinc", "Key 2 (Demo Inc.)"}));
-    CHECK(windows({"Open Source Developer, A", "Open Source Developer", ""}).first == "opensourcedevelopera");
+    CHECK(windows({"Open Source Developer, A", "Open Source Developer", ""}).first == windows({"Open Source Developer, A.", "Open Source Developer", ""}).first);
+    // Some makers of certificates changed the order of the names.
+    CHECK(windows({"Open Source Developer, SMITH Ann", "", ""}).first == windows({"Open Source Developer, Ann Smith", "", ""}).first);
+    CHECK(windows({"Open Source Developer, SMITH Ann", "", ""}).first != windows({"Open Source Developer, Ann Jones", "", ""}).first);
+    CHECK(windows({"Ann Smith", "", ""}).first != windows({"Smith Ann Ltd", "", ""}).first);
     CHECK((windows({"Only Name", "", "Unit"}) == Pair{"onlyname", "Only Name"}));
     CHECK((windows({std::string("\0D\x01\x5f", 4), "", "", 0x1e}).second == "D\xc5\x9f"));
     CHECK((windows({"Caf\xe9", "", "", 0x14}).second == "Caf\xc3\xa9"));

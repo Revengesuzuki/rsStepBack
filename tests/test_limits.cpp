@@ -96,7 +96,7 @@ static void shared() {
     CHECK(a.whole == 1 && b.whole == 1);
     // Nobody can say which of 51 equal programs goes on under which name.
     r = compare(a, c, o);
-    CHECK(find(r, Level::lost, "gone") && find(r, Level::lost, "gone")->also.size() == 50);
+    CHECK(find(r, Level::warning, "gone") && find(r, Level::warning, "gone")->also.size() == 50);
     CHECK(a.whole <= 4 && c.whole <= 3);
 
     // The last of two equal names wins, and the first content is gone with it.

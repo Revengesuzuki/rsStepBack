@@ -35,8 +35,6 @@ static void libraries() {
     PeOptions user;
     user.version = {1, 0, 2, 0}, user.imports = {{"part.dll", {"f"}}};
     CHECK(lost(plain({tool, {"part.dll", dll()}}, {{"tool.exe", make_pe(user)}})) == 1);
-    // Programs are started by name, from anywhere.
-    CHECK(lost(plain({tool, {"helper.exe", exe(1)}}, {next})) == 1);
     // Without a program the libraries are what people came for.
     CHECK(lost(plain({{"a.dll", dll("a")}, {"b.dll", dll("b")}}, {{"a.dll", dll("a")}})) == 1);
     // A translation, with the same name in the folder of every language.
@@ -46,6 +44,42 @@ static void libraries() {
     PeOptions x86;
     x86.library = true, x86.version = {}, x86.machine = 0x14c, x86.wide = false;
     CHECK(lost(plain({tool, {"x64/a.dll", dll()}, {"x86/a.dll", make_pe(x86)}}, {next, {"x86/a.dll", make_pe(x86)}})) == 1);
+}
+
+static void programs() {
+    // It often has a new name, or was a copy. The files do not say which.
+    const Options o = numbers("", "", "tool-1.5.zip");
+    const ZipItem tool{"tool.exe", exe(1)}, next{"tool.exe", exe(2)}, other{"helper.exe", exe(1)};
+    const auto r = plain({tool, other}, {next}, o);
+    CHECK(lost(r) == 0 && find(r, Level::warning, "gone") && find(r, Level::warning, "gone")->before == "program");
+    CHECK(lost(run({tool, other}, {next}, o)) == 1);
+    // The one called like the release, the one that --main names, one that another file still names, and the last one.
+    CHECK(lost(plain({tool, other}, {{"helper.exe", exe(2)}}, o)) == 1);
+    // A second copy, or the same under a longer name.
+    CHECK(lost(plain({tool, {"dist/tool.exe", exe(3)}}, {next}, o)) == 0);
+    CHECK(lost(plain({tool, {"tool-1.5.exe", exe(1, {"Sleep"})}}, {{"tool-1.5.exe", exe(2, {"Sleep"})}}, o)) == 0);
+    CHECK(lost(plain({tool, {"dist/tool.exe", exe(3)}}, {next, {"readme.txt", text("Start tool.exe")}}, o)) == 0);
+    Options named = o;
+    named.main = "helper.exe";
+    CHECK(lost(plain({tool, other}, {next}, named)) == 1);
+    CHECK(lost(plain({tool, other}, {next, {"start.cmd", text("start HELPER.exe")}}, o)) == 1);
+    CHECK(lost(plain({other, {"a.dll", dll()}}, {{"a.dll", dll()}}, o)) == 1);
+}
+
+static void of_net() {
+    // A program that moved to .NET 8 does not ship what .NET has itself.
+    const auto code = [](std::vector<std::string> references) {
+        PeOptions p;
+        p.net = 1, p.library = true, p.imports = {}, p.references = std::move(references);
+        return make_pe(p);
+    };
+    const std::vector<ZipItem> was{{"T.exe", exe(1)}, {"part.dll", code({"System.Memory"})}, {"System.Memory.dll", code({})}};
+    std::vector<ZipItem> now{{"T.exe", exe(2)}, {"part.dll", code({"System.Memory"})}};
+    CHECK(lost(plain(was, now)) == 1);
+    now.push_back({"T.runtimeconfig.json", text("{}")});
+    CHECK(lost(plain(was, now)) == 0 && find(plain(was, now), Level::warning, "gone"));
+    CHECK(lost(plain({{"T.exe", exe(1)}, {"part.dll", code({"Demo.Core"})}, {"Demo.Core.dll", code({})}},
+                     {{"T.exe", exe(2)}, {"part.dll", code({"Demo.Core"})}, {"T.runtimeconfig.json", text("{}")}})) == 1);
 }
 
 static void versions() {
@@ -114,6 +148,8 @@ static void of_windows() {
 
 int main() {
     libraries();
+    programs();
+    of_net();
     versions();
     library_archives();
     of_windows();
