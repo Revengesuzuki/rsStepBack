@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Finds the certificate a file was signed with. The signature is a CMS message
 // (RFC 5652) and the certificate inside it follows RFC 5280.
+#include <set>
+#include <sstream>
 #include <algorithm>
 
 #include "binary.hpp"
@@ -146,6 +148,17 @@ Name signing_name(Bytes cms) {
 
 }  // namespace
 
+// One maker of certificates for single developers changed "SMITH Ann" to "Ann Smith".
+std::string in_order(const std::string& name) {
+    if (!name.starts_with("Open Source Developer")) return name;
+    std::istringstream in(name);
+    std::set<std::string> words;
+    for (std::string word; in >> word;) words.insert(plain(word));
+    std::string out;
+    for (const std::string& word : words) out += word;
+    return out;
+}
+
 std::pair<std::string, std::string> read_signer(Bytes cms, bool apple) {
     try {
         const Name n = signing_name(cms);
@@ -157,7 +170,7 @@ std::pair<std::string, std::string> read_signer(Bytes cms, bool apple) {
         std::string kind = n.common.substr(0, n.common.find(':'));
         if (kind == "Mac Developer" || kind == "iPhone Developer") kind = "Apple Development";  // the new name since 2019
         const std::string id = team     ? kind + " " + n.unit
-                               : person ? n.common
+                               : person ? in_order(n.common)
                                         : n.organisation;
         std::string shown = n.common.empty() ? n.organisation : n.common;
         if (!apple && !n.organisation.empty() && plain(n.organisation) != plain(shown)) shown += " (" + n.organisation + ")";

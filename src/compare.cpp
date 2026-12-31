@@ -749,7 +749,7 @@ private:
         std::map<size_t, std::string> left;
         for (const auto& [i, k] : changed) {
             const std::string name = lower(base_name(old_.files[i].path));
-            if (old_.files[i].binary.program || name.size() < 4) continue;
+            if (name.size() < 4) continue;
             uint32_t four = 0;
             for (size_t at = 0; at < 4; ++at) four = four << 8 | static_cast<uint8_t>(name[at]);
             words.emplace(four, left[i] = name);
@@ -1217,6 +1217,10 @@ private:
         for (const auto& [name, user] : absent_from_plugins)
             if (!absent_libraries.contains(name)) add(Level::note, "library", name, "not needed", user + " loads it, and " + absence(name));
         for (const auto& [name, user] : absent_libraries) {
+            if (later_than_windows_7(name)) {
+                lost("library", name, name, "not needed", user + " loads it at start, and Windows 7 does not have it");
+                continue;
+            }
             const std::string now = user + " loads it at start, and " + absence(name);
             if (const File* before = needed_before(name))
                 add(Level::note, "library", name, "needed by " + before->path, now);
@@ -1226,7 +1230,6 @@ private:
         for (const std::string& name : new_libraries)
             add(Level::note, "library", name, "",
                 name == c_runtime_of_windows ? "newly needed, only Windows 10 and newer always have it"
-                : later_than_windows_7(name) ? "newly needed, Windows 7 does not bring it"
                                              : "newly needed, not in the release");
         if (!new_functions.empty()) {
             auto it = new_functions.begin();
@@ -1323,7 +1326,7 @@ private:
                     continue;
                 }
                 if (later(name)) {
-                    if (!for_windows_8 && std::none_of(known_libraries.begin(), known_libraries.end(), later)) libraries.insert(name);
+                    if (!for_windows_8 && std::none_of(known_libraries.begin(), known_libraries.end(), later)) absent.emplace(name, new_.files[i].path);
                     continue;
                 }
                 if (name.starts_with("api-ms-win-") || options_.windows.has_library(name)) continue;
@@ -1612,14 +1615,31 @@ private:
     // A program or library that nothing loads at start. In an AppImage most of these are plugins of
     // others that came and went with the build image, and the files do not say who needed them. Only
     // a program that the AppImage starts itself is certain to be missed.
-    // `alone`: a library that nothing in the new release loads or names.
+    // A file with the same name for the same system and processor. Translations for .NET have one name for every language.
+    bool copy_left(const File& f) const {
+        const auto [from, to] = new_.by_name.equal_range(lower(base_name(f.path)));
+        return std::any_of(from, to, [&](const auto& other) {
+            const Binary& b = new_.files[other.second].binary;
+            return b.format == f.binary.format && (b.arch.contains("any") || std::ranges::includes(b.arch, f.binary.arch));
+        });
+    }
+
+    bool main_program(const File& f) const {
+        if (!f.binary.program) return false;
+        if (options_.main.empty())
+            return called_like(f.path, options_.name) &&
+                   std::none_of(new_.files.begin(), new_.files.end(), [&](const File& other) { return other.binary.program && called_like(other.path, options_.name); });
+        return without_versions(f.path) == without_versions(options_.main) || without_versions(base_name(f.path)) == without_versions(options_.main);
+    }
+
+    // `alone`: nothing in the new release loads or names it.
     void missing(size_t index, bool alone = false) {
         const File& f = old_.files[index];
         const bool warn = f.image && !(f.binary.program && started(index)) && !options_.accepted.name("gone", f.path);
         if (warn)
             add(Level::warning, "gone", f.path, f.binary.program ? "program" : "library", "not in the new release");
-        else if (alone)
-            doubt("gone", f.path, f.path, "library", "not in the new release");
+        else if (alone && !f.image)
+            doubt("gone", f.path, f.path, f.binary.program ? "program" : "library", "not in the new release");
         else
             lost("gone", f.path, f.path, f.binary.program ? "program" : "library", "not in the new release");
     }
@@ -1887,6 +1907,8 @@ private:
         std::vector<std::string> files, unused, runtime, dropped, linked, packages, own;
         std::map<Format, std::vector<std::string>> systems;  // nothing left for these
         std::map<size_t, size_t> alone;  // for still_named()
+        // An application for .NET names the version it needs in this file. One for the older .NET Framework has none.
+        const bool of_net = std::any_of(new_.files.begin(), new_.files.end(), [](const File& f) { return f.path.ends_with(".runtimeconfig.json"); });
         bool runtime_loaded = false;
         for (size_t i = 0; i < old_.files.size(); ++i) {
             const File& f = old_.files[i];
@@ -1915,9 +1937,11 @@ private:
                 unused.push_back(path);
             else if (dropped_package(f, unlisted))
                 dropped.push_back(path);
-            else if (shipped.contains(plain))  // the same name for another system, processor or, as a translation for .NET, language
-                missing(i, has_program && path.ends_with(".resources.dll"));
-            else if (const auto user = refers.find(plain); user != refers.end())
+            else if (shipped.contains(plain) && (!has_program || f.image || !copy_left(f)))  // the same name for another system or processor
+                missing(i);
+            else if (const auto user = refers.find(plain); user != refers.end() && of_net && (plain.starts_with("system.") || plain.starts_with("microsoft.win32.")))
+                doubt("gone", path, path, "library", "not in the new release. " + user->second + " refers to it, and .NET may have it itself");
+            else if (user != refers.end())
                 lost("gone", path, path, "library", "not in the new release, but " + user->second + " refers to it");
             else if (!f.binary.program && known && referred.contains(plain))
                 unused.push_back(path);
@@ -1932,8 +1956,11 @@ private:
             else
                 alone.emplace(i, no_entry);
         }
-        const std::set<size_t> asked_for = still_named(alone);
-        for (const auto& [i, none] : alone) missing(i, has_program && !old_.files[i].binary.program && !asked_for.contains(i));
+        // Another copy answers to the same name.
+        std::map<size_t, size_t> nowhere = alone;
+        std::erase_if(nowhere, [&](const auto& item) { return copy_left(old_.files[item.first]); });
+        const std::set<size_t> asked_for = still_named(nowhere);
+        for (const auto& [i, none] : alone) missing(i, has_program && !asked_for.contains(i) && !main_program(old_.files[i]));
         for (const auto& [format, list] : systems) {
             const std::string system = system_name(format);
             lost("system", list[0], system, std::to_string(list.size()) + " for " + system, "none for " + system);
