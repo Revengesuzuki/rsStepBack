@@ -24,8 +24,8 @@ namespace {
 const char usage[] =
     "rsstepback <old> <new> [options]\n"
     "\n"
-    "Compares two releases, each a folder, a zip, tar.gz or tar.xz file, an\n"
-    "AppImage or a single program, and reports what the new one lost.\n"
+    "Compares two releases, each a folder, a zip or tar file, a .deb or .rpm\n"
+    "package, an AppImage or a single program, and reports what the new one lost.\n"
     "\n"
     "  --packages              both are folders with all files of a release page, each file\n"
     "                          a package. Compares them one by one and lists what is missing\n"

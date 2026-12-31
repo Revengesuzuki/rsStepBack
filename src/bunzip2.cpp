@@ -167,8 +167,11 @@ std::vector<uint8_t> bunzip2(Bytes file, uint64_t limit) {
         if (level < 1 || level > 9) broken();
         uint32_t all = 0;
         for (;;) {
-            const uint64_t mark = uint64_t{in.take(24)} << 24 | in.take(24);
-            const uint32_t said = in.take(16) << 16 | in.take(16);
+            // One after the other, because the order within one expression is left to the compiler.
+            uint64_t mark = in.take(24);
+            mark = mark << 24 | in.take(24);
+            uint32_t said = in.take(16);
+            said = said << 16 | in.take(16);
             if (mark == 0x177245385090) {
                 if (said != all) throw Damaged("bzip2 checksum does not match");
                 break;

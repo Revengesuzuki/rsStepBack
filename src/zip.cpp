@@ -23,21 +23,17 @@ std::string other_file(Bytes file) {
     };
     if (at(0, "PK\x03\x04")) return "is a zip file without the list at its end, so it was cut off or something else was added there";
     const std::pair<const char*, bool> kinds[] = {
-        {"a bzip2 file", at(0, "BZh")},
-        {"a zstd file", at(0, "\x28\xb5\x2f\xfd")},
         {"a 7z archive", at(0, "7z\xbc\xaf\x27\x1c")},
         {"a RAR archive", at(0, "Rar!\x1a\x07")},
         {"an lzip file", at(0, "LZIP")},
         {"a file packed with compress", at(0, "\x1f\x9d")},
-        {"a .deb package", at(0, "!<arch>\ndebian-binary")},
-        {"an .rpm package", at(0, "\xed\xab\xee\xdb")},
         {"an .msi installer", at(0, "\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1")},
         {"a cabinet file", at(0, "MSCF")},
         {"a disk image", at(32769, "CD001") || (file.size() >= 512 && at(file.size() - 512, "koly"))},
     };
     for (const auto& [kind, found] : kinds)
         if (found) return std::string("is ") + kind + ", which rsStepBack cannot read. Unpack it first and compare the folder";
-    return "not a folder, a program or a complete zip, tar.gz or tar.xz file";
+    return "not a folder, a program, a .deb or .rpm package or a complete zip or tar file";
 }
 
 class Zip : public Release {

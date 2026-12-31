@@ -310,7 +310,7 @@ private:
             } else {
                 it = items_[first->second];
                 const Entry& same = entries_[first->second];
-                e.size = same.size, e.link = same.link, e.executable = same.executable;
+                e.size = same.size, e.link = same.link, e.executable = same.executable, e.raised = same.raised;
             }
         }
         count(e, it.problem.empty() ? it.size : 0);

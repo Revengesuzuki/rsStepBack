@@ -352,7 +352,7 @@ private:
             problem = e.what();
         } catch (const Damaged& e) {
             problem = e.what();
-            broken = ends(lower(f.name), {".zip", ".tar.gz", ".tgz", ".tar.xz", ".txz", ".whl", ".nupkg", ".vsix", ".jar", ".exe", ".dll", ".so", ".dylib"});
+            broken = ends(lower(f.name), {".zip", ".tar.gz", ".tgz", ".tar.xz", ".txz", ".tar", ".tar.zst", ".tzst", ".tar.bz2", ".tbz2", ".tbz", ".deb", ".rpm", ".whl", ".nupkg", ".vsix", ".jar", ".exe", ".dll", ".so", ".dylib"});
         }
         return nullptr;
     }

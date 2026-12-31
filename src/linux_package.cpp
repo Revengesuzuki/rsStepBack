@@ -35,6 +35,11 @@ std::string without_slash(const std::string& path) {
     return from && path[from - 1] == '.' ? path.substr(from - 1) : path.substr(from);
 }
 
+// Each need is compared with each of the other package, so a small file could ask for a lot of work.
+void few(const std::vector<std::string>& needs) {
+    if (needs.size() > 20'000) throw Unsupported("asks for more than 20000 other packages");
+}
+
 // A .deb is an ar archive with two tar archives, one for dpkg and one with the files.
 class Deb : public Release {
 public:
@@ -74,7 +79,13 @@ public:
         info_.config.erase("");
         if (info_.name.empty()) throw Damaged("has no name in its control file");
         info_.is_signed = std::any_of(members.begin(), members.end(), [](const auto& m) { return m.first.starts_with("_gpg"); });
-        files_ = open_tar(member("data.tar").second, most);
+        // One that only asks for other packages can have an archive of nothing but zeros.
+        const Bytes data = member("data.tar").second;
+        if (data.size() < 65536) {
+            const auto raw = unpack(data, most);
+            if (std::all_of(raw.begin(), raw.end(), [](uint8_t b) { return b == 0; })) return;
+        }
+        files_ = open_tar(data, most);
         entries_ = files_->entries();
     }
     std::vector<uint8_t> read(size_t index, uint64_t limit) const override { return files_->read(index, limit); }
@@ -101,6 +112,7 @@ private:
         info_.name = trim(all["package"]), info_.version = trim(all["version"]);
         for (const char* field : {"depends", "pre-depends"})
             for (const std::string& one : split(all[field], ',')) info_.needs.push_back(one);
+        few(info_.needs);
         for (const char* field : {"provides", "replaces"})
             for (const std::string& one : split(all[field], ',')) info_.replaces.insert(trim(one.substr(0, one.find_first_of(" (:"))));
     }
@@ -112,7 +124,7 @@ private:
 // The part of an .rpm in front of its files: numbered values, all in one place.
 class Header {
 public:
-    explicit Header(Bytes file, uint64_t at) : at_(at) {
+    explicit Header(Bytes file, uint64_t at) {
         if (file.u32(at, true) != 0x8eade801) throw Damaged("has no rpm header where one should be");
         const uint64_t count = file.u32(at + 8, true), size = file.u32(at + 12, true);
         if (count > 65536 || size > uint64_t{256} << 20) throw Damaged("rpm header far too long");
@@ -155,7 +167,7 @@ private:
     struct Place {
         uint32_t type, at, count;
     };
-    uint64_t at_, end_ = 0;
+    uint64_t end_ = 0;
     Bytes data_;
     std::map<uint32_t, Place> places_;
 };
@@ -174,13 +186,15 @@ public:
         if (info_.name.empty()) throw Damaged("has no name in its header");
         const auto needs = h.texts(1049), versions = h.texts(1050);
         const auto flags = h.numbers(1048);
+        std::set<std::string> seen;
         for (size_t i = 0; i < needs.size(); ++i) {
             if (needs[i].starts_with("rpmlib(") || needs[i].starts_with("config(")) continue;
             const uint64_t how = i < flags.size() ? flags[i] : 0;
             std::string one = needs[i];
             if (i < versions.size() && !versions[i].empty()) one += std::string(" (") + (how & 2 ? "<" : "") + (how & 4 ? ">" : "") + (how & 8 ? "=" : "") + ' ' + versions[i] + ')';
-            if (std::find(info_.needs.begin(), info_.needs.end(), one) == info_.needs.end()) info_.needs.push_back(one);
+            if (seen.insert(one).second) info_.needs.push_back(one);
         }
+        few(info_.needs);
         for (const uint32_t tag : {1047u, 1090u})  // provides and obsoletes
             for (const std::string& name : h.texts(tag)) info_.replaces.insert(name);
         for (const auto& [tag, name] : {std::pair{1023u, "%pre"}, {1024u, "%post"}, {1025u, "%preun"}, {1026u, "%postun"}, {1151u, "%pretrans"}, {1152u, "%posttrans"}})
@@ -192,6 +206,7 @@ public:
             const std::string path = without_slash(folders[places[i]] + names[i]);
             if (i < kinds.size() && kinds[i] & 1) info_.config.insert(path);
             if (i < rights.size() && !rights[i].empty()) info_.rights[path] = rights[i];
+            listed_.push_back(path);
         }
         data_ = unpack(file.part(h.end(), file.size() - h.end()), most);
         files(h);
@@ -209,10 +224,16 @@ private:
         const Bytes d(data_);
         if (h.text(1124) != "cpio" && !h.text(1124).empty()) throw Unsupported("is an .rpm with files in the format " + h.text(1124).substr(0, 20));
         std::map<uint64_t, std::vector<size_t>> empty;  // hard links: only the last name has the content
+        // rpm 6 leaves out what its header has already, and only writes the number of the file.
+        const auto modes = h.numbers(1030), sizes = h.numbers(h.has(5008) ? 5008 : 1028), nodes = h.numbers(1096);
+        std::map<uint64_t, uint64_t> names;  // of one file, that are still to come
+        for (size_t i = 0; i < nodes.size() && i < modes.size(); ++i)
+            if ((modes[i] >> 12 & 15) == 8) ++names[nodes[i]];
+        std::map<uint64_t, uint64_t> linked = names;
         for (uint64_t at = 0;;) {
             const std::string magic = text_of(d.part(at, 6).raw());
-            if (magic == "07070X") throw Unsupported("is an .rpm for files above 4 GB");
-            if (magic != "070701" && magic != "070702") throw Damaged("unreadable list of files in the .rpm");
+            const bool brief = magic == "07070X";
+            if (!brief && magic != "070701" && magic != "070702") throw Damaged("unreadable list of files in the .rpm");
             const auto number = [&](unsigned i) {
                 uint64_t v = 0;
                 for (const char c : text_of(d.part(at + 6 + 8 * i, 8).raw())) {
@@ -222,10 +243,21 @@ private:
                 }
                 return v;
             };
-            const uint64_t node = number(0), mode = number(1), links = number(4), size = number(6), letters = number(11);
-            if (!letters || letters > 4097) throw Damaged("name far too long");
-            const std::string name = d.text(at + 110);
-            const uint64_t start = (at + 110 + letters + 3) / 4 * 4;
+            uint64_t node = number(0), mode, links, size, start;
+            std::string name;
+            if (brief) {
+                const uint64_t i = node;
+                if (i >= listed_.size() || i >= modes.size() || i >= sizes.size() || i >= nodes.size()) throw Damaged("impossible number in the .rpm");
+                node = nodes[i], mode = modes[i] & 0xffff, name = listed_[i], start = at + 16;
+                links = mode >> 12 == 8 ? linked[node] : 1;
+                const bool last = mode >> 12 != 8 || !names[node] || --names[node] == 0;
+                size = last && (mode >> 12 == 8 || mode >> 12 == 10) ? sizes[i] : 0;
+            } else {
+                mode = number(1), links = number(4), size = number(6);
+                const uint64_t letters = number(11);
+                if (!letters || letters > 4097) throw Damaged("name far too long");
+                name = d.text(at + 110), start = (at + 110 + letters + 3) / 4 * 4;
+            }
             if (name == "TRAILER!!!") break;
             if (!d.has(start, size)) throw Damaged("ends too early");
             at = (start + size + 3) / 4 * 4;
@@ -254,6 +286,7 @@ private:
     std::vector<uint8_t> data_;
     std::vector<std::pair<uint64_t, uint64_t>> places_;
     PackageInfo info_;
+    std::vector<std::string> listed_;  // the names in the header
 };
 
 }  // namespace
