@@ -1903,6 +1903,8 @@ The first audit of all code after the trial found four faults, each shown by a t
 
 README.md did not name Ubuntu 26.04 for `.deb` packages. The action was tried with `packages` and `promise` together, with and without an earlier release.
 
+The second audit of all code found one more fault in three places, again shown by tests first. Programs for other systems in the same formats kept a promise that nobody had checked: an application for iOS the one for macOS, and an application for Android whose name does not say so, or a static program for FreeBSD, the one for Linux. With `--packages` a release without any package for the promised system passed that way. Such programs are left out now. A program for a command line on Android has no mark that we look for. It links its own C library and counts as built for musl, which is `NOT CHECKED`.
+
 ## What comes after
 
 - 3.0.0: a promise instead of an old release, see above.

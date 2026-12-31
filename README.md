@@ -162,6 +162,7 @@ Any other line ends with exit code 2. A promise that holds is not printed. Witho
 - A name such as `tool-ubuntu-24.04.zip` or `tool-1.5.el9.rpm` says which system a package is for, and it is only checked for that one. A `.deb` is never checked for Enterprise Linux, nor an `.rpm` for Ubuntu and Debian.
 - When a release has no program for a promised system, that is `NOT CHECKED`. With `--packages` it is a loss, because then all packages are there, unless one that cannot be opened may be for that system. Links in the folder are not followed and count as such a package.
 - Every package counts. When you offer one for new systems next to one for old systems and the names do not say so, accept it: `promise ubuntu 22.04 tool-linux.zip`. `promise ubuntu 22.04` accepts all of them.
+- Applications for iOS and Android, and programs marked as built for a BSD or Solaris, do not count as programs for macOS or Linux.
 - Programs built for musl are `NOT CHECKED`. So is a need for glibc 2.35 on Enterprise Linux 9, because its updates have added a part of 2.35 to 2.34.
 - `macos 12` means 12.0. A program with 12.3 in its header breaks it. For Apple's own processors nothing below 11 is asked.
 
