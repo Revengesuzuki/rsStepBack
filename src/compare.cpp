@@ -382,6 +382,8 @@ bool never_in_system(Format format, const std::string& path) {
 
 // The C runtime that is part of Windows since version 10. Older ones have it after an update, or with the runtime of Visual Studio 2015 and later.
 bool universal_runtime(const std::string& library) { return library.starts_with("api-ms-win-crt-") || library == "ucrtbase.dll"; }
+bool later_than_windows_7(const std::string& library);
+bool later_part(const std::string& library) { return !universal_runtime(library) && later_than_windows_7(library); }
 const char* const c_runtime_of_windows = "C runtime of Windows";
 
 // Names for parts of Windows, such as api-ms-win-core-synch-l1-2-0.dll. They exist since version 7, and that one has only these 35.
@@ -398,6 +400,20 @@ bool later_than_windows_7(const std::string& library) {
                              "processthreads", "profile", "rtlsupport", "string", "synch", "sysinfo", "threadpool", "ums", "util", "xstate"})
         if (library == first + "core-" + name + "-l1-1-0.dll") return false;
     return true;
+}
+
+// Version 7 has these too after the update that brings the C runtime, KB2999226. It cannot bring functions of Windows 8.
+bool in_runtime_update(const std::string& library, const Binary& user) {
+    for (const char* name : {"file-l1-2-0", "file-l2-1-0", "localization-l1-2-0", "processthreads-l1-1-1", "synch-l1-2-0", "timezone-l1-1-0", "xstate-l2-1-0"})
+        if (library == std::string("api-ms-win-core-") + name + ".dll")
+            return std::none_of(user.imports.begin(), user.imports.end(), [&](const Import& f) {
+                if (f.library != library) return false;
+                for (const char* late : {"WaitOnAddress", "WakeByAddress", "InitializeSynchronizationBarrier", "EnterSynchronizationBarrier", "DeleteSynchronizationBarrier",
+                                         "CreateFile2", "GetProcessMitigationPolicy", "SetProcessMitigationPolicy", "GetCurrentThreadStackLimits"})
+                    if (f.name.starts_with(late)) return true;
+                return false;
+            });
+    return false;
 }
 
 // Libraries that come with a compiler. They are loaded at start or not at all, never
@@ -523,9 +539,9 @@ std::set<std::string> words_in(std::vector<uint8_t> data, const std::multimap<ui
 // Tells people about the release. No program reads it.
 bool for_reading(const std::string& path) {
     const std::string name = lower(base_name(path));
-    for (const char* end : {".md", ".rst", ".htm", ".html"})
+    for (const char* end : {".md", ".rst", ".htm", ".html", ".pdf", ".rtf", ".doc"})
         if (name.ends_with(end)) return true;
-    for (const char* start : {"change", "readme", "release", "history", "news", "licen"})
+    for (const char* start : {"change", "readme", "release", "history", "news", "licen", "whatsnew", "manual", "copying", "faq"})
         if (name.starts_with(start) && (name.ends_with(".txt") || name.find('.') == std::string::npos)) return true;
     return false;
 }
@@ -752,6 +768,33 @@ private:
         return out;
     }
 
+    // Whether the text has the name as a word, with one or two bytes for each letter. "converted" and convert.c do not name convert.
+    // Some compilers put no space between texts, so before a name with an ending only the name of another file counts, as in libpart.dll.
+    bool names_it(const std::string& text, const std::string& name) const {
+        const auto part = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '-'; };
+        const bool bare = name.find('.') == std::string::npos;
+        for (const size_t wide : {1, 2}) {
+            std::string wanted;
+            for (const char c : name) {
+                wanted += c;
+                if (wide == 2) wanted += '\0';
+            }
+            const auto letter = [&](size_t at) { return at < text.size() && (wide == 1 || (at + 1 < text.size() && !text[at + 1])) ? text[at] : '\0'; };
+            for (size_t at = text.find(wanted); at != std::string::npos; at = text.find(wanted, at + 1)) {
+                std::string front;
+                for (size_t from = at; from >= wide && front.size() < 100 && part(letter(from - wide)); from -= wide) front.insert(front.begin(), letter(from - wide));
+                if (front == "s" && at >= 2 * wide && letter(at - 2 * wide) == '%') front.clear();
+                if (!bare) {
+                    if (front.empty() || !new_.by_name.contains(front + name)) return true;
+                    continue;
+                }
+                const size_t end = at + wanted.size();
+                if (front.empty() && !part(letter(end)) && !(letter(end) == '.' && part(letter(end + wide)))) return true;
+            }
+        }
+        return false;
+    }
+
     // The ones whose old name with its ending is still in another file of the new release, such as a program that
     // loads it later. In libdemo.dll there is no demo.dll.
     std::set<size_t> still_named(const std::map<size_t, size_t>& changed, bool texts_too = true) const {
@@ -779,8 +822,10 @@ private:
                 break;
             }
             if (found.empty()) continue;
-            std::erase(text, '\0');
             text = lower(std::move(text));
+            for (const std::string& name : std::set<std::string>(found))
+                if (!names_it(text, name)) found.erase(name);
+            std::erase(text, '\0');
             for (const auto& [i, name] : left) {
                 if (!found.contains(name) || changed.at(i) == n) continue;
                 const std::string now = changed.at(i) == no_entry ? "" : lower(base_name(new_.files[changed.at(i)].path));
@@ -1228,7 +1273,11 @@ private:
             if (!absent_libraries.contains(name)) add(Level::note, "library", name, "not needed", user + " loads it, and " + absence(name));
         for (const auto& [name, user] : absent_libraries) {
             if (later_than_windows_7(name)) {
-                lost("library", name, name, "not needed", user + " loads it at start, and Windows 7 does not have it");
+                const std::string late = user + " loads it at start, and Windows 7 does not have it";
+                if (const File* before = needed_before(name))
+                    add(Level::note, "library", name, "needed by " + before->path, late);
+                else
+                    lost("library", name, name, "not needed", late);
                 continue;
             }
             const std::string now = user + " loads it at start, and " + absence(name);
@@ -1256,9 +1305,10 @@ private:
     const File* needed_before(const std::string& name) const {
         const std::string wanted = lower(base_name(name));
         const int studio = visual_studio(wanted);
+        const bool late = later_part(wanted);  // one is as bad as another for version 7
         for (const File& f : old_.files)
             for (const std::string& l : f.binary.libraries)
-                if (const std::string had = lower(base_name(l)); (had == wanted || (studio && visual_studio(had) == studio)) && !old_.ships(l, f)) return &f;
+                if (const std::string had = lower(base_name(l)); (had == wanted || (studio && visual_studio(had) == studio) || (late && later_part(had) && !in_runtime_update(had, f.binary))) && !old_.ships(l, f)) return &f;
         return nullptr;
     }
 
@@ -1315,7 +1365,6 @@ private:
         }
         const auto& oldest = new_.files[now[0]].binary.subsystem;  // reported as "windows"
         const bool for_windows_10 = oldest && *oldest >= Version{10, 0}, for_windows_8 = oldest && *oldest >= Version{6, 2};
-        const auto later = [](const std::string& l) { return !universal_runtime(l) && later_than_windows_7(l); };
         for (const size_t i : now) {
             const Binary& b = new_.files[i].binary;
             for (const Import& f : b.imports)
@@ -1331,12 +1380,12 @@ private:
                 }
                 // Any other path of macOS is part of the system.
                 if (b.format == Format::macho && (!l.starts_with("@rpath/") || swift_of_system(l))) continue;
-                if (universal_runtime(name)) {
+                if (universal_runtime(name) || in_runtime_update(name, b)) {
                     if (!for_windows_10 && !studios.contains(140) && std::none_of(known_libraries.begin(), known_libraries.end(), universal_runtime)) libraries.insert(c_runtime_of_windows);
                     continue;
                 }
-                if (later(name)) {
-                    if (!for_windows_8 && std::none_of(known_libraries.begin(), known_libraries.end(), later)) absent.emplace(name, new_.files[i].path);
+                if (later_part(name)) {
+                    if (!for_windows_8 && std::none_of(known_libraries.begin(), known_libraries.end(), later_part)) absent.emplace(name, new_.files[i].path);
                     continue;
                 }
                 if (name.starts_with("api-ms-win-") || options_.windows.has_library(name)) continue;
@@ -1350,7 +1399,7 @@ private:
             if (const auto was = old_.image_version(), now = new_.image_version();
                 // One project had 23.11.4 there in every release.
                 was && now && (options_.old_version.empty() || build_of(*was, *parse_version(options_.old_version)))) {
-                if (*now <= *was)
+                if (!newer(*now, *was))
                     lost("version", "(AppImage)", "AppImage", "X-AppImage-Version " + to_string(*was), "X-AppImage-Version " + to_string(*now));
                 return;
             }
@@ -1395,6 +1444,8 @@ private:
         }
         const std::string plist_a = old_.plist(a), plist_b = new_.plist(b);
         auto was = plist_version(plist_a), now = plist_version(plist_b);
+        const bool equal = was && now && !newer(was->first, now->first) && !newer(now->first, was->first);
+        if (equal) now->first = was->first;  // 1.4 and 1.4.0
         // Some tools for applications write 0.0.0 there.
         const auto zero = [](const Version& v) { return std::all_of(v.begin(), v.end(), [](uint64_t part) { return part == 0; }); };
         if (was && now && zero(was->first) && zero(was->second) && *was == *now) was.reset();
@@ -1622,9 +1673,6 @@ private:
         return out;
     }
 
-    // A program or library that nothing loads at start. In an AppImage most of these are plugins of
-    // others that came and went with the build image, and the files do not say who needed them. Only
-    // a program that the AppImage starts itself is certain to be missed.
     // A file with the same name for the same system and processor. Translations for .NET have one name for every language.
     bool copy_left(const File& f) const {
         const auto [from, to] = new_.by_name.equal_range(lower(base_name(f.path)));
@@ -1642,6 +1690,9 @@ private:
         return without_versions(f.path) == without_versions(options_.main) || without_versions(base_name(f.path)) == without_versions(options_.main);
     }
 
+    // A program or library that nothing loads at start. In an AppImage most of these are plugins of
+    // others that came and went with the build image, and the files do not say who needed them. Only
+    // a program that the AppImage starts itself is certain to be missed.
     // `alone`: nothing in the new release loads or names it.
     void missing(size_t index, bool alone = false) {
         const File& f = old_.files[index];
@@ -1867,7 +1918,8 @@ private:
         std::set<size_t> was_loaded;
         std::map<size_t, User> still_loaded;
         std::map<std::string, std::string> refers;  // name -> file of the new release
-        std::set<std::string> referred, shipped;
+        std::set<std::string> referred;
+        std::map<std::string, std::vector<const File*>> shipped;  // by plain name
         std::set<std::string> unlisted;  // what files refer to that belong to no .deps.json
         std::set<Format> kinds;
         bool known = true;
@@ -1898,9 +1950,19 @@ private:
                     still_loaded.emplace(*i, User{f.path, name});
                 }
             known = known && f.binary.references_known;
-            if (f.is_binary()) shipped.insert(plain_library(f.path)), kinds.insert(f.binary.format);
+            if (f.is_binary()) shipped[plain_library(f.path)].push_back(&f), kinds.insert(f.binary.format);
         }
         for (size_t i = 0; i < new_.files.size(); ++i) namesakes_[plain_library(new_.files[i].path)].push_back(i);
+
+        // demo.dll for libdemo.so of another system, or for another processor. For one system demo.exe, demo.dll and
+        // libdemo.dll are three files.
+        const auto of_another_kind = [&](const File& f, const std::string& plain) {
+            const auto prefix = [](const File& x) { return lower(base_name(x.path)).starts_with("lib"); };
+            const auto same = shipped.find(plain);
+            return same != shipped.end() && std::any_of(same->second.begin(), same->second.end(), [&](const File* x) {
+                return x->binary.program == f.binary.program && (x->binary.format != f.binary.format || prefix(*x) == prefix(f));
+            });
+        };
 
         std::set<size_t> taken;
         for (const auto& [a, b] : pairs_) taken.insert(b);
@@ -1947,7 +2009,7 @@ private:
                 unused.push_back(path);
             else if (dropped_package(f, unlisted))
                 dropped.push_back(path);
-            else if (shipped.contains(plain) && (!has_program || f.image || !copy_left(f)))  // the same name for another system or processor
+            else if (of_another_kind(f, plain) && (!has_program || f.image || !copy_left(f)))  // the same name for another system or processor
                 missing(i);
             else if (const auto user = refers.find(plain); user != refers.end() && of_net && (plain.starts_with("system.") || plain.starts_with("microsoft.win32.")))
                 doubt("gone", path, path, "library", "not in the new release. " + user->second + " refers to it, and .NET may have it itself");

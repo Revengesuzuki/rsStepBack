@@ -37,6 +37,7 @@ public:
     uint64_t place(uint64_t address) const {
         // Some sections store more than their size. Godot puts a whole game into one
         // of 8 bytes, so the sections that really have the address come first.
+        if ((looked_at_ += 2 * sections_.size()) > 200'000'000) throw Damaged("far too many sections for its import table");
         for (const bool strict : {true, false})
             for (const Section& s : sections_)
                 if (address >= s.address && address - s.address < s.stored && (!strict || address - s.address < s.size))
@@ -156,6 +157,7 @@ private:
     uint32_t directory_count_ = 0;
     bool wide_ = false;
     std::vector<Section> sections_;
+    mutable uint64_t looked_at_ = 0;
 };
 
 }  // namespace

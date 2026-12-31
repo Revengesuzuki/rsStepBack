@@ -115,11 +115,14 @@ std::string version_of(const std::string& path, const rsb::Release& release) {
     return rsb::version_in(top);
 }
 
-// A file with content that does not start like the ones written here.
+// A file with content that is not the result of an earlier run, by its first lines in to_json().
 bool other_file(const std::string& path) {
     if (path.empty() || !std::filesystem::is_regular_file(as_path(path))) return false;
-    const int first = std::ifstream(as_path(path), std::ios::binary).get();
-    return first != '{' && first != std::char_traits<char>::eof();
+    std::ifstream in(as_path(path), std::ios::binary);
+    std::string start(64, '\0');
+    in.read(start.data(), static_cast<std::streamsize>(start.size()));
+    start.resize(static_cast<size_t>(in.gcount()));
+    return !start.empty() && !(start.starts_with("{\n  \"format\": ") && start.find("\"rsstepback\": ") != std::string::npos);
 }
 
 void write_json(const std::string& path, const rsb::Report& report) {
@@ -138,7 +141,7 @@ int run(const std::vector<std::string>& args, std::string& json, rsb::Report& re
     for (size_t i = 0; i + 1 < args.size(); ++i)
         if (args[i].starts_with("--") && args[i] != "--strict" && args[i++] == "--json") json = args[i];
     // With the name left out, as in "old.zip --json new.zip", it would be a release.
-    if (other_file(json)) throw rsb::Damaged(std::exchange(json, {}) + ": exists and is not a JSON file, so --json does not replace it");
+    if (other_file(json)) throw rsb::Damaged(std::exchange(json, {}) + ": exists and is not the result of an earlier run, so --json does not replace it");
     for (size_t i = 0; i < args.size(); ++i) {
         const std::string& arg = args[i];
         if (arg == "--help" || arg == "-h") {
