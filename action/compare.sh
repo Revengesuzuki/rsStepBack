@@ -5,8 +5,15 @@ set -uo pipefail
 
 work="$RUNNER_TEMP/rsstepback"
 
+# Names and inputs can hold anything. Without this, one with a line break would start a command of its own.
+say() {  # error or notice, text
+    local text=${2//\%/%25}
+    text=${text//$'\r'/%0D}
+    text=${text//$'\n'/%0A}
+    printf '%s\n' "::$1 title=rsStepBack::$text"
+}
 stop() {
-    echo "::error title=rsStepBack::$1"
+    say error "$1"
     exit 2
 }
 
@@ -14,23 +21,27 @@ if [ -z "$OLD" ]; then
     [ -n "$OLD_ASSET" ] || stop "Set old or old-asset."
     if [ -z "$OLD_TAG" ]; then
         # When a release starts this run, the newest one is the new release itself.
-        OLD_TAG=$(gh release list --exclude-drafts --exclude-pre-releases --limit 50 --json tagName \
+        OLD_TAG=$(cd "$work" && gh release list --exclude-drafts --exclude-pre-releases --limit 50 --json tagName \
             --jq '[.[].tagName | select(. != env.GITHUB_REF_NAME)][0] // ""') || stop "The releases could not be listed."
         if [ -z "$OLD_TAG" ]; then
-            echo "::notice title=rsStepBack::There is no earlier release, so nothing was compared."
+            say notice "There is no earlier release, so nothing was compared."
             echo "There is no earlier release, so nothing was compared." >> "$GITHUB_STEP_SUMMARY"
             exit 0
         fi
     fi
     rm -rf "$work/last"
     mkdir -p "$work/last"
-    gh release download "$OLD_TAG" --pattern "$OLD_ASSET" --dir "$work/last" ||
+    (cd "$work" && gh release download --pattern "$OLD_ASSET" --dir "$work/last" -- "$OLD_TAG") ||
         stop "$OLD_ASSET could not be downloaded from $OLD_TAG."
     files=("$work/last"/*)
     [ "${#files[@]}" = 1 ] || stop "$OLD_ASSET matches ${#files[@]} files in $OLD_TAG, it must match one."
     OLD="${files[0]}"
-    echo "Last release: $OLD_TAG, $(basename "$OLD")"
+    last="$OLD_TAG, ${OLD##*/}"
+    printf '%s\n' "Last release: ${last//[[:cntrl:]]/?}"
 fi
+# A folder can be called like an option.
+case $OLD in -*) OLD=./$OLD ;; esac
+case $NEW in -*) NEW=./$NEW ;; esac
 
 number='^v?[0-9]+(\.[0-9]+)+$'
 if [ -z "$OLD_VERSION" ] && [[ $OLD_TAG =~ $number ]]; then OLD_VERSION=$OLD_TAG; fi
@@ -68,7 +79,7 @@ code=${PIPESTATUS[0]}
 
 case $code in
     0) ;;
-    1) echo "::error title=rsStepBack::$(tail -n 1 "$result.txt")" ;;
+    1) say error "$(tail -n 1 "$result.txt")" ;;
     *) stop "The comparison did not finish. $(tail -n 1 "$result.txt")" ;;
 esac
 exit "$code"
