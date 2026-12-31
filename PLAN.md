@@ -1701,6 +1701,23 @@ all ended with code 0 or 2, and nothing was written.
 
 The count of audits without a finding is 0.
 
+## Audits before 3.0.0, 31 December 2026
+
+The job of the example repository failed on Windows because the runner has no `unzip`, and `&&` hid the error. The package was fine. The job unpacks it with PowerShell now and passes on all three systems.
+
+These rounds did more than read. A script took about 220 libraries and programs out of real packages from PyPI in each run, one at a time, and asked another program, lief, who still loads them. Others compared the highest glibc and macOS version, and gave rsStepBack the same release as a folder, zip, tar.gz and tar.xz file.
+
+- First round, the new code of 0.4.9 and the rest of the source: six faults in the program and two sentences in README.md that did not fit it.
+- Second round: two faults. A library in a folder where Windows does not look was called unused, and so was one that .NET code still refers to.
+- Third round: two faults in the repairs of the second one, never published.
+- Fourth round: a folder with a link to a folder could not be compared, and a link to a pipe made the program wait. Both were in 0.4.9. The size of a zip file counted its links.
+- Fifth round: nothing. 198 comparisons of folders with archives, 218 libraries and programs taken out, 2500 damaged files and 1500 damaged text inputs with the sanitizers, and the statements of README.md with programs built for this.
+- Sixth round: nothing. glibc, macOS and Windows needs against lief, 2500 more damaged files, empty, very large and hostile input, programs of PyInstaller and an application for macOS with a framework.
+
+Each fault in the program has a test. One thing lief sees and rsStepBack does not is a library for Windows that is loaded on demand. README.md names it as a limit.
+
+The count of audits without a finding is 2.
+
 ## The gate for 3.0.0
 
 The dates of 31 December 2026, which replace all earlier ones: open work until the end of 1 January 2027, only audits and repairs from 2 to 4 January, 3.0.0 and its README by 5 January, directly from 0.4.x, and the end of all work at midnight before 7 January. No date
@@ -1714,15 +1731,8 @@ loosens the gate. Before 3.0.0:
 6. No open pull request and no draft.
 7. README.md and CHANGELOG.md fit the version.
 
-Where it stands on 31 December 2026, after 0.4.9:
-
-- Done: 2, on the commit of 0.4.9. 6. 7 for 0.4.9.
-- Partly: 3 and 4. In the example repository every use of the action passes, and so does the build from source. The job that runs the commands and the hostile input with the packages passes on Linux, with alpine, Ubuntu 14.04 and busybox, and on macOS. It fails on Windows, for a reason we have not found yet.
-- Partly: 5. It holds on Linux and macOS, see the audits of 0.4.9.
-- Open: 1. The count is 0.
+Where it stands on 31 December 2026, with 3.0.0: all seven are done. For 3 and 4 that is the run of the example repository with the packages of 3.0.0. What was not tried: an Intel Mac, a real Windows 7, and a blind trial for this version.
 
 ## Next
 
-1. The Windows job of the example repository: find the step that fails, and repair the job or the program.
-2. Two audits in a row without a finding.
-3. 3.0.0 and its README.
+Only audits and repairs. No new checks, no new notes and no new blind trial.
