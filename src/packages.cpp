@@ -149,8 +149,7 @@ std::map<std::string, std::string> read_sums(const File& file) {
             continue;
         }
         name = name.substr(name.find_last_of("/\\") + 1);
-        if (name.empty()) name = file.name.substr(0, file.name.rfind('.'));
-        out[name] = lower(hash);
+        out[name] = lower(hash);  // without a name it is the one of the file next to it
     }
     return out;
 }
@@ -168,14 +167,23 @@ public:
             }
             if (std::none_of(files_[side].begin(), files_[side].end(), [](const File& f) { return f.kind == Kind::package; }))
                 throw Damaged(utf8(roots_[side]) + ": has no packages");
-            std::vector<std::string> names;
+            std::vector<std::string>& names = names_[side];
             for (File& f : files_[side])
-                if (f.kind == Kind::package) names.push_back(f.name), f.targets = targets_of(f.name);
+                if (f.kind == Kind::package) names.push_back(utf8(f.path.filename())), f.targets = targets_of(f.name, android_or_alpine(f));
             std::string& version = side ? options_.new_version : options_.old_version;
             if (version.empty()) version = common_version(names);
         }
         // A number that stays is the one of a system, as in "tool-glibc2.17.zip".
         if (!given && options_.old_version == options_.new_version) options_.old_version.clear(), options_.new_version.clear();
+        numbers_[0] = options_.old_version, numbers_[1] = options_.new_version;
+        // "tool-v131-linux.zip" has a number that says nothing about the programs inside, but the names still match without it.
+        if (numbers_[0].empty() && numbers_[1].empty()) {
+            const std::set<std::string> a = plain_numbers(names_[0]), b = plain_numbers(names_[1]);
+            std::vector<std::string> left[2];
+            std::set_difference(a.begin(), a.end(), b.begin(), b.end(), std::back_inserter(left[0]));
+            std::set_difference(b.begin(), b.end(), a.begin(), a.end(), std::back_inserter(left[1]));
+            if (left[0].size() == 1 && left[1].size() == 1) numbers_[0] = left[0][0], numbers_[1] = left[1][0];
+        }
     }
 
     std::vector<Finding> run() {
@@ -212,6 +220,14 @@ private:
         add(accepted ? Level::accepted : level, check, path, before, now);
     }
 
+    // Both use ".apk". The one for Android is a zip file.
+    static std::string android_or_alpine(const File& f) {
+        if (!lower(f.name).ends_with(".apk")) return "";
+        char start[2]{};
+        std::ifstream(f.path, std::ios::binary).read(start, 2);
+        return start[0] == 'P' && start[1] == 'K' ? "Android" : "Linux";
+    }
+
     // Each step only takes what fits exactly one file on both sides.
     template <class Key>
     void match_by(Key key) {
@@ -237,26 +253,39 @@ private:
         return dot == std::string::npos || small.size() - dot > 10 || !std::any_of(small.begin() + static_cast<std::ptrdiff_t>(dot), small.end(), letter) ? "" : small.substr(dot);
     }
 
+    // The name without digits. Only the number of the release, or its date, is another one then.
+    static std::string letters(const std::string& name) {
+        std::string out = lower(name);
+        std::erase_if(out, digit);
+        return out;
+    }
+
+    // Without build numbers, dates, commits and the like.
+    static std::string rough(const std::string& name) {
+        std::string out;
+        static const std::regex date("(^|[^0-9])[0-9]{4}[-_.][0-9]{2}[-_.][0-9]{2}(?![0-9])");
+        // The short name of a commit has both letters and digits.
+        static const std::regex commit("(^|[^0-9a-z])(?=[0-9a-f]*[0-9])(?=[0-9]*[a-f])[0-9a-f]{7,40}(?![0-9a-z])"), revision("#-[0-9](?![0-9.])");
+        const std::string small = std::regex_replace(std::regex_replace(std::regex_replace(without_versions(lower(name)), date, "$1#"), commit, "$1#"), revision, "#");
+        for (size_t i = 0; i < small.size();) {
+            size_t end = i;
+            while (end < small.size() && digit(small[end])) ++end;
+            if (end - i >= 4)
+                out += '#', i = end;
+            else
+                out += small[i++];
+        }
+        return out;
+    }
+
     // Programs built with musl run where glibc is too old or missing, so the two are different packages.
     static std::string libc(const std::string& small) { return small.find("musl") != std::string::npos ? "musl" : ""; }
 
     void match() {
-        match_by([&](const File& f, size_t side) { return package_key(f.name, side ? options_.new_version : options_.old_version); });
+        match_by([&](const File& f, size_t side) { return package_key(f.name, numbers_[side]); });
         match_by([](const File& f, size_t) { return without_versions(lower(f.name)); });
         // Build numbers, dates and the like.
-        match_by([](const File& f, size_t) {
-            std::string out;
-            const std::string small = without_versions(lower(f.name));
-            for (size_t i = 0; i < small.size();) {
-                size_t end = i;
-                while (end < small.size() && digit(small[end])) ++end;
-                if (end - i >= 4)
-                    out += '#', i = end;
-                else
-                    out += small[i++];
-            }
-            return out;
-        });
+        match_by([](const File& f, size_t) { return rough(f.name); });
         // Wheels for Python say in their names which systems they fit, often several and in any order.
         const size_t wheels = pairs_.size();
         match_by([](const File& f, size_t) {
@@ -274,15 +303,43 @@ private:
         match_by([](const File& f, size_t) {
             return f.kind != Kind::package || f.targets.empty() || f.name.ends_with(".whl") ? "" : show(f.targets) + libc(lower(f.name)) + ending(f.name);
         });
+        followers();
         std::sort(pairs_.begin(), pairs_.end());
+        std::vector<std::pair<std::string, std::string>> renamed;
         for (const auto& [a, b] : pairs_) {
-            if (same_wheel.contains({a, b})) continue;
             const File &x = files_[0][a], &y = files_[1][b];
-            if (package_key(x.name, options_.old_version) != package_key(y.name, options_.new_version) && without_versions(lower(x.name)) != without_versions(lower(y.name)))
-                add(Level::note, "name", y.name, x.name, "a new name. Links and scripts that use the old one no longer work");
+            if (x.kind != Kind::package || same_wheel.contains({a, b})) continue;
+            if (package_key(x.name, numbers_[0]) != package_key(y.name, numbers_[1]) && without_versions(lower(x.name)) != without_versions(lower(y.name)) && letters(x.name) != letters(y.name) && rough(x.name) != rough(y.name)) renamed.emplace_back(x.name, y.name);
+        }
+        if (renamed.size() > 5) {
+            add(Level::note, "name", renamed[0].second, renamed[0].first, "new names. Links and scripts that use the old ones no longer work");
+            for (size_t i = 1; i < renamed.size(); ++i) out_.back().also.push_back(renamed[i].second);
+        } else {
+            for (const auto& [x, y] : renamed) add(Level::note, "name", y, x, "a new name. Links and scripts that use the old one no longer work");
         }
         for (size_t i = 0; i < files_[1].size(); ++i)
             if (!taken_new_.contains(i) && files_[1][i].kind == Kind::package) ++count_.added;
+    }
+
+    // "app.zip.sig" follows "tool.zip.sig" when "app.zip" follows "tool.zip".
+    void followers() {
+        std::map<std::string, std::string> names;
+        for (const auto& [a, b] : pairs_)
+            if (files_[0][a].kind == Kind::package) names.emplace(files_[0][a].name, files_[1][b].name);
+        std::map<std::string, size_t> left;
+        for (size_t i = 0; i < files_[1].size(); ++i)
+            if (!taken_new_.contains(i) && files_[1][i].kind != Kind::package) left.emplace(files_[1][i].name, i);
+        for (size_t i = 0; i < files_[0].size(); ++i) {
+            const std::string& name = files_[0][i].name;
+            if (taken_old_.contains(i) || files_[0][i].kind == Kind::package) continue;
+            for (size_t dot = name.rfind('.'); dot != std::string::npos && dot != 0; dot = name.rfind('.', dot - 1)) {
+                const auto package = names.find(name.substr(0, dot));
+                if (package == names.end()) continue;
+                const auto at = left.find(package->second + name.substr(dot));
+                if (at != left.end()) pairs_.emplace_back(i, at->second), taken_old_.insert(i), taken_new_.insert(at->second), left.erase(at);
+                break;
+            }
+        }
     }
 
     // Opens a package, or says why that is not possible.
@@ -383,27 +440,74 @@ private:
 
     // A list of checksums that was made before the last change of a package makes every download fail its check.
     void checksums() {
-        std::map<std::string, const File*> names;
-        for (const File& f : files_[1]) names.emplace(utf8(f.path.filename()), &f);
-        std::map<std::string, std::string> hashes;
+        std::map<std::string, std::vector<const File*>> names, plain;
+        for (const File& f : files_[1]) {
+            const std::string name = utf8(f.path.filename());
+            names[name].push_back(&f), plain[uploaded(name)].push_back(&f);
+        }
+        std::map<const File*, std::string> hashes;
         for (const File& f : files_[1]) {
             if (f.kind != Kind::checksum) continue;
             for (const auto& [name, hash] : read_sums(f)) {
-                const auto it = names.find(name);
-                if (it == names.end()) {
-                    lost(Level::warning, "checksum", f.name, "", "names " + name + ", which is not in the new release");
-                    continue;
+                std::vector<const File*> files;
+                if (name.empty()) {
+                    files = described(f, names);
+                } else if (const auto it = names.find(name); it != names.end()) {
+                    files = it->second;
+                } else if (const auto other = plain.find(uploaded(name)); other != plain.end()) {
+                    files = other->second;
                 }
-                std::string& real = hashes[name];
-                if (real.empty()) real = sha256(it->second->path);
-                if (real != hash) lost(Level::lost, "checksum", it->second->name, f.name + " says " + hash.substr(0, 16) + "...", "is " + real.substr(0, 16) + "...");
+                // Several files with this name: the one in the same folder.
+                if (files.size() > 1)
+                    if (const auto near = std::find_if(files.begin(), files.end(), [&](const File* g) { return g->path.parent_path() == f.path.parent_path(); }); near != files.end()) files = {*near};
+                if (files.empty() && name.empty())
+                    add(Level::unknown, "checksum", f.name, "", "has a checksum and does not say for which file");
+                else if (files.empty())
+                    lost(Level::warning, "checksum", f.name, "", "names " + name + ", which is not in the new release");
+                if (files.empty()) continue;
+                const auto real = [&](const File* g) -> const std::string& {
+                    std::string& value = hashes[g];
+                    if (value.empty()) value = sha256(g->path);
+                    return value;
+                };
+                if (std::none_of(files.begin(), files.end(), [&](const File* g) { return real(g) == hash; }))
+                    lost(Level::lost, "checksum", files[0]->name, f.name + " says " + hash.substr(0, 16) + "...", "is " + real(files[0]).substr(0, 16) + "...");
             }
         }
+    }
+
+    // GitHub writes a dot for a space, a bracket and the like in the name of a file that is uploaded.
+    static std::string uploaded(const std::string& name) {
+        std::string out;
+        for (const char c : name) {
+            if (letter(c) || digit(c) || c == '-' || c == '_' || c == '+')
+                out += c;
+            else if (out.empty() || out.back() != '.')
+                out += '.';
+        }
+        return out;
+    }
+
+    // "tool.zip" for "tool.zip.sha256", or for "tool.sha256" when nothing else is called like that.
+    static std::vector<const File*> described(const File& sum, const std::map<std::string, std::vector<const File*>>& names) {
+        std::string name = utf8(sum.path.filename());
+        const size_t dot = name.rfind('.');
+        if (dot == std::string::npos) return {};
+        name.resize(dot);
+        if (const auto it = names.find(name); it != names.end()) return it->second;
+        std::vector<const File*> out;
+        for (const auto& [other, files] : names)
+            if (other.starts_with(name + '.'))
+                for (const File* f : files)
+                    if (f->kind == Kind::package) out.push_back(f);
+        return out.size() == 1 ? out : std::vector<const File*>{};
     }
 
     Options& options_;
     PackageCount& count_;
     fs::path roots_[2];
+    std::vector<std::string> names_[2];
+    std::string numbers_[2];  // what the names are matched without
     std::vector<File> files_[2];
     std::vector<std::string> links_[2];
     std::vector<std::pair<size_t, size_t>> pairs_;
@@ -415,47 +519,86 @@ private:
 
 Kind kind_of(const std::string& name) {
     const std::string n = lower(name);
-    if (ends(n, {".sha256", ".sha256sum", ".sha512", ".sha512sum", ".sha1", ".md5", ".sig", ".asc", ".minisig", ".sigstore", ".sigstore.json", ".pem", ".crt", ".cert", ".cer", ".intoto.jsonl", ".att", ".p7s", ".digest", ".sign", ".sha", ".bundle"}) ||
-        n.find("sha256sum") != std::string::npos || n.find("sha512sum") != std::string::npos || n.find("checksum") != std::string::npos || n == "sha256.txt" || n == "md5sums")
+    if (ends(n, {".sha256", ".sha256sum", ".sha256sums", ".sha384", ".sha512", ".sha512sum", ".sha1", ".md5", ".sig", ".asc", ".minisig", ".minisig2", ".gpgsig", ".pub", ".sigstore", ".sigstore.json", ".pem", ".crt", ".cert", ".cer", ".intoto.jsonl", ".att", ".p7s", ".digest", ".sign", ".sha", ".bundle", ".proof", ".checksum", ".checksums"}))
+        return Kind::checksum;
+    // A list of checksums has many names, but a package for a tool called "checksum" is none.
+    if (has(n, {"sha1sum", "sha256", "sha-256", "sha384", "sha512", "sha-512", "shasum", "md5sum", "checksum", "b3sum", "sha2-"}) &&
+        (n.ends_with(".txt") || (!ends(n, {".zip", ".gz", ".tgz", ".xz", ".txz", ".bz2", ".tbz", ".zst", ".7z", ".jar", ".whl", ".json", ".sh", ".md"}) && (n.find("sums") != std::string::npos || targets_of(name).empty()))))
         return Kind::checksum;
     if (ends(n, {".blockmap", ".zsync", ".appinstaller"}) || n == "releases" || n == "latest.json" || (n.find("appcast") != std::string::npos && n.ends_with(".xml")) ||
         (ends(n, {".yml", ".yaml"}) && has(n, {"latest", "beta", "alpha", "stable", "nightly"})) || (n.starts_with("releases.") && n.ends_with(".json")))
         return Kind::update;
-    if (ends(n, {".txt", ".md", ".json", ".xml", ".yml", ".yaml", ".html", ".pdf", ".spdx", ".cdx", ".jsonl", ".toml", ".csv", ".png", ".jpg", ".svg", ".gif", ".webp", ".pdb", ".map", ".log", ".sh", ".ps1", ".rb", ".nix", ".proto", ".py", ".diff", ".patch", ".metadata"}))
+    if (ends(n, {".txt", ".md", ".json", ".xml", ".yml", ".yaml", ".html", ".pdf", ".spdx", ".cdx", ".jsonl", ".toml", ".csv", ".png", ".jpg", ".svg", ".gif", ".webp", ".pdb", ".map", ".log", ".sh", ".ps1", ".rb", ".nix", ".proto", ".py", ".diff", ".patch", ".metadata", ".desktop", ".bash", ".fish", ".zsh", ".info", ".dockerbuild"}) ||
+        n == "version" || n == "license" || n == "readme" || n == "changelog" || n == "notice")
         return Kind::other;
+    // A manual page, as "tool.1.gz". In "tool-1.4.gz" the number is the one of the release.
+    if (n.size() > 6 && n.ends_with(".gz") && n[n.size() - 5] == '.' && n[n.size() - 4] >= '1' && n[n.size() - 4] <= '8' && letter(n[n.size() - 6])) return Kind::other;
     return Kind::package;
 }
 
-std::set<std::string> targets_of(const std::string& name) {
-    const std::string n = lower(name);
+std::set<std::string> targets_of(const std::string& name, const std::string& system) {
+    std::string n = lower(name);
+    for (size_t at = n.find("darwin"); at != std::string::npos; at = n.find("darwin")) n.replace(at, 6, "macos");  // it has "win" inside
     std::set<std::string> systems, archs;
-    if (n.find("windows") != std::string::npos || word(n, {"win", "msvc", "mingw"}) || has(n, {"win32", "win64", "win-", "win_"}) || ends(n, {".exe", ".msi", ".msix", ".appx", ".msixbundle"})) systems.insert("Windows");
-    // "win" inside "darwin" is none.
-    if (systems.contains("Windows") && has(n, {"darwin"}) && !has(n, {"windows", "win32", "win64"}) && !ends(n, {".exe", ".msi"})) systems.erase("Windows");
-    if (has(n, {"darwin", "macos", "osx"}) || word(n, {"mac", "apple"}) || n.ends_with(".dmg")) systems.insert("macOS");
-    if (n.find("linux") != std::string::npos || word(n, {"ubuntu", "debian", "fedora", "centos", "alpine", "rhel"}) || ends(n, {".deb", ".rpm", ".appimage", ".snap", ".flatpak"})) systems.insert("Linux");
-    for (const char* other : {"FreeBSD", "OpenBSD", "NetBSD", "Android", "Solaris"})
+    // Whole words only, with neither a letter nor a digit next to them.
+    const auto any = [&](std::initializer_list<const char*> words) { return word(n, words, true); };
+    if (n.find("windows") != std::string::npos || word(n, {"win", "msvc", "mingw", "cygwin"}) || has(n, {"win32", "win64"}) || any({"winx64", "winx86", "winarm64"}) ||
+        ends(n, {".exe", ".msi", ".msix", ".appx", ".msixbundle"}))
+        systems.insert("Windows");
+    if (has(n, {"macos", "osx"}) || word(n, {"mac", "apple"}) || any({"macx64", "macarm64"}) || n.ends_with(".dmg")) systems.insert("macOS");
+    if (n.find("linux") != std::string::npos || word(n, {"ubuntu", "debian", "fedora", "centos", "alpine", "rhel"}) || ends(n, {".deb", ".rpm", ".appimage", ".snap", ".flatpak", ".pkg.tar.zst", ".pkg.tar.xz"})) systems.insert("Linux");
+    for (const char* other : {"FreeBSD", "OpenBSD", "NetBSD", "Android", "Solaris", "DragonFly", "illumos"})
         if (n.find(lower(other)) != std::string::npos) systems.erase("Linux"), systems.insert(other);
+    if (word(n, {"sunos"})) systems.insert("Solaris");
+    if (word(n, {"openindiana", "omnios", "smartos"})) systems.insert("illumos");
+    if (word(n, {"haiku"})) systems.insert("Haiku");
+    if (word(n, {"aix"})) systems.insert("AIX");
+    if (any({"plan9"})) systems.insert("Plan 9");
+    if (word(n, {"ohos", "openharmony"})) systems.erase("Linux"), systems.insert("OpenHarmony");
     if (word(n, {"wasm", "wasi", "wasm32", "emscripten", "pyodide"})) systems.clear(), systems.insert("WebAssembly");
     if (word(n, {"ios", "iphoneos", "iphonesimulator"})) systems.clear(), systems.insert("iOS");
-    if (systems.empty()) return {};
+    if (word(n, {"tvos", "watchos", "visionos"})) systems.clear(), systems.insert("tvOS, watchOS or visionOS");
 
-    if (has(n, {"x86_64", "x86-64", "amd64", "win64"}) || word(n, {"x64", "64bit", "linux64", "x8664"}, true) || has(n, {"-64bit", "linux64", "macos64", "mac64", "osx64"})) archs.insert("x86_64");
-    if (has(n, {"aarch64", "arm64"})) archs.insert("aarch64");
-    if (has(n, {"armv7", "armv6", "armhf", "armv5", "armel", "arm32"}) || word(n, {"arm"}, true)) archs.insert("arm");
-    if (word(n, {"i386", "i486", "i586", "i686", "386", "ia32", "32bit", "linux32"}, true)) archs.insert("x86");
+    if (has(n, {"x86_64", "x86-64", "amd64", "win64"}) || any({"x64", "x8664", "x86.64", "winx64", "macx64", "linuxx64"}) || has(n, {"-64bit", "linux64", "macos64", "mac64", "osx64"})) archs.insert("x86_64");
+    if (has(n, {"aarch64", "arm64", "aarch_64"}) || any({"armv8", "armv8l"})) archs.insert("aarch64");
+    if (has(n, {"armv7", "armv6", "armhf", "armv5", "armel", "arm32", "armeabi"}) || any({"arm", "arm5", "arm6", "arm7"})) archs.insert("arm");
+    if (any({"i386", "i486", "i586", "i686", "386", "ia32", "x32", "winx86"})) archs.insert("x86");
     for (size_t at = n.find("x86"); at != std::string::npos; at = n.find("x86", at + 1))
-        if (n.compare(at, 6, "x86_64") != 0 && n.compare(at, 6, "x86-64") != 0) archs.insert("x86");
-    if (archs.empty() && n.find("win32") != std::string::npos) archs.insert("x86");
-    for (const char* arch : {"riscv64", "ppc64le", "s390x", "loongarch64", "loong64", "mips64", "mipsel", "powerpc64le"})
-        if (n.find(arch) != std::string::npos) archs.insert(arch);
-    if (archs.empty() && word(n, {"ppc64"}, true)) archs.insert("ppc64");
-    if (systems.contains("macOS") && word(n, {"universal", "universal2", "all"})) archs.insert({"x86_64", "aarch64"});
+        if (n.compare(at, 6, "x86_64") != 0 && n.compare(at, 6, "x86-64") != 0 && n.compare(at, 6, "x86.64") != 0) archs.insert("x86");
+    if (n.find("riscv64") != std::string::npos) archs.insert("riscv64");
+    // The same processor has several names. A package for one that is not known here would count as one for any processor.
+    static const std::pair<const char*, const char*> rare[] = {
+        {"ppc64le", "ppc64le"}, {"ppc64el", "ppc64le"}, {"powerpc64le", "ppc64le"}, {"ppcle_64", "ppc64le"}, {"ppc64", "ppc64"}, {"powerpc64", "ppc64"}, {"ppc_64", "ppc64"},
+        {"ppc", "ppc"}, {"powerpc", "ppc"}, {"s390x", "s390x"}, {"s390_64", "s390x"}, {"loongarch64", "loongarch64"}, {"loong64", "loongarch64"},
+        {"mips64le", "mips64le"}, {"mips64el", "mips64le"}, {"mips64", "mips64"}, {"mipsle", "mipsle"}, {"mipsel", "mipsle"}, {"mips", "mips"},
+        {"mipsr6el", "mipsr6le"}, {"mipsr6le", "mipsr6le"}, {"mipsr6", "mipsr6"}, {"mips64r6el", "mips64r6le"}, {"mips64r6le", "mips64r6le"}, {"mips64r6", "mips64r6"},
+        {"riscv32", "riscv32"}, {"m68k", "m68k"}, {"sparc64", "sparc64"}, {"sparcv9", "sparc64"}};
+    for (const auto& [written, arch] : rare)
+        if (any({written})) archs.insert(arch);
+    if (systems.contains("macOS")) {
+        if (word(n, {"universal", "all"}) || any({"universal2"})) archs.insert({"x86_64", "aarch64"});
+        if (word(n, {"intel"})) archs.insert("x86_64");
+        if (word(n, {"silicon"}) || n.find("macos-apple") != std::string::npos) archs.insert("aarch64");
+    }
+    if (archs.empty()) {  // these say little next to one of the names above
+        if (any({"64bit", "64-bit", "win-64", "linux-64", "osx-64", "macos-64"})) archs.insert("x86_64");
+        if (has(n, {"win32"}) || any({"32bit", "32-bit", "linux32", "win-32", "linux-32"})) archs.insert("x86");
+    }
 
+    if (systems.empty()) {
+        if (has(n, {"win-", "win_"}))
+            systems.insert("Windows");
+        else if (word(n, {"musl"}) || (word(n, {"gnu"}) && !archs.empty()))
+            systems.insert("Linux");
+        else if (n.ends_with(".pkg"))
+            systems.insert("macOS");
+        else if (!system.empty())
+            systems.insert(system);
+    }
     std::set<std::string> out;
-    for (const std::string& system : systems) {
-        if (archs.empty()) out.insert(system);
-        for (const std::string& arch : archs) out.insert(system + ' ' + arch);
+    for (const std::string& of : systems) {
+        if (archs.empty()) out.insert(of);
+        for (const std::string& arch : archs) out.insert(of + ' ' + arch);
     }
     return out;
 }
@@ -481,6 +624,25 @@ std::string common_version(const std::vector<std::string>& names) {
         if (best.empty() || count[v] > count[best]) best = v;
     // Two packages with other numbers do not name the release.
     return best.empty() || count[best] * 2 <= names.size() ? "" : best;
+}
+
+std::set<std::string> plain_numbers(const std::vector<std::string>& names) {
+    std::map<std::string, size_t> count;
+    for (const std::string& name : names) {
+        std::set<std::string> here;
+        for (size_t i = 0; i < name.size(); ++i) {
+            if (!digit(name[i]) || (i && (digit(name[i - 1]) || name[i - 1] == '.'))) continue;
+            size_t end = i;
+            while (end < name.size() && digit(name[end])) ++end;
+            if (end + 1 < name.size() && name[end] == '.' && digit(name[end + 1])) continue;
+            here.insert(name.substr(i, end - i));
+        }
+        for (const std::string& v : here) ++count[v];
+    }
+    std::set<std::string> out;
+    for (const auto& [v, n] : count)
+        if (n * 2 > names.size()) out.insert(v);
+    return out;
 }
 
 std::string package_key(const std::string& name, const std::string& version) {
