@@ -1905,6 +1905,14 @@ README.md did not name Ubuntu 26.04 for `.deb` packages. The action was tried wi
 
 The second audit of all code found one more fault in three places, again shown by tests first. Programs for other systems in the same formats kept a promise that nobody had checked: an application for iOS the one for macOS, and an application for Android whose name does not say so, or a static program for FreeBSD, the one for Linux. With `--packages` a release without any package for the promised system passed that way. Such programs are left out now. A program for a command line on Android has no mark that we look for. It links its own C library and counts as built for musl, which is `NOT CHECKED`.
 
+The third audit began with real packages for iOS, Android, FreeBSD, NetBSD, OpenBSD and Solaris, which were only read. It found three faults, each shown by a test first:
+
+- A word in the name of a project hid the system. `demo-ios-linux.zip` counted as a package for iOS and `demo-wasm-x86_64-linux.tar.gz` as one for WebAssembly, so with `--packages` a promise for Linux was a loss although it held. Without a promise, a missing package for macOS was only a warning, because the ones for Linux seemed to be for the same system. 2.0.0 has this fault too.
+- An application for iOS or Android whose name says no system took the place of a missing package for macOS or Linux.
+- A .deb counted as checked when all programs in it were for iOS or for musl.
+
+A program for Solaris without a mark is `NOT CHECKED`, and the reason given is musl, which is wrong.
+
 ## What comes after
 
 - 3.0.0: a promise instead of an old release, see above.
