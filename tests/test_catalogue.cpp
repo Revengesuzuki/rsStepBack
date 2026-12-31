@@ -859,6 +859,13 @@ static void newly_needed() {
     modern_part.imports.push_back({"api-ms-win-core-winrt-l1-1-0.dll", {"f"}});
     CHECK(lost(run({{"T.exe", make_pe(before)}}, {{"T.exe", make_pe(modern_part)}}, o)) == 1);
     CHECK(notes({{"T.exe", make_pe(before)}}, {modern}) == 0);
+    // The same name as before, and now with a function of Windows 8, in the same program or in another one.
+    CHECK(lost(run({{"T.exe", make_pe(before)}}, {{"T.exe", file({wait})}}, o)) == 1);
+    CHECK(lost(run({plain, {"U.exe", make_pe(before)}}, {{"T.exe", file({wait})}, {"U.exe", make_pe(before)}}, o)) == 1);
+    CHECK(notes({{"T.exe", file({wait})}}, {{"T.exe", file({wait, beep})}}) == 0);
+    // The last release brought its own copy, so it did not need that of Windows.
+    CHECK(lost(run({{"T.exe", file({"api-ms-win-core-path-l1-1-0.dll"})}, {"api-ms-win-core-path-l1-1-0.dll", file({}, true)}},
+                   {{"T.exe", file({"api-ms-win-core-path-l1-1-0.dll", beep})}, {"api-ms-win-core-path-l1-1-0.dll", file({}, true)}}, o)) == 1);
     // Another program of the last release needed such a part, so it did not start on version 7 before either.
     const ZipItem second{"U.exe", file({"api-ms-win-core-path-l1-1-0.dll"})};
     CHECK(notes({plain, second}, {{"T.exe", file({wait})}, second}) == 1);

@@ -60,6 +60,10 @@ static void programs() {
     CHECK(lost(plain({tool, {"dist/tool.exe", exe(3)}}, {next}, o)) == 0);
     CHECK(lost(plain({tool, {"tool-1.5.exe", exe(1, {"Sleep"})}}, {{"tool-1.5.exe", exe(2, {"Sleep"})}}, o)) == 0);
     CHECK(lost(plain({tool, {"dist/tool.exe", exe(3)}}, {next, {"readme.txt", text("Start tool.exe")}}, o)) == 0);
+    CHECK(lost(plain({{"tool2.exe", exe(1)}, other}, {{"helper.exe", exe(2)}}, numbers("", "", "tool2.1-win.zip"))) == 1);
+    // The last release put its number into the name.
+    CHECK(lost(plain({{"tool-1.4.exe", exe(1)}, other}, {{"helper.exe", exe(2)}}, o)) == 1);
+    CHECK(lost(plain({{"tool-1.4.exe", exe(1)}, {"tool.exe", exe(3, {"Sleep"})}, other}, {{"helper.exe", exe(2)}, {"tool.exe", exe(4, {"Sleep"})}}, o)) == 0);
     Options named = o;
     named.main = "helper.exe";
     CHECK(lost(plain({tool, other}, {next}, named)) == 1);
@@ -101,6 +105,49 @@ static void of_net() {
     CHECK(lost(plain(was, now)) == 0 && find(plain(was, now), Level::warning, "gone"));
     CHECK(lost(plain({{"T.exe", exe(1)}, {"part.dll", code({"Demo.Core"})}, {"Demo.Core.dll", code({})}},
                      {{"T.exe", exe(2)}, {"part.dll", code({"Demo.Core"})}, {"T.runtimeconfig.json", text("{}")}})) == 1);
+}
+
+static void of_net_for_two_systems() {
+    // The .dll refers to "demo", and the files do not say for which system. One of the two is still there.
+    PeOptions p;
+    p.net = 1, p.library = true, p.imports = {}, p.references = {"demo"};
+    const ZipItem code{"part.dll", make_pe(p)}, linux_one{"linux/libdemo.so", elf("GLIBC_2.17", false)}, windows{"win/demo.dll", dll()};
+    const auto r = plain({{"T.exe", exe(1)}, code, linux_one, windows}, {{"T.exe", exe(2)}, code, linux_one});
+    CHECK(lost(r) == 0 && find(r, Level::warning, "gone") && find(r, Level::warning, "gone")->path == "win/demo.dll");
+    CHECK(lost(plain({{"T.exe", exe(1)}, code, windows}, {{"T.exe", exe(2)}, code})) == 1);
+}
+
+static void other_folder() {
+    // Windows does not look there by itself, so something else puts the two together, as in packages for Python.
+    PeOptions u;
+    u.library = true, u.version = {}, u.imports = {{"part-1a2b.dll", {"f"}}};
+    const ZipItem module{"tool/core.pyd", make_pe(u)}, part{"tool.libs/part-1a2b.dll", dll()};
+    const auto r = plain({module, part}, {module});
+    const Finding* const f = find(r, Level::warning, "gone");
+    CHECK(lost(r) == 0 && f && f->path == part.name && f->now == "not in the new release, but tool/core.pyd loads it at start, from a folder where Windows does not look");
+    CHECK(lost(run({module, part}, {module})) == 1);
+    // Every Windows has this one, wherever the copy lay.
+    PeOptions c;
+    c.version = {1, 0, 1, 0}, c.imports = {{"msvcrt.dll", {"f"}}};
+    const ZipItem program{"T.exe", make_pe(c)};
+    const auto own = plain({program, {"tools/msvcrt.dll", dll()}}, {program}, numbers("", "", "T.zip"));
+    CHECK(!find(own, Level::warning, "gone") && find(own, Level::note, "unused"));
+    // The program loaded it at start, and now only .NET code refers to it.
+    PeOptions p;
+    p.net = 1, p.library = true, p.imports = {}, p.references = {"demo"};
+    PeOptions user;
+    user.version = {1, 0, 1, 0}, user.imports = {{"demo.dll", {"f"}}};
+    const ZipItem code{"part.dll", make_pe(p)};
+    CHECK(lost(plain({{"T.exe", make_pe(user)}, code, {"demo.dll", dll()}}, {{"T.exe", exe(2)}, code})) == 1);
+}
+
+static void main_in_image() {
+    // Nothing in the AppImage starts the helper, but --main names it.
+    const ZipItem tool{"usr/bin/tool", elf("GLIBC_2.17")}, helper{"usr/bin/helper", elf("GLIBC_2.17", true, "libc.so.6", {"libm.so.6"})};
+    Options o = numbers("", "");
+    CHECK(lost(compare(Image({tool, helper}), Image({tool}), o)) == 0);
+    o.main = "helper";
+    CHECK(lost(compare(Image({tool, helper}), Image({tool}), o)) == 1);
 }
 
 static void versions() {
@@ -175,6 +222,9 @@ int main() {
     programs();
     other_names();
     of_net();
+    of_net_for_two_systems();
+    other_folder();
+    main_in_image();
     versions();
     library_archives();
     of_windows();
