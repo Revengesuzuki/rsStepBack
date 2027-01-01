@@ -2,6 +2,14 @@
 
 The versions up to 0.4.6 came out before the repository became public on 31 December 2026. Dates are in UTC.
 
+## 3.2.0, 1 January 2027
+
+One repair, found by a second check of 3.1.0:
+
+- A program or library for Linux that was cut off behind the part that is loaded passed without a word. It is `damaged` now, when the last release had the whole file.
+
+With this release the project is finished.
+
 ## 3.1.0, 1 January 2027
 
 Repairs only. We read all of the source again, and each fault got a test that failed before.

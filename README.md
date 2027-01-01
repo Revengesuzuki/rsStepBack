@@ -49,7 +49,7 @@ The program is then `here/bin/rsstepback`, and `--help` lists its options.
 
 Run it after your build and before you publish:
 
-    - uses: Revengesuzuki/rsStepBack@v3.1.0
+    - uses: Revengesuzuki/rsStepBack@v3.2.0
       with:
         old: downloads/tool-1.4.zip
         new: dist/tool-1.5.zip
@@ -64,7 +64,7 @@ processors. A job can use it several times, once for each package, and builds it
 If the last release is on GitHub, the action can fetch it. Give the name of one
 file in it, with `*` for the parts that change:
 
-    - uses: Revengesuzuki/rsStepBack@v3.1.0
+    - uses: Revengesuzuki/rsStepBack@v3.2.0
       with:
         old-asset: tool-*-linux.zip
         new: dist/tool-1.5-linux.zip
@@ -80,7 +80,7 @@ connects to nothing and writes only the file of `--json`.
 
 To compare everything you publish, give the folder with all files of the new release:
 
-    - uses: Revengesuzuki/rsStepBack@v3.1.0
+    - uses: Revengesuzuki/rsStepBack@v3.2.0
       with:
         packages: true
         new: dist
@@ -143,7 +143,7 @@ and check a release against that, with or without an old one:
 
 In the action it is the input `promise`, which also works for the first release:
 
-    - uses: Revengesuzuki/rsStepBack@v3.1.0
+    - uses: Revengesuzuki/rsStepBack@v3.2.0
       with:
         new: dist/tool.zip
         promise: systems.txt
@@ -458,7 +458,7 @@ result, and no other file with content. It does not write through a link that le
 
     {
       "format": 1,
-      "rsstepback": "3.1.0",
+      "rsstepback": "3.2.0",
       "result": "lost",
       "old": "tool-1.4.zip",
       "new": "tool-1.5.zip",

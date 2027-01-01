@@ -91,6 +91,8 @@ void read_elf(Bytes file, Binary& out) {
 
     const uint64_t headers = e.word(e.wide ? 32 : 28);
     const unsigned step = e.u16(e.wide ? 54 : 42), count = e.u16(e.wide ? 56 : 44);
+    const uint64_t sections = e.word(e.wide ? 40 : 32);
+    out.cut = sections && !file.has(sections, uint64_t{e.u16(e.wide ? 58 : 46)} * e.u16(e.wide ? 60 : 48));
     uint64_t dynamic = 0, dynamic_size = 0;
     bool pie = false, named = false;
     for (unsigned i = 0; i < count; ++i) {
