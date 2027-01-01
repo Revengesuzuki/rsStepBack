@@ -2,6 +2,35 @@
 
 The versions up to 0.4.6 came out before the repository became public on 31 December 2026. Dates are in UTC.
 
+## 3.1.0, 1 January 2027
+
+Repairs only. We read all of the source again, and each fault got a test that failed before.
+
+With `--packages`:
+
+- A package for FreeBSD, NetBSD, OpenBSD or Solaris was called one for "BSD" when only the program inside says it. A new name without the system then counted as a loss.
+- The same happened with programs for PowerPC, s390x, MIPS and LoongArch, which were called by a number, such as `machine 21`.
+- In a list of checksums made with PowerShell, the first line or all lines were skipped without a word.
+- A link in the folder of the old release was passed over silently. It is `NOT CHECKED` now, like one in the new release.
+
+With `--promise`:
+
+- A link to a library that leads nowhere counted as the library, so a broken promise could seem to hold.
+- A name with `xenial` or `stretch` was checked against every Linux system, and so was one with `trusty`, `jessie` or `.fc28`.
+
+For packages for Linux:
+
+- When an AppImage inside one of the two packages could not be opened, lost services, scripts and the like were not reported.
+- A program with capabilities that moved from `/bin` to `/usr/bin` was called a loss, although it still has them.
+- The last line of a script was skipped when it ends with a backslash.
+
+And for all releases:
+
+- A link that led to a program and now leads out of the release is `NOT CHECKED`. Before, nothing was said.
+- A menu entry of an AppImage that is a link to nowhere could take its version from another file.
+- `libmvec`, `libanl` and `libBrokenLocale` are parts of glibc and no longer listed as newly needed.
+- When `--main` fits several programs, the output asks for a path and no longer for `--main`.
+
 ## 3.0.0, 31 December 2026
 
 rsStepBack no longer needs an old release. Write the systems on which your programs must start into a file, such as `ubuntu 22.04`, `enterprise linux 9`, `windows 10` or `macos 12`, and `--promise systems.txt` checks a release against it. That works for the first release, and it notices a need that grew slowly over many.
