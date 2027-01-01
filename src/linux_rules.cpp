@@ -240,10 +240,12 @@ struct Side {
             at = end + 1;
             if (!line.empty() && line.back() == '\r') line.pop_back();
             // It goes on in the next one, unless it is a comment.
-            if (shown.empty() && end < text.size() && line.ends_with('\\') && !(begun.empty() && line[0] == '#')) {
+            if (shown.empty() && line.ends_with('\\') && !(begun.empty() && line[0] == '#')) {
                 line.pop_back();
-                begun += line;
-                continue;
+                if (at < text.size()) {
+                    begun += line;
+                    continue;
+                }
             }
             line.insert(0, std::exchange(begun, ""));
             if (!shown.empty()) {
@@ -702,7 +704,8 @@ private:
             const Entry& e = a_.release.entries()[i];
             const auto it = b_.files.find(path);
             if (it == b_.files.end()) continue;
-            const auto had = a_.info.rights.find(e.path), has = b_.info.rights.find(e.path);
+            // It can lie in /bin in one package and in /usr/bin in the other.
+            const auto had = a_.info.rights.find(e.path), has = b_.info.rights.find(b_.release.entries()[it->second].path);
             const bool caps = had != a_.info.rights.end() && has == b_.info.rights.end();
             if (!caps && (!e.raised || b_.release.entries()[it->second].raised)) continue;
             // The script can do it, as for the sandbox of Electron.

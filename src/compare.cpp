@@ -123,7 +123,13 @@ struct Side {
         const std::string inside = has_folder(image->path + '/') ? image->path + '/' : "";
         for (size_t i = 0; i < files.size(); ++i) {
             if (!files[i].path.ends_with(".desktop") || folder(files[i].path) != inside) continue;
-            const std::string all = text(files[i].entry->link.empty() ? i : follow(i).second), key = "\nX-AppImage-Version=";
+            size_t entry = i;
+            if (!files[i].entry->link.empty()) {
+                const auto [end, target] = follow(i);
+                if (end != End::file) continue;
+                entry = target;
+            }
+            const std::string all = text(entry), key = "\nX-AppImage-Version=";
             const size_t at = all.find(key);
             if (at == std::string::npos) continue;
             const size_t start = at + key.size();
@@ -250,6 +256,7 @@ struct Side {
         return std::any_of(from, to, [&](const auto& item) {
             if (files[item.second].image != user.image) return false;
             const auto [end, place] = files[item.second].entry->link.empty() ? std::pair(End::file, item.second) : follow(item.second);
+            if (end == End::nowhere || end == End::folder) return false;
             const Binary& b = files[end == End::file ? place : item.second].binary;
             const auto shared = [&](const std::string& a) { return a == "any" || user.binary.arch.contains(a); };
             return b.format != user.binary.format || user.binary.arch.contains("any") || std::any_of(b.arch.begin(), b.arch.end(), shared);
@@ -355,7 +362,7 @@ bool in_every_windows(const std::string& library) {
 
 bool part_of_glibc(const std::string& library) {
     for (const char* name : {"libc.so", "libm.so", "libdl.so", "librt.so", "libpthread.so", "libutil.so",
-                             "libresolv.so", "libnsl.so", "ld-linux", "ld64.so", "ld.so"})
+                             "libresolv.so", "libnsl.so", "libmvec.so", "libanl.so", "libbrokenlocale.so", "ld-linux", "ld64.so", "ld.so"})
         if (library.starts_with(name)) return true;
     return false;
 }
@@ -933,7 +940,7 @@ private:
         const std::string kind = was->binary.program ? "program" : "library";
         if (end == Side::End::folder) return lost("gone", y.path, y.path, kind, now + ", a folder"), true;
         if (end == Side::End::nowhere) return lost("gone", y.path, y.path, kind, now + ", which is not in the new release"), true;
-        if (end == Side::End::outside && x.entry->link.empty()) return add(Level::unknown, "file", y.path, kind, now + ", outside the release"), true;
+        if (end == Side::End::outside) return add(Level::unknown, "file", y.path, kind, now + ", outside the release"), true;
         return false;
     }
 
@@ -1421,7 +1428,7 @@ private:
         }
         if (found.size() != 1) {
             add(Level::unknown, "version", options_.main.empty() ? "(release)" : options_.main, "",
-                found.empty() ? "not a program in both releases" : "several programs, name one with --main");
+                found.empty() ? "not a program in both releases" : options_.main.empty() ? "several programs, name one with --main" : "several programs have this name, give the path of one with --main");
             return;
         }
         const File &a = old_.files[found[0].first], &b = new_.files[found[0].second];
@@ -2498,6 +2505,7 @@ public:
     std::vector<uint8_t> read(size_t index, uint64_t limit) const override { return all_.read(places_.at(index), limit); }
     void check(size_t index) const override { all_.check(places_.at(index)); }
     bool knows_executable() const override { return all_.knows_executable(); }
+    const PackageInfo* package() const override { return all_.package(); }
 
 private:
     const Release& all_;
@@ -2579,9 +2587,12 @@ private:
         static const std::regex numbered("(^|[^a-z])(?:(ubuntu)[-_.]?([0-9]{2}[.](?:04|10))|(debian|deb)[-_.]?([0-9]{1,2})(?![0-9]|[.][0-9])|(?:rhel|centos|rocky|rockylinux|almalinux|alma|el)[-_.]?([0-9]{1,2})(?![0-9]))");
         if (std::smatch found; std::regex_search(text, found, numbered))
             return line.text == (found[2].matched ? "ubuntu " + found[3].str() : found[4].matched ? "debian " + found[5].str() : "enterprise linux " + found[6].str());
-        for (const char* later : {"mantic", "oracular", "plucky", "questing", "stonking", "forky"})
+        // The tables of linux_rules.cpp have these two, but do not take them for the system a package is made for.
+        for (const auto& [word, system] : {std::pair{"xenial", "ubuntu 16.04"}, {"stretch", "debian 9"}})
+            if (text.find(word) != std::string::npos) return line.text == system;
+        for (const char* later : {"trusty", "jessie", "mantic", "oracular", "plucky", "questing", "stonking", "forky"})
             if (text.find(later) != std::string::npos) return false;
-        for (const char* other : {"fedora", ".fc3", ".fc4", ".fc5", "suse", ".amzn", "amazonlinux", "alpine", "archlinux", ".mga", "openwrt"})
+        for (const char* other : {"fedora", ".fc2", ".fc3", ".fc4", ".fc5", "suse", ".amzn", "amazonlinux", "alpine", "archlinux", ".mga", "openwrt"})
             if (text.find(other) != std::string::npos) return false;
         if (!line.system) return true;
         const bool enterprise = line.text.starts_with("enterprise");

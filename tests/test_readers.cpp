@@ -113,7 +113,7 @@ static void elf_details() {
         }
     ElfOptions o;
     for (const auto& [machine, wide, name] : {std::tuple<uint16_t, bool, std::string>{3, false, "x86"}, {40, false, "arm"}, {62, false, "x32"}, {183, true, "aarch64"},
-                                              {243, true, "riscv64"}, {243, false, "riscv32"}, {22, true, "machine 22"}}) {
+                                              {243, true, "riscv64"}, {243, false, "riscv32"}, {22, true, "s390x"}, {258, true, "loongarch64"}, {9999, true, "machine 9999"}}) {
         o.machine = machine, o.wide = wide;
         CHECK(read(make_elf(o)).arch == std::set<std::string>{name});
     }

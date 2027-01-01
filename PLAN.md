@@ -1920,7 +1920,15 @@ The fourth reading covered the code for archives, compression, signatures and pa
 
 Main versions no longer wait for two clean audits in a row, by a decision of 1 January 2027. What can stop one is harm to somebody's files or computer, a security hole, or a wrong result of its main feature.
 
+## 3.1.0: repairs only
+
+All of `src`, `action.yml` and `action/compare.sh` were read once from start to end, on 1 January 2027. That found 13 faults. CHANGELOG.md lists them, and `tests/test_repairs.cpp` has a test for each that failed with 3.0.0.
+
+The numbers in README.md come from older versions and were not measured again. Instead we ran 3.0.0 and this version on 288 wheels of 26 projects on PyPI, on packages of Ubuntu and on our own releases, 113 runs in all. Every output was the same. strace saw no write, no connection and no other program, and the files were the same afterwards.
+
+Two entries of the old list stay limits, because they would be new features: special rights in a folder or a zip file, and promises about Android or a BSD. README.md names both.
+
 ## What comes after
 
 - 3.0.0: a promise instead of an old release, see above.
-- 3.1: a second reading of the comparison and of the rules for Linux packages. A missing package for Solaris is called one for BSD when only the program inside says it. Programs in a zip file or an ordinary folder that run with the rights of their owner are not compared for that. A promise about Android or a BSD cannot be written.
+- 3.1.0: repairs, see above. A second check follows, and if it finds faults they come out as 3.2.0. After that the project is finished.

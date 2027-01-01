@@ -107,7 +107,9 @@ std::set<std::string> look_inside(const Release& release, const std::set<std::st
             const auto data = release.read(i);
             const Binary b = read_binary(Bytes(data), false);
             if (b.format == Format::none) continue;
-            const std::string system = b.format == Format::pe ? "Windows" : b.format == Format::macho ? (b.elsewhere ? "iOS" : "macOS") : android ? "Android" : b.elsewhere ? "BSD" : "Linux";
+            const std::string system = b.format == Format::pe ? "Windows" : b.format == Format::macho ? (b.elsewhere ? "iOS" : "macOS") : android ? "Android" : b.elsewhere ? b.system :
+                                       // Without a mark the C library says it, see Promised::linux_line().
+                                       b.libraries.contains("libc.so.1") ? "Solaris" : b.libraries.contains("libc.so.7") ? "FreeBSD" : "Linux";
             for (std::string arch : b.arch) {
                 if (arch == "any") continue;
                 if (arch == "x64") arch = "x86_64";
@@ -130,6 +132,9 @@ std::map<std::string, std::string> read_sums(const File& file) {
     std::string text(4 << 20, '\0');
     in.read(text.data(), static_cast<std::streamsize>(text.size()));
     text.resize(static_cast<size_t>(in.gcount()));
+    // PowerShell writes a mark in front, and in older versions two bytes for each letter.
+    if (text.starts_with("\xff\xfe")) text.erase(0, 2), std::erase(text, '\0');
+    if (text.starts_with("\xef\xbb\xbf")) text.erase(0, 3);
     const auto hash_at = [&](const std::string& line, size_t at) {
         return at + 64 <= line.size() && std::all_of(line.begin() + static_cast<std::ptrdiff_t>(at), line.begin() + static_cast<std::ptrdiff_t>(at + 64), [](unsigned char c) { return std::isxdigit(c); }) &&
                (at + 64 == line.size() || !std::isxdigit(static_cast<unsigned char>(line[at + 64])));
@@ -197,6 +202,7 @@ public:
 
     std::vector<Finding> run() {
         for (const std::string& name : links_[1]) add(Level::unknown, "package", name, "", "a link, which is not followed");
+        for (const std::string& name : links_[0]) add(Level::unknown, "package", name, "a link, which is not followed", "");
         match();
         promises(false);
         const bool strict = options_.strict;
