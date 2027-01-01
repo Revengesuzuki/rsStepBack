@@ -87,7 +87,7 @@ To compare everything you publish, give the folder with all files of the new rel
 
 The action then fetches all files of the last release, or those that `old-asset` names. [A whole release](#a-whole-release) says what it looks for.
 
-A [workflow](.github/workflows/action.yml) here uses the action on a small C++ program, and [another repository](https://github.com/Revengesuzuki/rsStepBack-example) uses it from outside, with every input. That one also runs the commands of this page with the published packages, on Linux, Windows and macOS.
+A [workflow](.github/workflows/action.yml) here uses the action on a small C++ program. It was also run from another repository, with every input. The commands of this page were run there too, with the published packages, on Linux, Windows and macOS.
 
 <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/art/divider-light.webp"><img width="100%" src="docs/images/art/divider-dark.webp" alt=""></picture>
 
