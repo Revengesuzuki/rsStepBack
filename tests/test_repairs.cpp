@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Faults that an audit of 3.0.0 found, one function for each part of the program.
+// Faults that the audits of 3.0.0 and 3.1.0 found, one function for each part of the program.
 #include <filesystem>
 #include <fstream>
 
@@ -166,6 +166,26 @@ static void files() {
         CHECK(!has(run({{"tool", elf("GLIBC_2.17")}}, {{"tool", elf("GLIBC_2.17", true, "libc.so.6", {library})}}), Level::note, "library"));
 }
 
+// The part that is loaded can end long before the file does. Behind it come names for debuggers and the table of sections.
+static void cut_programs() {
+    for (const bool wide : {true, false}) {
+        ElfOptions o;
+        o.wide = wide;
+        Data part = make_elf(o);
+        const uint64_t table = part.size();
+        for (unsigned i = 0; i < (wide ? 8u : 4u); ++i) part[(wide ? 40u : 32u) + i] = static_cast<uint8_t>(table >> (8 * i));
+        const size_t sizes = wide ? 58 : 46;
+        part[sizes] = wide ? 64 : 40, part[sizes + 1] = 0, part[sizes + 2] = 1, part[sizes + 3] = 0;
+        Data whole_file = part;
+        whole_file.resize(part.size() + 64);
+        CHECK(has(run({{"tool", whole_file}}, {{"tool", part}}), Level::lost, "damaged", "cut short"));
+        CHECK(!has(run({{"tool", whole_file}}, {{"tool", whole_file}}), Level::lost, "damaged"));
+        CHECK(!has(run({{"tool", part}}, {{"tool", part}}), Level::lost, "damaged"));
+        // What the program needs is still known, and the loader does not ask for the table.
+        CHECK(has(run({{"tool", elf("GLIBC_2.4")}}, {{"tool", part}}), Level::lost, "damaged", "cut short"));
+    }
+}
+
 int main() {
     place = fs::current_path() / "repairs-test";
     systems_inside();
@@ -174,6 +194,7 @@ int main() {
     packages_for_linux();
     promises();
     files();
+    cut_programs();
     fs::remove_all(place);
     return result();
 }
