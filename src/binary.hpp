@@ -38,6 +38,7 @@ inline const std::string packed_later = " (packed)";
 struct Binary {
     Format format = Format::none;
     bool program = false;  // can be started, as opposed to a library
+    bool cut = false;  // ends before the table of its sections, which a system does not need to start it
     bool elsewhere = false;  // for a system that shares the format, such as iOS or FreeBSD
     std::string system;      // its name, for a program in the format of Linux that is marked as one for another system
     std::set<std::string> arch;  // "any" for .NET code without a fixed processor

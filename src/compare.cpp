@@ -1025,6 +1025,8 @@ private:
             if (repaired) return add(Level::note, "damaged", path, was, now);
             return lost("damaged", path, path, was, now);
         }
+        // Some tools leave a wrong place for the table behind, so it only counts when the old file was complete.
+        if (b.binary.cut && !a.binary.cut) return lost("damaged", path, path, "complete", "cut short, the table of its sections is missing");
         // PyInstaller packs everything behind this small program.
         if (a.binary.packed == "PyInstaller" && b.binary.packed.empty() && starts_archive(new_.text(new_index)))
             return lost("damaged", path, path, "program with other files inside", "the files inside are missing");
