@@ -39,6 +39,7 @@ struct Binary {
     Format format = Format::none;
     bool program = false;  // can be started, as opposed to a library
     bool elsewhere = false;  // for a system that shares the format, such as iOS or FreeBSD
+    std::string system;      // its name, for a program in the format of Linux that is marked as one for another system
     std::set<std::string> arch;  // "any" for .NET code without a fixed processor
     std::set<std::string> libraries;  // loaded at start
     std::vector<Import> imports;      // PE only, resolved at start

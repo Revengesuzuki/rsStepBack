@@ -33,10 +33,15 @@ std::string arch_name(const Elf& e) {
     const uint16_t machine = e.u16(18);
     switch (machine) {
         case 3: return "x86";
+        case 8: return std::string(e.wide ? "mips64" : "mips") + (e.big ? "" : "le");
+        case 20: return "ppc";
+        case 21: return e.big ? "ppc64" : "ppc64le";
+        case 22: return e.wide ? "s390x" : "s390";
         case 40: return "arm";
         case 62: return e.wide ? "x86_64" : "x32";
         case 183: return "aarch64";
         case 243: return e.wide ? "riscv64" : "riscv32";
+        case 258: return e.wide ? "loongarch64" : "loongarch32";
         default: return "machine " + std::to_string(machine);
     }
 }
@@ -81,7 +86,8 @@ void read_elf(Bytes file, Binary& out) {
     out.program = type == 2;
     // NetBSD, Solaris, FreeBSD and OpenBSD. Programs for Linux have 0 or 3 here.
     const uint8_t system = file.u8(7);
-    out.elsewhere = system == 2 || system == 6 || system == 9 || system == 12;
+    out.system = system == 2 ? "NetBSD" : system == 6 ? "Solaris" : system == 9 ? "FreeBSD" : system == 12 ? "OpenBSD" : "";
+    out.elsewhere = !out.system.empty();
 
     const uint64_t headers = e.word(e.wide ? 32 : 28);
     const unsigned step = e.u16(e.wide ? 54 : 42), count = e.u16(e.wide ? 56 : 44);
