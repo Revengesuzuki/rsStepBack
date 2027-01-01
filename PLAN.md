@@ -1928,7 +1928,16 @@ The numbers in README.md come from older versions and were not measured again. I
 
 Two entries of the old list stay limits, because they would be new features: special rights in a folder or a zip file, and promises about Android or a BSD. README.md names both.
 
+## 3.2.0: the second check
+
+The source was not read a second time. We measured 3.1.0 in ways that do not depend on reading it:
+
+- 6000 random pairs of versions had the same order as in dpkg and rpm.
+- The needs for glibc of 340 files from PyPI were the ones that readelf shows, counted with the libraries each one loads.
+- 1500 damaged files and 250 pairs of unrelated packages caused no crash and no report of the sanitizer.
+- We took a file out of real packages, emptied one or cut one in half, 488 cases in all. 9 cuts passed silently. All were libraries for Linux whose loaded part ends before the middle of the file. That is the repair in 3.2.0, and all 122 cuts are reported now. Without `--strict` a missing library can still be a warning.
+
 ## What comes after
 
 - 3.0.0: a promise instead of an old release, see above.
-- 3.1.0: repairs, see above. A second check follows, and if it finds faults they come out as 3.2.0. After that the project is finished.
+- Nothing. 3.2.0 is the last release, by a decision of 1 January 2027.
